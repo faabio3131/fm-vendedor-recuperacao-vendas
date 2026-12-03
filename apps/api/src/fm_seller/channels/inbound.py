@@ -9,6 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
+from fm_seller.channels.manual_attendance import resume_if_due
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.db import Conn
 from fm_seller.recovery.cases import stop_cold_cases
@@ -22,7 +23,8 @@ OPT_OUT_REPLY = (
 def apply_opt_out(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, identity: str) -> None:
     suppress_identity(conn, tenant_id, identity, "opt_out")
     conn.execute(
-        "UPDATE conversations SET status = 'closed', last_inbound_at = now(), "
+        "UPDATE conversations SET status = 'closed', manual_pause_until=NULL, "
+        "last_inbound_at = now(), "
         "last_message_at = now() WHERE id = %s",
         (conv_id,),
     )
@@ -44,6 +46,20 @@ def record_inbound(
     """`media_id`: áudio a transcrever. A mensagem entra já tratada (o vendedor IA espera) e o
     worker troca o texto pela transcrição; a conferência de opt-out acontece então."""
     optout = is_opt_out(text) and media_id is None
+    conn.execute(
+        "SELECT id FROM conversations WHERE tenant_id=%s AND id=%s FOR UPDATE",
+        (tenant_id, conv_id),
+    )
+    resume_if_due(conn, tenant_id, conv_id)
+    conversation = conn.execute(
+        "SELECT personal_contact, manual_pause_until FROM conversations "
+        "WHERE tenant_id=%s AND id=%s",
+        (tenant_id, conv_id),
+    ).fetchone()
+    paused = bool(
+        conversation
+        and (conversation["personal_contact"] or conversation["manual_pause_until"] is not None)
+    )
     inserted = conn.execute(
         "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
         "provider_message_id, handled, media_id, media_status) "
@@ -54,9 +70,9 @@ def record_inbound(
             conv_id,
             text,
             message_id,
-            optout or media_id is not None,
-            media_id,
-            "pending" if media_id is not None else None,
+            paused or optout or media_id is not None,
+            media_id if not paused else None,
+            ("failed" if paused else "pending") if media_id is not None else None,
         ),
     ).fetchone()
     if inserted is None:
@@ -74,7 +90,8 @@ def record_inbound(
     # Quem escreveu reabre a conversa; o vendedor IA só volta a falar se a pessoa não foi bloqueada.
     conn.execute(
         "UPDATE conversations SET last_inbound_at = now(), last_message_at = now(), "
-        "status = CASE WHEN status = 'closed' THEN 'bot' ELSE status END WHERE id = %s",
+        "status = CASE WHEN personal_contact THEN 'human' "
+        "WHEN status = 'closed' THEN 'bot' ELSE status END WHERE id = %s",
         (conv_id,),
     )
     if suppressed:

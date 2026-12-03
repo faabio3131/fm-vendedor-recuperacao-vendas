@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Shell } from "@/components/Shell";
+import { Shell, useMe } from "@/components/Shell";
 import { api, type Channel, type ConversationDetail, type ConversationRow } from "@/lib/api";
 
 const CHANNEL: Record<Channel, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram" };
@@ -20,6 +20,8 @@ const REASON: Record<string, string> = {
   resposta_invalida: "Resposta da IA recusada pelas regras",
   limite_de_respostas: "Limite de respostas por hora",
   assinatura_inativa: "Assinatura inativa: vendedor IA pausado",
+  operador_manual_temporario: "Atendimento manual temporário",
+  contato_pessoal: "Contato pessoal — IA desativada",
 };
 const AUTHOR: Record<string, string> = {
   customer: "Cliente",
@@ -59,6 +61,8 @@ const FAILURE: Record<string, string> = {
 };
 
 function Detail({ id, onChange }: { id: string; onChange: () => void }) {
+  const me = useMe();
+  const canEdit = me.tenant.role === "owner" || me.tenant.role === "admin";
   const [d, setD] = useState<ConversationDetail | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -94,6 +98,8 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
         </div>
         <span className={`badge ${d.status === "human" ? "pending" : ""}`}>{STATUS[d.status]}</span>
       </div>
+      {d.personal_contact && <p className="muted">Contato pessoal: atendimento automático desativado.</p>}
+      {d.manual_pause_until && !d.personal_contact && <p className="muted">Pausa manual até {formatMessageTime(d.manual_pause_until)}. Envios manuais pendentes podem prolongá-la.</p>}
       <div aria-label="Mensagens" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8, maxHeight: 360, overflowY: "auto" }}>
         {d.messages.map((m) => (
           <div key={m.id} style={{ justifySelf: m.direction === "in" ? "start" : "end", maxWidth: "85%" }}>
@@ -149,13 +155,18 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
             Enviar
           </button>
         )}
-        {d.status !== "bot" && (
+        {d.channel === "whatsapp" && canEdit && !d.personal_contact && (
+          <button onClick={() => { if (window.confirm("Excluir este contato do atendimento automático?")) void act(() => api(`/v1/inbox/${id}/status`, { method: "POST", body: JSON.stringify({ status: "personal" }) })); }}>
+            Marcar contato pessoal
+          </button>
+        )}
+        {d.status !== "bot" && (!d.personal_contact || canEdit) && (
           <button
             disabled={!d.ai_enabled}
             title={!d.ai_enabled ? "Ative o Vendedor IA nos ajustes da loja." : undefined}
             onClick={() => void act(() => api(`/v1/inbox/${id}/status`, { method: "POST", body: JSON.stringify({ status: "bot" }) }))}
           >
-            Devolver ao vendedor IA
+            {d.personal_contact ? "Remover exclusão e devolver à IA" : "Devolver ao vendedor IA"}
           </button>
         )}
         {d.status !== "closed" && (
@@ -176,9 +187,10 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
 function Inbox() {
   const [rows, setRows] = useState<ConversationRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [personalOnly, setPersonalOnly] = useState(false);
   const load = useCallback(() => {
-    api<ConversationRow[]>("/v1/inbox").then(setRows).catch(() => setRows((current) => current ?? []));
-  }, []);
+    api<ConversationRow[]>(personalOnly ? "/v1/inbox?status=personal" : "/v1/inbox").then(setRows).catch(() => setRows((current) => current ?? []));
+  }, [personalOnly]);
   useEffect(() => {
     load();
     const timer = window.setInterval(() => {
@@ -190,6 +202,7 @@ function Inbox() {
     <>
       <h1>Conversas</h1>
       <p className="muted">Quem escreveu no WhatsApp. As que precisam de uma pessoa aparecem primeiro.</p>
+      <label className="check"><input type="checkbox" checked={personalOnly} onChange={(e) => { setOpen(null); setRows(null); setPersonalOnly(e.target.checked); }} /> Mostrar apenas contatos pessoais</label>
       {rows && rows.length === 0 && <div className="alert">Nenhuma conversa ainda. Elas aparecem quando um cliente escreve para o seu número.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
         {(rows ?? []).map((r) => (
@@ -200,7 +213,7 @@ function Inbox() {
               onClick={() => setOpen(open === r.id ? null : r.id)}
             >
               <strong>{r.name || r.phone}</strong> <span className="badge">{CHANNEL[r.channel]}</span>{" "}
-              <span className={`badge ${r.status === "human" ? "pending" : ""}`}>{STATUS[r.status]}</span>
+              <span className={`badge ${r.status === "human" ? "pending" : ""}`}>{r.personal_contact ? "Contato pessoal" : STATUS[r.status]}</span>
               <div className="muted">
                 {r.handoff_reason && r.status === "human" ? `${REASON[r.handoff_reason] ?? r.handoff_reason} · ` : ""}
                 {r.preview}

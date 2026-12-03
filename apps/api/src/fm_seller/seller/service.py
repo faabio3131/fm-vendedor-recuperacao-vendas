@@ -11,6 +11,7 @@ from fm_seller import onboarding
 from fm_seller.ai import usage
 from fm_seller.ai.model import AiContext, OfferView, SimulatedAiModel
 from fm_seller.ai.seller import asks_for_human, propose
+from fm_seller.channels.manual_attendance import discard_automation, pause_conversation
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import (
     connected_whatsapp_provider,
@@ -26,7 +27,7 @@ from fm_seller.seller import photos
 from fm_seller.services import EDIT_ROLES, Principal, audit, tenant_features
 
 FEATURE = "ai.seller"
-STATUSES = ("bot", "human", "closed")
+STATUSES = ("bot", "human", "closed", "personal")
 SANDBOX_TURNS = 12
 SANDBOX_CHARS = 500
 
@@ -52,6 +53,8 @@ HANDOFF_REASONS: dict[str, tuple[str, str]] = {
     "limite_de_respostas": ("Muitas respostas seguidas", "Uma pessoa deve assumir a conversa."),
     "assinatura_inativa": ("Assinatura inativa", "Regularize em Meu plano."),
     "modelo_pediu": ("A IA pediu ajuda de uma pessoa", "Leia a conversa e continue de onde parou."),
+    "operador_manual_temporario": ("Atendimento manual temporário", "A IA retorna após o prazo."),
+    "contato_pessoal": ("Contato pessoal", "A IA permanece desativada para este contato."),
 }
 OTHER = ("Outro motivo", "")
 
@@ -417,12 +420,15 @@ class SellerService:
     def get_settings(self, p: Principal) -> dict[str, Any]:
         self._guard(p)
         with self._tx(p) as conn:
-            row = conn.execute("SELECT ai_enabled, ai_persona FROM tenant_settings").fetchone()
+            row = conn.execute(
+                "SELECT ai_enabled, ai_persona, manual_pause_minutes FROM tenant_settings"
+            ).fetchone()
             offers = conn.execute("SELECT count(*) AS c FROM offers WHERE active").fetchone()
         assert offers is not None
         return {
             "ai_enabled": bool(row and row["ai_enabled"]),
             "ai_persona": row["ai_persona"] if row else "",
+            "manual_pause_minutes": row["manual_pause_minutes"] if row else 15,
             "active_offers": offers["c"],
             "ai_available": self._ai_available,
         }
@@ -433,7 +439,13 @@ class SellerService:
             row = conn.execute("SELECT timezone FROM tenant_settings").fetchone()
             return usage.summary(conn, p.tenant_id, row["timezone"] if row else "America/Sao_Paulo")
 
-    def put_settings(self, p: Principal, ai_enabled: bool, ai_persona: str) -> dict[str, Any]:
+    def put_settings(
+        self,
+        p: Principal,
+        ai_enabled: bool,
+        ai_persona: str,
+        manual_pause_minutes: int | None = None,
+    ) -> dict[str, Any]:
         self._guard(p, edit=True)
         if len(ai_persona) > 600:
             raise bad_request("invalid_persona", "O tom de voz passa de 600 caracteres.")
@@ -449,12 +461,19 @@ class SellerService:
                 "ai_persona = EXCLUDED.ai_persona, updated_at = now()",
                 (p.tenant_id, ai_enabled, ai_persona.strip()),
             )
+            if manual_pause_minutes is not None:
+                if not 1 <= manual_pause_minutes <= 240:
+                    raise bad_request("invalid_manual_pause", "Informe de 1 a 240 minutos.")
+                conn.execute(
+                    "UPDATE tenant_settings SET manual_pause_minutes=%s WHERE tenant_id=%s",
+                    (manual_pause_minutes, p.tenant_id),
+                )
             audit(
                 conn,
                 tenant_id=p.tenant_id,
                 actor=p.user_id,
                 action="seller.settings",
-                detail={"ai_enabled": ai_enabled},
+                detail={"ai_enabled": ai_enabled, "manual_pause_minutes": manual_pause_minutes},
             )
         return self.get_settings(p)
 
@@ -552,16 +571,17 @@ class SellerService:
         with self._tx(p) as conn:
             rows = conn.execute(
                 "SELECT cv.id, cv.status, cv.handoff_reason, cv.last_inbound_at, "
-                "cv.last_message_at, "
+                "cv.last_message_at, cv.personal_contact, cv.manual_pause_until, "
                 "cv.channel, ct.name, ct.phone, cc.external_id, "
                 "(SELECT body FROM messages m WHERE m.conversation_id = cv.id "
                 "ORDER BY m.created_at DESC LIMIT 1) AS preview "
                 "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
                 "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id "
                 "AND cc.channel = cv.channel "
-                "WHERE (%s::text IS NULL OR cv.status = %s) "
+                "WHERE (%s::text IS NULL OR cv.status = %s OR "
+                "(%s='personal' AND cv.personal_contact)) "
                 "ORDER BY (cv.status = 'human') DESC, cv.last_message_at DESC LIMIT %s",
-                (status, status, max(1, min(limit, 100))),
+                (status, status, status, max(1, min(limit, 100))),
             ).fetchall()
             provider = connected_whatsapp_provider(conn, p.tenant_id)
         now = datetime.now(UTC)
@@ -570,6 +590,8 @@ class SellerService:
                 "id": str(r["id"]),
                 "status": r["status"],
                 "handoff_reason": r["handoff_reason"],
+                "personal_contact": r["personal_contact"],
+                "manual_pause_until": r["manual_pause_until"],
                 "channel": r["channel"],
                 "name": r["name"],
                 "phone": person_label(r["channel"], r["phone"], r["external_id"]),
@@ -587,7 +609,8 @@ class SellerService:
         self._guard(p)
         with self._tx(p) as conn:
             conv = conn.execute(
-                "SELECT cv.status, cv.channel, cv.last_inbound_at, ct.name, ct.phone, "
+                "SELECT cv.status, cv.channel, cv.last_inbound_at, cv.personal_contact, "
+                "cv.manual_pause_until, ct.name, ct.phone, "
                 "cc.external_id FROM conversations cv "
                 "JOIN contacts ct ON ct.id = cv.contact_id "
                 "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id "
@@ -621,6 +644,8 @@ class SellerService:
         now = datetime.now(UTC)
         return {
             "status": conv["status"],
+            "personal_contact": conv["personal_contact"],
+            "manual_pause_until": conv["manual_pause_until"],
             "channel": conv["channel"],
             "name": conv["name"],
             "phone": person_label(conv["channel"], conv["phone"], conv["external_id"]),
@@ -690,6 +715,8 @@ class SellerService:
                 if blocked:
                     raise forbidden("Contato optou por não receber mensagens.")
             enqueue_text(conn, p.tenant_id, conv_id, "human", body)
+            if provider == "evolution":
+                pause_conversation(conn, p.tenant_id, conv_id)
             conn.execute(
                 "UPDATE conversations SET status = 'human', last_message_at = now() WHERE id = %s",
                 (conv_id,),
@@ -700,12 +727,46 @@ class SellerService:
         self._guard(p)
         if status not in STATUSES:
             raise bad_request("invalid_status", "Status inválido.")
+        if status == "personal":
+            self._guard(p, edit=True)
         with self._tx(p) as conn:
             before = conn.execute(
-                "SELECT status FROM conversations WHERE id = %s FOR UPDATE", (conv_id,)
+                "SELECT status, personal_contact, manual_pause_until, channel FROM conversations "
+                "WHERE id = %s FOR UPDATE",
+                (conv_id,),
             ).fetchone()
             if before is None:
                 raise not_found("Conversa não encontrada.")
+            if status == "personal":
+                if before["channel"] != "whatsapp":
+                    raise bad_request("invalid_status", "Contato pessoal exige WhatsApp.")
+                conn.execute(
+                    "UPDATE conversations SET personal_contact=true, status='human', "
+                    "manual_pause_until=NULL, handoff_reason='contato_pessoal' WHERE id=%s",
+                    (conv_id,),
+                )
+                discard_automation(conn, p.tenant_id, conv_id)
+                audit(
+                    conn,
+                    tenant_id=p.tenant_id,
+                    actor=p.user_id,
+                    action="conversation.personal",
+                    target=str(conv_id),
+                )
+                return {"status": "human"}
+            if status == "bot" and before["personal_contact"] and p.role not in EDIT_ROLES:
+                raise forbidden("Só dono e administrador podem liberar um contato pessoal.")
+            if status == "bot" and (
+                before["personal_contact"] or before["manual_pause_until"] is not None
+            ):
+                if conn.execute(
+                    "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+                    "AND author='human' AND direction='out' "
+                    "AND status IN ('queued','sending','uncertain')",
+                    (p.tenant_id, conv_id),
+                ).fetchone():
+                    raise AppError(409, "human_send_pending", "Confirme o envio manual primeiro.")
+                discard_automation(conn, p.tenant_id, conv_id)
             if status == "bot" and before["status"] != "bot":
                 enabled = conn.execute(
                     "SELECT ai_enabled FROM tenant_settings WHERE tenant_id=%s",
@@ -718,9 +779,12 @@ class SellerService:
                         "Ative o Vendedor IA nos Ajustes antes de devolver esta conversa.",
                     )
             conn.execute(
-                "UPDATE conversations SET status = %s, handoff_reason = CASE WHEN %s = 'bot' "
-                "THEN NULL ELSE handoff_reason END WHERE id = %s",
-                (status, status, conv_id),
+                "UPDATE conversations SET status = %s, manual_pause_until=NULL, "
+                "personal_contact=CASE WHEN %s='bot' THEN false ELSE personal_contact END, "
+                "handoff_reason=CASE WHEN %s='bot' OR "
+                "handoff_reason='operador_manual_temporario' THEN NULL ELSE handoff_reason END "
+                "WHERE id = %s",
+                (status, status, status, conv_id),
             )
             if status == "bot" and before["status"] != "bot":
                 # Handoff may have queued a bot notice while status was human.

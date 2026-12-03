@@ -332,6 +332,7 @@ export type Offer = {
 export type SellerSettings = {
   ai_enabled: boolean;
   ai_persona: string;
+  manual_pause_minutes?: number;
   active_offers: number;
   ai_available: boolean;
 };
@@ -352,6 +353,8 @@ export type ConversationRow = {
   channel: Channel;
   status: "bot" | "human" | "closed";
   handoff_reason: string | null;
+  personal_contact?: boolean;
+  manual_pause_until?: string | null;
   name: string;
   phone: string;
   preview: string;
@@ -372,6 +375,8 @@ export type ChatMessage = {
 
 export type ConversationDetail = {
   status: ConversationRow["status"];
+  personal_contact?: boolean;
+  manual_pause_until?: string | null;
   channel: Channel;
   name: string;
   phone: string;

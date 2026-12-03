@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import uuid
 from typing import Any, cast
 
@@ -611,3 +612,118 @@ def test_pilot_recovery_sender_is_single_contact_and_opt_in() -> None:
     with pytest.raises(SendError):
         on.send(config, OutboundMessage(tenant, phone, "conversa_1", "https://pay.example"))
     assert len(client.sent) == 1
+
+
+def _activate_manual_attendance_test(client: TestClient, minutes: int = 15) -> None:
+    # Tenant fixtures do not create tenant_settings or an active offer. Exercise
+    # the real onboarding authority rather than bypassing it with a no-op UPDATE.
+    assert client.get("/v1/seller/settings").json()["ai_enabled"] is False
+    blocked = client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "manual_pause_minutes": minutes},
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["error"]["code"] == "setup_incomplete"
+    offer = client.post(
+        "/v1/seller/offers",
+        json={
+            "name": "Oferta sintética para teste",
+            "description": "Oferta de teste",
+            "price_cents": 1000,
+            "payment_url": "https://pay.example.test/attendance",
+        },
+    )
+    assert offer.status_code == 200, offer.text
+    activated = client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "ai_persona": "", "manual_pause_minutes": minutes},
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["ai_enabled"] is True
+    assert activated.json()["manual_pause_minutes"] == minutes
+
+
+def test_mobile_reply_only_pauses_the_target_and_replay_never_extends_it(
+    client: TestClient, env: Env
+) -> None:
+    tenant, instance, key = _provision(client, env)
+    url = f"/v1/webhooks/evolution/{instance}"
+    headers = {"x-fm-evolution-auth": key}
+
+    def event(mid: str, *, own: bool = False, other: bool = False) -> bytes:
+        body = json.loads(_event(instance, message_id=mid, from_me=own))
+        body["data"]["messageTimestamp"] = int(time.time())
+        body["data"]["source"] = "android"
+        if other:
+            body["data"]["key"]["remoteJid"] = "5511999995678@s.whatsapp.net"
+        if own:
+            body["data"]["message"]["conversation"] = "Resposta pessoal sintética"
+        return json.dumps(body).encode()
+
+    assert client.post(url, content=event("first"), headers=headers).status_code == 200
+    assert client.post(url, content=event("other", other=True), headers=headers).status_code == 200
+    _activate_manual_attendance_test(client)
+    raw = event("manual", own=True)
+    assert client.post(url, content=raw, headers=headers).status_code == 200
+    query = (
+        "SELECT cv.status, cv.manual_pause_until FROM conversations cv JOIN contacts ct "
+        "ON ct.id=cv.contact_id WHERE cv.tenant_id=%s AND ct.phone=%s"
+    )
+    first = env.sql(query, (tenant, "5511999991234"))
+    assert first[0][0] == "human" and first[0][1] is not None
+    assert client.post(url, content=raw, headers=headers).status_code == 200
+    assert env.sql(query, (tenant, "5511999991234")) == first
+    assert env.sql(
+        "SELECT body FROM messages WHERE tenant_id=%s AND provider_message_id='manual'",
+        (tenant,),
+    ) == [("[Resposta manual pelo WhatsApp]",)]
+    assert client.post(url, content=event("paused"), headers=headers).status_code == 200
+    assert env.sql(
+        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id='evo:paused'",
+        (tenant,),
+    ) == [(True,)]
+    assert env.sql(query, (tenant, "5511999995678")) == [("bot", None)]
+    env.sql(
+        "UPDATE conversations SET manual_pause_until=now()-interval '1 second' "
+        "WHERE tenant_id=%s AND manual_pause_until IS NOT NULL",
+        (tenant,),
+    )
+    assert client.post(url, content=event("fresh"), headers=headers).status_code == 200
+    assert env.sql(
+        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id='evo:fresh'",
+        (tenant,),
+    ) == [(False,)]
+    assert env.sql(query, (tenant, "5511999991234")) == [("bot", None)]
+
+
+def test_mobile_event_preserves_safety_handoff_and_known_bot_receipt(
+    client: TestClient, env: Env
+) -> None:
+    tenant, instance, key = _provision(client, env)
+    url = f"/v1/webhooks/evolution/{instance}"
+    headers = {"x-fm-evolution-auth": key}
+    assert client.post(url, content=_event(instance), headers=headers).status_code == 200
+    conv = env.sql("SELECT id FROM conversations WHERE tenant_id=%s", (tenant,))[0][0]
+    env.sql(
+        "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status,"
+        "provider_message_id) VALUES(%s,%s,'out','bot','Resposta','sent','known-bot')",
+        (tenant, conv),
+    )
+    body = json.loads(_event(instance, message_id="known-bot", from_me=True))
+    body["data"]["source"] = "ios"
+    body["data"]["messageTimestamp"] = int(time.time())
+    assert client.post(url, json=body, headers=headers).status_code == 200
+    query = "SELECT status,manual_pause_until,handoff_reason FROM conversations WHERE id=%s"
+    assert env.sql(query, (conv,)) == [("bot", None, None)]
+    body["data"]["key"]["id"] = "stale-mobile"
+    body["data"]["messageTimestamp"] = int(time.time()) - 600
+    assert client.post(url, json=body, headers=headers).status_code == 200
+    assert env.sql(query, (conv,)) == [("bot", None, None)]
+    env.sql(
+        "UPDATE conversations SET status='human',handoff_reason='pediu_atendente' WHERE id=%s",
+        (conv,),
+    )
+    body["data"]["key"]["id"] = "real-manual"
+    body["data"]["messageTimestamp"] = int(time.time())
+    assert client.post(url, json=body, headers=headers).status_code == 200
+    assert env.sql(query, (conv,)) == [("human", None, "pediu_atendente")]

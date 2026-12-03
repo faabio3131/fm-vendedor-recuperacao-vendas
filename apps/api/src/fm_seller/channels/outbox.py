@@ -155,7 +155,8 @@ def _send_one(
             return False
     with db.tx(tenant_id=tenant_id) as conn:
         ctx = conn.execute(
-            "SELECT cv.channel, cv.last_inbound_at, ct.phone, cc.external_id, "
+            "SELECT cv.channel, cv.last_inbound_at, cv.personal_contact, cv.manual_pause_until, "
+            "ct.phone, cc.external_id, "
             "t.status AS tenant_status, tp.status AS plan_status FROM conversations cv "
             "JOIN contacts ct ON ct.id = cv.contact_id "
             "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "
@@ -179,6 +180,10 @@ def _send_one(
             reason = "sem_telefone" if ctx is None or ctx["channel"] == "whatsapp" else "sem_id"
         elif ctx["channel"] not in senders:
             reason = "canal_sem_adaptador"
+        elif row["author"] != "human" and ctx["personal_contact"]:
+            reason = "contato_pessoal"
+        elif row["author"] in ("bot", "recovery") and ctx["manual_pause_until"] is not None:
+            reason = "atendimento_manual"
         elif ctx["tenant_status"] != "active":
             reason = "cliente_suspenso"
         elif row["author"] != "system" and blocks_service(ctx["plan_status"]):

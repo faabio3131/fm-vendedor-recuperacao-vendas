@@ -575,6 +575,12 @@ def _check(conn: Conn, box: SecretBox, step: _Step, now: datetime) -> _Decision 
         return ("skipped", "skipped", "nao_contatar", None)
     if not ctx["phone"]:
         return ("skipped", "skipped", "sem_telefone", None)
+    if conn.execute(
+        "SELECT 1 FROM conversations WHERE tenant_id=%s AND contact_id=%s "
+        "AND channel='whatsapp' AND (personal_contact OR manual_pause_until IS NOT NULL)",
+        (step.tenant_id, ctx["contact_id"]),
+    ).fetchone():
+        return ("skipped", "skipped", "atendimento_manual", None)
 
     sent = conn.execute(
         "SELECT count(*) AS c FROM recovery_steps WHERE case_id = %s AND status = 'sent'",
