@@ -15,7 +15,7 @@ from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.db import Database
 from fm_seller.recovery.senders import SimulatedSender
 from tests.conftest import Env, connect_whatsapp
-from tests.test_evolution_runtime import FakeSendClient, _provision
+from tests.test_evolution_runtime import FakeSendClient, _event, _provision
 
 PHONE = "5511999991234"
 
@@ -180,3 +180,49 @@ def test_disabled_ai_cannot_be_reenabled_by_conversation_status(
         (tenant,),
     )
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
+
+
+def test_personal_contact_exclusion_and_manual_pause_settings(
+    client: TestClient, env: Env, db: Database
+) -> None:
+    tenant, instance, key = _provision(client, env)
+    conv = _conversation(db, env, tenant)
+    env.sql("UPDATE tenant_settings SET ai_enabled=true WHERE tenant_id=%s", (tenant,))
+    settings = client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "ai_persona": "", "manual_pause_minutes": 25},
+    )
+    assert settings.status_code == 200 and settings.json()["manual_pause_minutes"] == 25
+    assert client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "manual_pause_minutes": 0},
+    ).status_code == 422
+    env.sql("UPDATE conversations SET status='bot' WHERE id=%s", (conv,))
+    assert client.post(
+        f"/v1/inbox/{conv}/reply", json={"body": "Resposta manual"}
+    ).status_code == 200
+    assert env.sql(
+        "SELECT status,manual_pause_until>now()+interval '24 minutes' "
+        "FROM conversations WHERE id=%s", (conv,),
+    ) == [("human", True)]
+    assert client.post(
+        f"/v1/inbox/{conv}/status", json={"status": "personal"}
+    ).status_code == 200
+    assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is True
+    assert [row["id"] for row in client.get("/v1/inbox?status=personal").json()] == [conv]
+    result = client.post(
+        f"/v1/webhooks/evolution/{instance}",
+        content=_event(instance, message_id="personal-in"),
+        headers={"x-fm-evolution-auth": key},
+    )
+    assert result.status_code == 200
+    assert env.sql(
+        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id='evo:personal-in'",
+        (tenant,),
+    ) == [(True,)]
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 409
+    route, fake = _sender()
+    assert flush_outbox(db, env.box, route).sent == 1
+    assert len(fake.sent) == 1
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
+    assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is False
