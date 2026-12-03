@@ -8,7 +8,12 @@ from datetime import UTC, datetime
 import pytest
 
 from fm_seller.ai.model import AiReply, SimulatedAiModel, UnavailableAiModel
-from fm_seller.ai.seller import MAX_BOT_REPLIES_PER_HOUR, render_reply, run_ai_replies
+from fm_seller.ai.seller import (
+    MAX_BOT_REPLIES_PER_HOUR,
+    asks_for_human,
+    render_reply,
+    run_ai_replies,
+)
 from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.db import Database
 from tests.conftest import Env, unique_email
@@ -339,3 +344,35 @@ def test_link_marker_inside_a_question_is_refused() -> None:
     assert render_reply(AiReply("Quer que eu envie o {link} para aproveitar?", "x"), offers) is None
     ok = render_reply(AiReply("Perfeito! Pague por aqui: {link}", "x"), offers)
     assert ok == "Perfeito! Pague por aqui:\nhttps://a.example"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Boa tarde",
+        "A pessoa que me indicou o produto gostou",
+        "O gerente da minha empresa tem uma dúvida",
+        "O atendimento humano faz parte do plano?",
+        "Quantas pessoas podem usar o aplicativo?",
+        "Não quero falar com um atendente",
+        "Qual a responsabilidade da equipe?",
+    ],
+)
+def test_human_handoff_requires_intent_not_a_keyword(text: str) -> None:
+    assert not asks_for_human(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Quero falar com um atendente",
+        "Preciso conversar com uma pessoa real",
+        "Gostaria de falar com alguém da equipe",
+        "Boa tarde, pode me transferir para um humano?",
+        "Atendimento humano",
+        "Gerente, por favor",
+        "Pode me chamar um atendente?",
+    ],
+)
+def test_explicit_human_request_remains_protected(text: str) -> None:
+    assert asks_for_human(text)

@@ -756,8 +756,16 @@ class SellerService:
                 return {"status": "human"}
             if status == "bot" and before["personal_contact"] and p.role not in EDIT_ROLES:
                 raise forbidden("Só dono e administrador podem liberar um contato pessoal.")
+            fresh_evolution_resume = (
+                status == "bot"
+                and before["status"] == "human"
+                and before["channel"] == "whatsapp"
+                and connected_whatsapp_provider(conn, p.tenant_id) == "evolution"
+            )
             if status == "bot" and (
-                before["personal_contact"] or before["manual_pause_until"] is not None
+                fresh_evolution_resume
+                or before["personal_contact"]
+                or before["manual_pause_until"] is not None
             ):
                 if conn.execute(
                     "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
@@ -766,6 +774,8 @@ class SellerService:
                     (p.tenant_id, conv_id),
                 ).fetchone():
                     raise AppError(409, "human_send_pending", "Confirme o envio manual primeiro.")
+                # Explicit return to automation starts a fresh turn. Preserve history,
+                # but do not replay messages received during the previous human period.
                 discard_automation(conn, p.tenant_id, conv_id)
             if status == "bot" and before["status"] != "bot":
                 enabled = conn.execute(
