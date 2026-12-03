@@ -23,6 +23,7 @@ from fm_seller.ai import usage
 from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
+from fm_seller.channels.manual_attendance import resume_expired
 from fm_seller.channels.outbound import HANDOFF_MESSAGE, enqueue_photo, enqueue_text
 from fm_seller.channels.pilot_greeting import (
     DEMO_PAGE,
@@ -922,7 +923,8 @@ def _handoff(
     conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, reason: str, notify: bool
 ) -> None:
     conn.execute(
-        "UPDATE conversations SET status = 'human', handoff_reason = %s WHERE id = %s",
+        "UPDATE conversations SET status = 'human', manual_pause_until=NULL, "
+        "handoff_reason = %s WHERE id = %s",
         (reason, conv_id),
     )
     if notify:
@@ -940,11 +942,12 @@ def run_ai_replies(
 ) -> SellerStats:
     now = now or datetime.now(UTC)
     stats = SellerStats()
+    resume_expired(db, now, limit)
     with db.tx(system=True) as conn:
         pending = conn.execute(
             "SELECT DISTINCT m.tenant_id, m.conversation_id FROM messages m "
             "JOIN conversations cv ON cv.id = m.conversation_id "
-            "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' LIMIT %s",
+            "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' AND NOT cv.personal_contact LIMIT %s",
             (limit,),
         ).fetchall()
     for row in pending:
@@ -997,13 +1000,14 @@ def _handle_conversation(
     box: SecretBox | None = None,
 ) -> str:
     locked = conn.execute(
-        "SELECT cv.status, cv.contact_id, cv.channel, ct.name, ct.phone, cc.external_id "
+        "SELECT cv.status, cv.personal_contact, cv.contact_id, cv.channel, "
+        "ct.name, ct.phone, cc.external_id "
         "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
         "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "
         "WHERE cv.id = %s FOR UPDATE OF cv SKIP LOCKED",
         (conv_id,),
     ).fetchone()
-    if locked is None or locked["status"] != "bot":
+    if locked is None or locked["status"] != "bot" or locked["personal_contact"]:
         return "ignored"
     identity = (
         locked["phone"]

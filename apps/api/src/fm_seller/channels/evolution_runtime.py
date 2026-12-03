@@ -19,6 +19,7 @@ from typing import Any
 from fm_seller.channels.evolution import EvolutionClient
 from fm_seller.channels.evolution_delivery import find_confirmed_outbound
 from fm_seller.channels.inbound import record_inbound
+from fm_seller.channels.manual_attendance import record_device_reply
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.voice import AUDIO_UNAVAILABLE_MESSAGE
 from fm_seller.channels.whatsapp import AUDIO_PLACEHOLDER, load_connection, upsert_conversation
@@ -143,6 +144,11 @@ def ingest_evolution(
                 ):
                     phone = normalize_phone_br(match.group(1))
                     if phone:
+                        if conn.execute(
+                            "SELECT 1 FROM messages WHERE tenant_id=%s AND provider_message_id=%s",
+                            (tenant_id, provider_id),
+                        ).fetchone():
+                            return counts
                         candidates = conn.execute(
                             "SELECT m.id FROM messages m "
                             "JOIN conversations cv ON cv.id = m.conversation_id "
@@ -171,6 +177,10 @@ def ingest_evolution(
                                 )
 
                                 record_confirmed_checkout_link(conn, tenant_id, candidates[0]["id"])
+                        if not candidates:
+                            record_device_reply(
+                                conn, tenant_id, phone, provider_id, outbound_text, data
+                            )
                 return counts  # Own messages must never create a bot reply.
             if key.get("fromMe") is not False:
                 return counts

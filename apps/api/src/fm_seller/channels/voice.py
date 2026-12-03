@@ -97,6 +97,18 @@ def _finish(
 ) -> str:
     """Grava o resultado. `text` None = falha. Devolve 'done', 'opt_out' ou 'failed'."""
     with db.tx(tenant_id=tenant_id) as conn:
+        # Lock in the same order as the manual takeover; canceled media cannot
+        # become an automatic reply after a concurrent pause or later resumption.
+        conn.execute(
+            "SELECT id FROM conversations WHERE tenant_id=%s AND id=%s FOR UPDATE",
+            (tenant_id, conv_id),
+        )
+        state = conn.execute(
+            "SELECT media_status FROM messages WHERE tenant_id=%s AND id=%s FOR UPDATE",
+            (tenant_id, msg_id),
+        ).fetchone()
+        if state is None or state["media_status"] != "pending":
+            return "failed"
         if text is None:
             if evolution_audio:
                 conn.execute(

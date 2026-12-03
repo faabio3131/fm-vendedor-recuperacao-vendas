@@ -37,6 +37,7 @@ JOIN LATERAL (
     WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1
 ) lm ON true
 WHERE c.status IN ('bot', 'human') AND c.channel = 'whatsapp' AND c.last_inbound_at IS NOT NULL
+  AND NOT c.personal_contact AND c.manual_pause_until IS NULL
   AND lm.direction = 'out' AND lm.status IN ('sent', 'delivered', 'read')
   AND ((c.status = 'bot' AND lm.author = 'bot') OR lm.author = 'human')
   AND lm.created_at <= %(now)s - make_interval(hours => s.cold_after_hours)
