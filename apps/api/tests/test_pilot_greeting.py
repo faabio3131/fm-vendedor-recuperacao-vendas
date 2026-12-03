@@ -738,7 +738,8 @@ def test_pilot_resumes_batched_audio_and_text_after_manual_handoff(env: Env, db:
     ) == [(3,)]
     assert env.sql("SELECT status FROM conversations WHERE id=%s", (cv,)) == [("human",)]
 
-    # Equivalent to the existing owner/admin "Devolver ao vendedor IA" action.
+    # Direct state change simulates a legacy queued batch, not the Evolution
+    # inbox resume endpoint (which now starts a fresh turn).
     env.sql("UPDATE conversations SET status='bot',handoff_reason=NULL WHERE id=%s", (cv,))
     active = run_ai_replies(db, UnavailableAiModel(), pilot_settings=pilot)
     assert active.replied == 1 and active.handoffs == 0

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -228,3 +229,51 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
     assert len(fake.sent) == 1
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
     assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is False
+
+
+def test_legacy_evolution_resume_never_replays_old_human_requests(
+    client: TestClient, env: Env, db: Database
+) -> None:
+    tenant, instance, key = _provision(client, env)
+    conv = _conversation(db, env, tenant)
+    _activate_manual_attendance_test(client)
+    env.sql(
+        "UPDATE conversations SET handoff_reason='pediu_atendente' WHERE id=%s",
+        (conv,),
+    )
+    url = f"/v1/webhooks/evolution/{instance}"
+    headers = {"x-fm-evolution-auth": key}
+
+    def inbound(mid: str, text: str) -> None:
+        body = json.loads(_event(instance, message_id=mid))
+        body["data"]["message"] = {"conversation": text}
+        assert client.post(url, json=body, headers=headers).status_code == 200
+
+    inbound("old-human-request", "Quero falar com uma pessoa")
+    inbound("old-greeting", "Boa tarde")
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND NOT handled",
+        (conv,),
+    ) == [(2,)]
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
+    assert env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (conv,)) == [
+        ("bot", None)
+    ]
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND NOT handled",
+        (conv,),
+    ) == [(0,)]
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND direction='in'",
+        (conv,),
+    ) == [(3,)]
+    inbound("fresh-greeting", "Boa tarde")
+    assert env.sql(
+        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id=%s",
+        (tenant, "evo:fresh-greeting"),
+    ) == [(False,)]
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
+    assert env.sql(
+        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id=%s",
+        (tenant, "evo:fresh-greeting"),
+    ) == [(False,)]
