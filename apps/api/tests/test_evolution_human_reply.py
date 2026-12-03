@@ -256,9 +256,9 @@ def test_legacy_evolution_resume_never_replays_old_human_requests(
         (conv,),
     ) == [(2,)]
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
-    assert env.sql(
-        "SELECT status,handoff_reason FROM conversations WHERE id=%s", (conv,)
-    ) == [("bot", None)]
+    assert env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (conv,)) == [
+        ("bot", None)
+    ]
     assert env.sql(
         "SELECT count(*) FROM messages WHERE conversation_id=%s AND NOT handled",
         (conv,),

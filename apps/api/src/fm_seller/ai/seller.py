@@ -57,17 +57,13 @@ _HUMAN_TARGET = (
 )
 _HUMAN_REQUEST = re.compile(
     r"(?<!nao )\b(?:quero|gostaria|preciso|prefiro|desejo|posso) "
-    r"(?:de )?(?:(?:falar|conversar|ser atendid[oa]) (?:com|por) )?"
-    + _HUMAN_TARGET
-    + r"\b"
+    r"(?:de )?(?:(?:falar|conversar|ser atendid[oa]) (?:com|por) )?" + _HUMAN_TARGET + r"\b"
 )
 _HUMAN_COMMAND = re.compile(
     r"^(?:(?:oi|ola|bom dia|boa tarde|boa noite|por favor) )*"
     r"(?:(?:falar|conversar) com |(?:pode )?(?:me )?"
     r"(?:passar|passe|passa|transferir|transfira|transfere|encaminhar|encaminhe|"
-    r"chamar|chame) (?:(?:para|pra|com) )?)"
-    + _HUMAN_TARGET
-    + r"\b"
+    r"chamar|chame) (?:(?:para|pra|com) )?)" + _HUMAN_TARGET + r"\b"
 )
 _HUMAN_SHORT = re.compile(r"^(?:atendimento humano|" + _HUMAN_TARGET + r")(?: por favor)?$")
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
@@ -95,9 +91,7 @@ class SellerStats:
 def asks_for_human(text: str) -> bool:
     norm = " ".join(normalize(text).split())
     return bool(
-        _HUMAN_SHORT.fullmatch(norm)
-        or _HUMAN_REQUEST.search(norm)
-        or _HUMAN_COMMAND.match(norm)
+        _HUMAN_SHORT.fullmatch(norm) or _HUMAN_REQUEST.search(norm) or _HUMAN_COMMAND.match(norm)
     )
 
 
