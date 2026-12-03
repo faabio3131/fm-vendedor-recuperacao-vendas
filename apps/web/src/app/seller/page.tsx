@@ -22,11 +22,13 @@ function Seller() {
   const [settings, setSettings] = useState<SellerSettings | null>(null);
   const [usage, setUsage] = useState<AiUsage | null>(null);
   const [persona, setPersona] = useState("");
+  const [pauseMinutes, setPauseMinutes] = useState(15);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [note, setNote] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsFeedback, setSettingsFeedback] = useState<{ kind: "ok" | "bad"; text: string } | null>(null);
-  const settingsChanged = settings !== null && persona.trim() !== settings.ai_persona;
+  const validPause = Number.isInteger(pauseMinutes) && pauseMinutes >= 1 && pauseMinutes <= 240;
+  const settingsChanged = settings !== null && (persona.trim() !== settings.ai_persona || pauseMinutes !== (settings.manual_pause_minutes ?? 15));
 
   const load = useCallback(() => {
     api<Offer[]>("/v1/seller/offers").then(setOffers).catch(() => undefined);
@@ -35,6 +37,7 @@ function Seller() {
       .then((s) => {
         setSettings(s);
         setPersona(s.ai_persona);
+        setPauseMinutes(s.manual_pause_minutes ?? 15);
       })
       .catch(() => undefined);
   }, []);
@@ -50,16 +53,17 @@ function Seller() {
   };
 
   const saveSettings = async (ai_enabled: boolean) => {
-    if (!settings || savingSettings) return;
+    if (!settings || savingSettings || !validPause) return;
     setSavingSettings(true);
     setSettingsFeedback(null);
     try {
       const updated = await api<SellerSettings>("/v1/seller/settings", {
         method: "PUT",
-        body: JSON.stringify({ ai_enabled, ai_persona: persona }),
+        body: JSON.stringify({ ai_enabled, ai_persona: persona, manual_pause_minutes: pauseMinutes }),
       });
       setSettings(updated);
       setPersona(updated.ai_persona);
+      setPauseMinutes(updated.manual_pause_minutes ?? 15);
       setNote(null);
       setSettingsFeedback({ kind: "ok", text: "Ajustes salvos com sucesso." });
     } catch (e) {
@@ -115,7 +119,7 @@ function Seller() {
         <label className="check">
           <input
             type="checkbox"
-            disabled={!canEdit || !settings || savingSettings}
+            disabled={!canEdit || !settings || savingSettings || !validPause}
             checked={settings?.ai_enabled ?? false}
             onChange={(e) => void saveSettings(e.target.checked)}
           />
@@ -134,6 +138,11 @@ function Seller() {
         {settings && settings.ai_enabled && settings.active_offers === 0 && (
           <div className="alert">Sem oferta ativa, toda conversa vai para uma pessoa. Cadastre uma abaixo.</div>
         )}
+        <label htmlFor="manual-pause">Retomada após atendimento manual (minutos)</label>
+        <input id="manual-pause" type="number" min={1} max={240} step={1} value={pauseMinutes}
+          disabled={!settings || !canEdit || savingSettings}
+          onChange={(e) => setPauseMinutes(Number(e.target.value))} />
+        <p className="muted">Somente pausas temporárias de WhatsApp. Contatos pessoais e transferências de segurança não retornam automaticamente.</p>
         <label htmlFor="persona">Tom de voz (opcional)</label>
         <textarea
           id="persona"
@@ -149,7 +158,7 @@ function Seller() {
           <div className="row">
             <button
               className="primary"
-              disabled={!settings || savingSettings || !settingsChanged}
+              disabled={!settings || savingSettings || !settingsChanged || !validPause}
               onClick={() => void saveSettings(settings?.ai_enabled ?? false)}
             >
               {savingSettings ? "Salvando..." : settingsFeedback?.kind === "ok" && !settingsChanged ? "✓ Salvo" : "Salvar ajustes"}
