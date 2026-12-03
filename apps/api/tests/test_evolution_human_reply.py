@@ -15,7 +15,12 @@ from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.db import Database
 from fm_seller.recovery.senders import SimulatedSender
 from tests.conftest import Env, connect_whatsapp
-from tests.test_evolution_runtime import FakeSendClient, _event, _provision
+from tests.test_evolution_runtime import (
+    FakeSendClient,
+    _activate_manual_attendance_test,
+    _event,
+    _provision,
+)
 
 PHONE = "5511999991234"
 
@@ -187,12 +192,7 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
 ) -> None:
     tenant, instance, key = _provision(client, env)
     conv = _conversation(db, env, tenant)
-    env.sql("UPDATE tenant_settings SET ai_enabled=true WHERE tenant_id=%s", (tenant,))
-    settings = client.put(
-        "/v1/seller/settings",
-        json={"ai_enabled": True, "ai_persona": "", "manual_pause_minutes": 25},
-    )
-    assert settings.status_code == 200 and settings.json()["manual_pause_minutes"] == 25
+    _activate_manual_attendance_test(client, minutes=25)
     assert (
         client.put(
             "/v1/seller/settings",

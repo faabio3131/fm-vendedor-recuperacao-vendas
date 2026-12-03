@@ -614,6 +614,35 @@ def test_pilot_recovery_sender_is_single_contact_and_opt_in() -> None:
     assert len(client.sent) == 1
 
 
+def _activate_manual_attendance_test(client: TestClient, minutes: int = 15) -> None:
+    # Tenant fixtures do not create tenant_settings or an active offer. Exercise
+    # the real onboarding authority rather than bypassing it with a no-op UPDATE.
+    assert client.get("/v1/seller/settings").json()["ai_enabled"] is False
+    blocked = client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "manual_pause_minutes": minutes},
+    )
+    assert blocked.status_code == 400
+    assert blocked.json()["error"]["code"] == "setup_incomplete"
+    offer = client.post(
+        "/v1/seller/offers",
+        json={
+            "name": "Oferta sintética para teste",
+            "description": "Oferta de teste",
+            "price_cents": 1000,
+            "payment_url": "https://pay.example.test/attendance",
+        },
+    )
+    assert offer.status_code == 200, offer.text
+    activated = client.put(
+        "/v1/seller/settings",
+        json={"ai_enabled": True, "ai_persona": "", "manual_pause_minutes": minutes},
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["ai_enabled"] is True
+    assert activated.json()["manual_pause_minutes"] == minutes
+
+
 def test_mobile_reply_only_pauses_the_target_and_replay_never_extends_it(
     client: TestClient, env: Env
 ) -> None:
@@ -633,7 +662,7 @@ def test_mobile_reply_only_pauses_the_target_and_replay_never_extends_it(
 
     assert client.post(url, content=event("first"), headers=headers).status_code == 200
     assert client.post(url, content=event("other", other=True), headers=headers).status_code == 200
-    env.sql("UPDATE tenant_settings SET ai_enabled=true WHERE tenant_id=%s", (tenant,))
+    _activate_manual_attendance_test(client)
     raw = event("manual", own=True)
     assert client.post(url, content=raw, headers=headers).status_code == 200
     query = (
