@@ -947,7 +947,8 @@ def run_ai_replies(
         pending = conn.execute(
             "SELECT DISTINCT m.tenant_id, m.conversation_id FROM messages m "
             "JOIN conversations cv ON cv.id = m.conversation_id "
-            "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' AND NOT cv.personal_contact LIMIT %s",
+            "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' "
+            "AND NOT cv.personal_contact LIMIT %s",
             (limit,),
         ).fetchall()
     for row in pending:

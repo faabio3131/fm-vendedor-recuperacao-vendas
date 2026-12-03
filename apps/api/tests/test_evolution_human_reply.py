@@ -198,16 +198,16 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
         json={"ai_enabled": True, "manual_pause_minutes": 0},
     ).status_code == 422
     env.sql("UPDATE conversations SET status='bot' WHERE id=%s", (conv,))
-    assert client.post(
-        f"/v1/inbox/{conv}/reply", json={"body": "Resposta manual"}
-    ).status_code == 200
+    assert (
+        client.post(f"/v1/inbox/{conv}/reply", json={"body": "Resposta manual"}).status_code
+        == 200
+    )
     assert env.sql(
         "SELECT status,manual_pause_until>now()+interval '24 minutes' "
-        "FROM conversations WHERE id=%s", (conv,),
+        "FROM conversations WHERE id=%s",
+        (conv,),
     ) == [("human", True)]
-    assert client.post(
-        f"/v1/inbox/{conv}/status", json={"status": "personal"}
-    ).status_code == 200
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "personal"}).status_code == 200
     assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is True
     assert [row["id"] for row in client.get("/v1/inbox?status=personal").json()] == [conv]
     result = client.post(

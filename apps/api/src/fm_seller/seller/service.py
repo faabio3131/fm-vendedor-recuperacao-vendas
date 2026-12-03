@@ -747,13 +747,15 @@ class SellerService:
                 )
                 discard_automation(conn, p.tenant_id, conv_id)
                 audit(
-                    conn, tenant_id=p.tenant_id, actor=p.user_id,
-                    action="conversation.personal", target=str(conv_id),
+                    conn,
+                    tenant_id=p.tenant_id,
+                    actor=p.user_id,
+                    action="conversation.personal",
+                    target=str(conv_id),
                 )
                 return {"status": "human"}
-            if status == "bot" and before["personal_contact"]:
-                if p.role not in EDIT_ROLES:
-                    raise forbidden("Só dono e administrador podem liberar um contato pessoal.")
+            if status == "bot" and before["personal_contact"] and p.role not in EDIT_ROLES:
+                raise forbidden("Só dono e administrador podem liberar um contato pessoal.")
             if status == "bot" and (
                 before["personal_contact"] or before["manual_pause_until"] is not None
             ):
