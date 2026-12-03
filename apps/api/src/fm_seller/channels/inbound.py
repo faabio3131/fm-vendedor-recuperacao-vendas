@@ -23,7 +23,8 @@ OPT_OUT_REPLY = (
 def apply_opt_out(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, identity: str) -> None:
     suppress_identity(conn, tenant_id, identity, "opt_out")
     conn.execute(
-        "UPDATE conversations SET status = 'closed', manual_pause_until=NULL, last_inbound_at = now(), "
+        "UPDATE conversations SET status = 'closed', manual_pause_until=NULL, "
+        "last_inbound_at = now(), "
         "last_message_at = now() WHERE id = %s",
         (conv_id,),
     )
@@ -55,9 +56,10 @@ def record_inbound(
         "WHERE tenant_id=%s AND id=%s",
         (tenant_id, conv_id),
     ).fetchone()
-    paused = bool(conversation and (
-        conversation["personal_contact"] or conversation["manual_pause_until"] is not None
-    ))
+    paused = bool(
+        conversation
+        and (conversation["personal_contact"] or conversation["manual_pause_until"] is not None)
+    )
     inserted = conn.execute(
         "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
         "provider_message_id, handled, media_id, media_status) "

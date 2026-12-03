@@ -53,6 +53,7 @@ class KnowledgeIn(BaseModel):
 class SettingsIn(BaseModel):
     ai_enabled: bool
     ai_persona: str = Field(default="", max_length=600)
+    manual_pause_minutes: int | None = Field(default=None, ge=1, le=240)
 
 
 class TurnIn(BaseModel):
@@ -227,7 +228,7 @@ def usage(s: Svc, p: Who) -> dict[str, Any]:
 
 @router.put("/seller/settings")
 def put_settings(body: SettingsIn, s: Svc, p: Who) -> dict[str, Any]:
-    return s.put_settings(p, body.ai_enabled, body.ai_persona)
+    return s.put_settings(p, body.ai_enabled, body.ai_persona, body.manual_pause_minutes)
 
 
 @router.post("/seller/sandbox")

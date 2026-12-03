@@ -179,7 +179,7 @@ def ingest_evolution(
                                 record_confirmed_checkout_link(conn, tenant_id, candidates[0]["id"])
                         if not candidates:
                             record_device_reply(
-                                conn, tenant_id, phone, provider_id, outbound_text, data
+                                conn, tenant_id, phone, provider_id, data
                             )
                 return counts  # Own messages must never create a bot reply.
             if key.get("fromMe") is not False:

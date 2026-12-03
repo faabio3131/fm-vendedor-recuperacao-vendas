@@ -48,7 +48,6 @@ def record_device_reply(
     tenant_id: uuid.UUID,
     phone: str,
     provider_id: str,
-    text: str,
     data: dict[str, Any],
 ) -> None:
     # Unknown/web origin and outstanding sends are ambiguous; do not infer a
@@ -56,7 +55,8 @@ def record_device_reply(
     stamp = data.get("messageTimestamp")
     if (
         data.get("source") not in ("android", "ios")
-        or type(stamp) is not int
+        or not isinstance(stamp, int)
+        or isinstance(stamp, bool)
         or not 0 <= time.time() - stamp <= 120
     ):
         return
@@ -77,7 +77,7 @@ def record_device_reply(
         "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status,"
         "provider_message_id) VALUES(%s,%s,'out','human',%s,'sent',%s) "
         "ON CONFLICT DO NOTHING RETURNING id",
-        (tenant_id, conv_id, text[:4000], provider_id),
+        (tenant_id, conv_id, "[Resposta manual pelo WhatsApp]", provider_id),
     ).fetchone()
     if inserted is None:
         return
@@ -107,9 +107,17 @@ def resume_if_due(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID) -> None:
 def resume_expired(db: Database, now: datetime, limit: int) -> None:
     with db.tx(system=True) as conn:
         rows = conn.execute(
-            "SELECT tenant_id,id FROM conversations WHERE status='human' "
-            "AND handoff_reason='operador_manual_temporario' AND NOT personal_contact "
-            "AND manual_pause_until<=%s ORDER BY manual_pause_until LIMIT %s",
+            "SELECT cv.tenant_id,cv.id FROM conversations cv "
+            "JOIN tenant_settings s ON s.tenant_id=cv.tenant_id AND s.ai_enabled "
+            "WHERE cv.status='human' AND cv.handoff_reason='operador_manual_temporario' "
+            "AND NOT cv.personal_contact AND cv.manual_pause_until<=%s "
+            "AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id=cv.tenant_id "
+            "AND m.conversation_id=cv.id AND m.direction='out' AND m.author='human' "
+            "AND m.status IN ('queued','sending','uncertain')) "
+            "AND NOT EXISTS (SELECT 1 FROM suppressions sp JOIN contacts ct "
+            "ON ct.phone=sp.identity AND ct.tenant_id=sp.tenant_id "
+            "WHERE sp.tenant_id=cv.tenant_id AND ct.id=cv.contact_id) "
+            "ORDER BY cv.manual_pause_until LIMIT %s",
             (now, limit),
         ).fetchall()
     for row in rows:
