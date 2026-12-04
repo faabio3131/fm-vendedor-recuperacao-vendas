@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "API do SaaS vendedor e recuperação de vendas (F&M Tecnologia)"
 requires-python = ">=3.12"
 dependencies = [
-  "fastapi>=0.115",
+  # Validated pair: OpenTelemetry 1.46.0 changed get_logger positional arguments.
+  # Update together only after the full PostgreSQL and E2E regression suite passes.
+  "fastapi==0.165.1",
+  "opentelemetry-api==1.45.3",
   "uvicorn[standard]>=0.30",
   "psycopg[binary,pool]>=3.2",
   "pydantic-settings>=2.5",
