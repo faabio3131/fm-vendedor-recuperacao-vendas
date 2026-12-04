@@ -706,7 +706,11 @@ def quantity_total_reply(
 
 
 def close_sale_reply(
-    question: str, previous_bot: str, offer_rows: Sequence[Mapping[str, Any]]
+    question: str,
+    previous_bot: str,
+    offer_rows: Sequence[Mapping[str, Any]],
+    *,
+    strict_iron: bool = False,
 ) -> str | None:
     """Cliente comum: intenção clara de compra leva ao link cadastrado da oferta, sem modelo.
 
@@ -727,6 +731,7 @@ def close_sale_reply(
         or (words & _SEND_VERBS and "link" in words)
         or "vou levar" in phrase
         or "quero esse" in phrase
+        or (strict_iron and "link" in words)
     )
     offered = "enviar o link" in prev or "envie o link" in prev
     if not wants and not (offered and short in _CHECKOUT_YES | _CHOOSE_OFFER):
@@ -748,17 +753,29 @@ def close_sale_reply(
             return exact
         return [o for o in usable if _name_tokens(str(o["name"])) & toks]
 
-    chosen = pick(phrase)
-    if len(chosen) != 1:
-        chosen = pick(prev)
-    if len(chosen) != 1 and len(usable) == 1:
-        chosen = usable
+    if strict_iron:
+        usable = [o for o in usable if portfolio.checkout_allowed(o)]
+        chosen = portfolio.iron_plan_selection(phrase, usable)
+        if not words & {"start", "growth", "scale", "enterprise", "mensal", "anual"}:
+            if offered and short in _CHECKOUT_YES | _CHOOSE_OFFER:
+                chosen = portfolio.iron_plan_selection(prev, usable)
+    else:
+        chosen = pick(phrase)
+        if len(chosen) != 1:
+            chosen = pick(prev)
+        if len(chosen) != 1 and len(usable) == 1:
+            chosen = usable
     if len(chosen) == 1:
         o = chosen[0]
         return (
             f"Perfeito! {o['name']} custa {format_brl(o['price_cents'])}. "
             f"Para finalizar, use este link seguro:\n{o['payment_url']}\n\n"
             "Qualquer dúvida antes de pagar, é só me chamar."
+        )
+    if strict_iron:
+        return (
+            "Qual plano do Iron Fit você deseja (Start, Growth, Scale ou Enterprise) "
+            "e qual periodicidade (mensal ou anual)?"
         )
     names = [str(o["name"]) for o in usable]
     if len(names) >= 2:
@@ -1454,7 +1471,7 @@ def _handle_conversation(
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,
     # opt-out, human handoff and hourly rate limit above this branch.
     if (len(inbound) == 1 or demo) and (
-        not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core")
+        not fm_portfolio or product == "AtendeVendeIA"
     ):
         cached = catalog_offer_reply(
             pilot_question if pilot_question is not None else inbound[0]["body"],
@@ -1486,9 +1503,17 @@ def _handle_conversation(
             "AND author = 'bot' ORDER BY created_at DESC LIMIT 1",
             (conv_id,),
         ).fetchone()
-        closing_generic = quantity_total_reply(
-            inbound[-1]["body"], prior_customer, last_out["body"] if last_out else "", offer_rows
-        ) or close_sale_reply(inbound[-1]["body"], last_out["body"] if last_out else "", offer_rows)
+        strict_iron = fm_portfolio and product == "Iron Fit Core"
+        previous_bot_text = last_out["body"] if last_out else ""
+        closing_generic = (
+            None
+            if strict_iron
+            else quantity_total_reply(
+                inbound[-1]["body"], prior_customer, previous_bot_text, offer_rows
+            )
+        ) or close_sale_reply(
+            inbound[-1]["body"], previous_bot_text, offer_rows, strict_iron=strict_iron
+        )
         if closing_generic is not None:
             enqueue_text(conn, tenant_id, conv_id, "bot", closing_generic)
             conn.execute(

@@ -382,10 +382,14 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
     s.env.sql("UPDATE offers SET active=false WHERE tenant_id=%s", (s.tid,))
     for name, category, url in (
         ("AtendeVendeIA Essencial", "", "https://pay.cakto.com.br/av-test"),
-        (
-            "Iron Fit Start (mensal)",
-            "FMPORTFOLIO:Iron Fit Core",
-            "https://pay.cakto.com.br/iron-test",
+        *(
+            (
+                f"Iron Fit {tier} ({period})",
+                "FMPORTFOLIO:Iron Fit Core",
+                f"https://pay.cakto.com.br/iron-{tier.lower()}-{period}",
+            )
+            for tier in ("Start", "Growth", "Scale", "Enterprise")
+            for period in ("mensal", "anual")
         ),
         ("NFCore Starter", "FMPORTFOLIO:NFCore", "https://pay.cakto.com.br/blocked-test"),
     ):
@@ -404,8 +408,11 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
     for question, expected, forbidden in (
         ("Quero contratar NFCore", "não está disponível", "blocked-test"),
         ("Quero contratar Kordena", "não está disponível", "pay.cakto.com.br"),
-        ("Manda o link do Iron Fit Start mensal", "iron-test", "av-test"),
-        ("Manda o link do AtendeVendeIA Essencial", "av-test", "iron-test"),
+        ("Manda o link do Iron Fit Start mensal", "iron-start-mensal", "iron-start-anual"),
+        ("Manda o link do Iron Fit Growth anual", "iron-growth-anual", "iron-growth-mensal"),
+        ("Manda o link do Iron Fit Scale", "qual periodicidade", "pay.cakto.com.br"),
+        ("Manda o link do Iron Fit Start mensal ou anual", "qual periodicidade", "pay.cakto.com.br"),
+        ("Manda o link do AtendeVendeIA Essencial", "av-test", "iron-"),
     ):
         s.say(question)
         assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
