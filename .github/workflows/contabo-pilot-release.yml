@@ -10,16 +10,16 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: "Somente execução manual: inspect ou deploy com autorização explícita do Diretor"
+        description: "Somente execução manual: inspect, backup-restore ou deploy com autorização explícita do Diretor"
         required: true
         type: choice
-        options: [inspect, deploy]
+        options: [inspect, backup-restore, deploy]
       target_sha:
         description: "SHA de 40 caracteres, HEAD certificado da main"
         required: true
         type: string
       director_approved:
-        description: "Declaro autorização expressa do Diretor para migrar e publicar a produção"
+        description: "Declaro autorização expressa do Diretor para a operação selecionada (backup/restauração OU migration e publicação)"
         required: true
         type: boolean
         default: false
@@ -82,7 +82,7 @@ jobs:
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Invalid SHA"; exit 1; }
           [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]] || { echo "::error::SHA is not current main"; exit 1; }
           [[ "$FM_DEPLOY_ENABLED" == "FM-PILOTO-ATIVO" ]] || { echo "::error::Protected environment not enabled"; exit 1; }
-          if [[ "$DEPLOY_OPERATION" == "deploy" ]]; then
+          if [[ "$DEPLOY_OPERATION" == "deploy" || "$DEPLOY_OPERATION" == "backup-restore" ]]; then
             [[ "$DIRECTOR_APPROVED" == "true" ]] || {
               echo "::error::Production requires explicit director approval"; exit 1;
             }
@@ -154,6 +154,20 @@ jobs:
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=12 \
             "$DEPLOY_USER@$DEPLOY_HOST" \
             "sudo -n /usr/local/sbin/fm-contabo-deploy inspect"
+
+      - name: Backup and isolated restore only
+        if: inputs.operation == 'backup-restore'
+        env:
+          DEPLOY_HOST: ${{ vars.CONTABO_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ vars.CONTABO_DEPLOY_USER }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          set -euo pipefail
+          ssh -T -i "$HOME/.ssh/contabo_deploy" -o IdentitiesOnly=yes \
+            -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=12 \
+            -o ServerAliveInterval=20 -o ServerAliveCountMax=45 \
+            "$DEPLOY_USER@$DEPLOY_HOST" \
+            "sudo -n /usr/local/sbin/fm-contabo-deploy backup-restore $TARGET_SHA"
 
       - name: Stage checked SHA and publish only after backup/restore
         if: inputs.operation == 'deploy'

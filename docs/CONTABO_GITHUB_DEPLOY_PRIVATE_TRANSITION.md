@@ -29,7 +29,7 @@ antes de aprovação específica do Diretor.
    `/usr/local/libexec/fm-atendevendeia-pilot-release.sh`.
    Em sudoers permitir somente essa entrada, sem `sudo su`, sem Docker direto
    e sem permitir que `fm_deploy` modifique qualquer um dos scripts.
-   O comando protegido aceita apenas `inspect`, `stage` e `deploy` com
+   O comando protegido aceita apenas `inspect`, `stage`, `backup-restore` e `deploy` com
    parâmetros rigidamente validados; o pacote deve ter SHA256 esperado.
    A instalação do executor com poderes de root exige revisão e autorização
    específica. **Não modificar a Evolution ou o NPM.**
@@ -42,9 +42,18 @@ Abrir **Actions → Contabo pilot release (governed) → Run workflow**.
 
 - **Inspect:** informar o SHA de 40 caracteres do HEAD da `main`,
   `FM-ATENDEVENDEIA-<SHA>`; apenas lê commit, containers e última migration.
-- **Deploy:** requer, além da confirmação, marcar **approve_migrations** e
-  **approve_deploy**. Esses dois campos equivalem a aprovações específicas
-  naquele despacho; não selecioná-los antecipadamente.
+- **Backup-restore:** operação manual separada, SHA atual certificado e
+  `director_approved=true` apenas com autorização de backup/restauração.
+  Não recebe pacote, não executa migration, build ou troca de serviços.
+  Usa o mesmo lock do deploy, SQL embutido no executor root-owned e a mesma
+  rotina RLS-safe; valida PostgreSQL e baseline no banco isolado, remove
+  somente esse banco e registra SHA256 do dump em marcador protegido por SHA.
+  Repetição com evidência válida não cria outro backup. Evidência divergente
+  ou dump órfão exige reconciliação do operador; nunca apagar automaticamente.
+  A exceção RLS de sessões permanece: linhas de sessões não são recuperadas.
+  O backup separado não substitui o backup fresco exigido pelo deploy.
+- **Deploy:** requer autorização específica para migration e publicação e
+  `director_approved=true`. A aprovação de backup não equivale à de deploy.
 - O workflow exige quatro checks verdes do mesmo SHA: `api`, `web`, `e2e`
   e `Cloudflare Pages`. Transfere o pacote `git archive` ao comando protegido
   via SSH autenticado, sem conceder shell privilegiado à identidade; funciona
@@ -75,3 +84,12 @@ acessível mesmo com código privado.
 
 **Status deste bloco:** construção e certificação de workflow em PR; ambiente,
 credenciais, acesso de deploy e ativação aguardam operação autorizada.
+
+### Atualização do executor protegido
+
+Após merge e CI da candidata, o operador administrativo autorizado deve instalar
+os dois scripts root-owned em conjunto, preservando cópias anteriores e SHA256,
+validando bash -n, proprietário root e ausência de escrita pelo usuário de deploy.
+Conferir sudoers com visudo e manter a mesma entrada restrita; não ampliar grupos,
+permissões ou acesso ao Docker. Não executar o novo modo antes dessa instalação.
+A instalação privilegiada exige autorização específica, conforme item 4.
