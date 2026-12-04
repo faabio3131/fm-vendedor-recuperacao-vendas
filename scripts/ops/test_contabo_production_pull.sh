@@ -45,3 +45,90 @@ git -C "$tmp" add .
 git -C "$tmp" commit -qm modified
 reject scan_migrations "$tmp" "$add" HEAD
 echo 'PULL_RELEASE_CONTRACT_OK'
+
+# Full poller sequence with a local Git origin and synthetic guard/API.
+# No SSH, Docker, PostgreSQL, or actual production commands.
+origin="$tmp"
+git -C "$origin" branch -f main "$add"
+git -C "$origin" branch -f production "$add"
+repo_url="$origin"
+state="$tmp/state"
+mkdir "$state"
+live_file="$tmp/live"
+call_log="$tmp/guard-calls"
+printf '%s\n' "$old" > "$live_file"
+touch "$call_log"
+enabled() { [[ "${TEST_ENABLED:-yes}" == yes ]]; }
+id() { printf 'fm_deploy\n'; }
+github() {
+  case "$1" in
+    commits/*)
+      jq -c --arg sha "$add" --arg result "${TEST_CI:-success}" '
+        .check_runs |= map(.head_sha=$sha | .conclusion=$result)
+      ' <<< "$payload_fixture"
+      ;;
+    actions/workflows/*)
+      if [[ "${TEST_APPROVAL:-yes}" == yes ]]; then
+        jq -c --arg sha "$add" '.workflow_runs[0].head_sha=$sha' <<< "$promotion_fixture"
+      else
+        printf '{"workflow_runs":[]}\n'
+      fi
+      ;;
+    *) return 2 ;;
+  esac
+}
+sudo() {
+  [[ "$1" == -n && "$2" == "$guard" ]] || return 2
+  case "$3" in
+    inspect)
+      printf 'Contabo pilot / current commit:\n%s\n' "$(cat "$live_file")"
+      ;;
+    stage)
+      [[ "$4" == "$add" && "$(sha256sum | cut -d ' ' -f1)" == "$5" ]] || return 2
+      echo stage >> "$call_log"
+      ;;
+    deploy)
+      [[ "$4" == "$add" ]] || return 2
+      echo deploy >> "$call_log"
+      [[ "${TEST_FAIL_DEPLOY:-no}" != yes ]] || return 2
+      printf '%s\n' "$4" > "$live_file"
+      ;;
+    *) return 2 ;;
+  esac
+}
+curl() { return 0; }
+payload_fixture="$payload"
+promotion_fixture="$promotion"
+# Every run is a subprocess, as in the installed oneshot service.
+(TEST_ENABLED=no; run_pull)
+[[ ! -s "$call_log" ]]
+(TEST_APPROVAL=no; run_pull)
+[[ ! -s "$call_log" ]]
+(TEST_CI=failure; run_pull)
+[[ ! -s "$call_log" ]]
+git -C "$origin" branch -f production "$old"
+(run_pull)
+[[ ! -s "$call_log" ]]
+git -C "$origin" branch -f production "$add"
+set +e
+(set -e; TEST_FAIL_DEPLOY=yes; run_pull)
+rc=$?
+set -e
+[[ "$rc" -ne 0 && -f "$state/recovery-required" && -f "$state/attempt-$add" ]]
+[[ "$(cat "$call_log")" == $'stage\ndeploy' ]]
+set +e
+(set -e; run_pull)
+rc=$?
+set -e
+[[ "$rc" -ne 0 && "$(cat "$call_log")" == $'stage\ndeploy' ]]
+# Separate synthetic state models an independently clean installation.
+state="$tmp/clean-state"
+mkdir "$state"
+: > "$call_log"
+(run_pull)
+[[ "$(cat "$live_file")" == "$add" && ! -e "$state/recovery-required" ]]
+[[ "$(cat "$call_log")" == $'stage\ndeploy' ]]
+grep -q "^verified $add " "$state/attempt-$add"
+(run_pull)
+[[ "$(cat "$call_log")" == $'stage\ndeploy' ]]
+echo 'PULL_RELEASE_SEQUENCE_OK'
