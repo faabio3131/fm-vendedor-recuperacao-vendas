@@ -756,9 +756,12 @@ def close_sale_reply(
     if strict_iron:
         usable = [o for o in usable if portfolio.checkout_allowed(o)]
         chosen = portfolio.iron_plan_selection(phrase, usable)
-        if not words & {"start", "growth", "scale", "enterprise", "mensal", "anual"}:
-            if offered and short in _CHECKOUT_YES | _CHOOSE_OFFER:
-                chosen = portfolio.iron_plan_selection(prev, usable)
+        if (
+            not words & {"start", "growth", "scale", "enterprise", "mensal", "anual"}
+            and offered
+            and short in _CHECKOUT_YES | _CHOOSE_OFFER
+        ):
+            chosen = portfolio.iron_plan_selection(prev, usable)
     else:
         chosen = pick(phrase)
         if len(chosen) != 1:
@@ -1470,9 +1473,7 @@ def _handle_conversation(
     # A definite price/link intent and a unique name can be served from registered
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,
     # opt-out, human handoff and hourly rate limit above this branch.
-    if (len(inbound) == 1 or demo) and (
-        not fm_portfolio or product == "AtendeVendeIA"
-    ):
+    if (len(inbound) == 1 or demo) and (not fm_portfolio or product == "AtendeVendeIA"):
         cached = catalog_offer_reply(
             pilot_question if pilot_question is not None else inbound[0]["body"],
             offer_rows,

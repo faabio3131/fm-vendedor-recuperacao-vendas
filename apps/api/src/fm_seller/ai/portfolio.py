@@ -168,9 +168,7 @@ def portfolio_reply(
     return None
 
 
-def iron_plan_selection(
-    text: str, offers: Sequence[Mapping[str, Any]]
-) -> list[Mapping[str, Any]]:
+def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """Require exactly one tier and billing period; names come from the local catalogue."""
     terms = set(normalize(text).split())
     tiers = terms & {"start", "growth", "scale", "enterprise"}

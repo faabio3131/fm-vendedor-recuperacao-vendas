@@ -411,7 +411,11 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
         ("Manda o link do Iron Fit Start mensal", "iron-start-mensal", "iron-start-anual"),
         ("Manda o link do Iron Fit Growth anual", "iron-growth-anual", "iron-growth-mensal"),
         ("Manda o link do Iron Fit Scale", "qual periodicidade", "pay.cakto.com.br"),
-        ("Manda o link do Iron Fit Start mensal ou anual", "qual periodicidade", "pay.cakto.com.br"),
+        (
+            "Manda o link do Iron Fit Start mensal ou anual",
+            "qual periodicidade",
+            "pay.cakto.com.br",
+        ),
         ("Manda o link do AtendeVendeIA Essencial", "av-test", "iron-"),
     ):
         s.say(question)
