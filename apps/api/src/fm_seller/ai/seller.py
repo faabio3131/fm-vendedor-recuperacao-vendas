@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from fm_seller.ai import usage
+from fm_seller.ai import portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
@@ -913,7 +913,9 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out,
         )
-    text = render_reply(reply, registry)
+    text = (
+        None if ctx.assisted_sale and "{link}" in reply.text else render_reply(reply, registry)
+    )
     tokens_in, tokens_out = reply.tokens_in, reply.tokens_out
     if text is None:
         # Uma segunda tentativa antes de entregar a conversa a uma pessoa: o texto barrado
@@ -924,7 +926,11 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             return Proposal("handoff", reason="resposta_invalida", failed=False)
         tokens_in += reply.tokens_in
         tokens_out += reply.tokens_out
-        text = None if reply.handoff else render_reply(reply, registry)
+        text = (
+            None
+            if reply.handoff or (ctx.assisted_sale and "{link}" in reply.text)
+            else render_reply(reply, registry)
+        )
     if text is None:
         return Proposal(
             "handoff",
@@ -1150,10 +1156,34 @@ def _handle_conversation(
     if not offer_rows and not pilot:
         _handoff(conn, tenant_id, conv_id, "sem_ofertas", notify=True)
         return "handoffs"
+    fm_portfolio = bool(
+        not demo
+        and not pilot
+        and locked["channel"] == "whatsapp"
+        and pilot_settings is not None
+        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+        and portfolio.enabled(offer_rows)
+    )
+    product = None
+    if fm_portfolio:
+        previous = conn.execute(
+            "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
+            "AND id <> %s ORDER BY created_at DESC LIMIT 8",
+            (conv_id, inbound[-1]["id"]),
+        ).fetchall()
+        product = portfolio.select_product(inbound[-1]["body"], [h["body"] for h in previous])
+        answer = portfolio.portfolio_reply(inbound[-1]["body"], product, offer_rows)
+        if answer is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", answer)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
+        if product is not None:
+            offer_rows = [o for o in offer_rows if portfolio.offer_product(o) == product]
+
     # Persistent merchant cart. Deterministic prices, explicit delivery address
     # and authorization; no network or payment-side mutation in this transaction.
     # The FM demo and other social channels remain on their existing paths.
-    if not demo and not pilot and locked["channel"] == "whatsapp":
+    if not demo and not pilot and not fm_portfolio and locked["channel"] == "whatsapp":
         last_cart_reply: str | None = None
         for message in inbound:
             reply = handle_cart(
@@ -1347,7 +1377,12 @@ def _handle_conversation(
     # verified features, not the stale generic paragraph from the FAQ. This is
     # scoped to the registered FM sales tenant and canonical three-plan catalog;
     # it never changes the behaviour of any independent subscriber.
-    if not demo and not pilot and pilot_settings is not None:
+    if (
+        not demo
+        and not pilot
+        and pilot_settings is not None
+        and (not fm_portfolio or product == "AtendeVendeIA")
+    ):
         last_bot = conn.execute(
             "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'out' "
             "AND author = 'bot' ORDER BY created_at DESC LIMIT 1",
@@ -1398,7 +1433,9 @@ def _handle_conversation(
     # A definite price/link intent and a unique name can be served from registered
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,
     # opt-out, human handoff and hourly rate limit above this branch.
-    if len(inbound) == 1 or demo:
+    if (len(inbound) == 1 or demo) and (
+        not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core")
+    ):
         cached = catalog_offer_reply(
             pilot_question if pilot_question is not None else inbound[0]["body"],
             offer_rows,
@@ -1411,7 +1448,9 @@ def _handle_conversation(
             )
             return "replied"
 
-    if not demo and not pilot:
+    if not demo and not pilot and (
+        not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core")
+    ):
         prior_customer = [
             h["body"]
             for h in conn.execute(
@@ -1448,6 +1487,16 @@ def _handle_conversation(
             ).fetchall()
         )
     )
+    if fm_portfolio:
+        knowledge = portfolio.select_knowledge(
+            tuple(
+                (k["question"], k["answer"])
+                for k in conn.execute(
+                    "SELECT question, answer FROM knowledge_items WHERE active ORDER BY created_at"
+                ).fetchall()
+            ),
+            product,
+        )
     if knowledge and not needs_contextual_answer(inbound[-1]["body"]):
         known = knowledge_reply(inbound[-1]["body"], knowledge)
         if known is not None:
@@ -1501,6 +1550,8 @@ def _handle_conversation(
         pilot_greeting=pilot and not demo,
         pilot_demo=demo,
         knowledge=knowledge,
+        fm_portfolio=fm_portfolio,
+        assisted_sale=fm_portfolio and product not in ("AtendeVendeIA", "Iron Fit Core"),
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

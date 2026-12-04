@@ -36,6 +36,8 @@ class AiContext:
     pilot_demo: bool = False  # pré-vendas FM para o contato autorizado
     # Perguntas e respostas cadastradas pelo cliente (pergunta, resposta), só as ativas.
     knowledge: tuple[tuple[str, str], ...] = ()
+    fm_portfolio: bool = False
+    assisted_sale: bool = False
 
 
 @dataclass(frozen=True)
