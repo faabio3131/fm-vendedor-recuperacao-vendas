@@ -80,6 +80,7 @@ run_pull() {
   [[ -d "$state" && ! -L "$state" ]] || return 2
   exec 8>"$state/poll.lock"
   flock -n 8 || { log "POLL_BUSY"; return 0; }
+  if [[ -e "$state/recovery-required" ]]; then log "RECOVERY_REQUIRED_NO_AUTOMATIC_RELEASE"; return 2; fi
   resolve_refs || { log "REF_LOOKUP_FAILED"; return 2; }
   [[ -n "$prod_sha" ]] || { log "NO_PRODUCTION_REF"; return 0; }
   [[ "$main_sha" == "$prod_sha" ]] || { log "PRODUCTION_NOT_CURRENT_MAIN"; return 0; }
@@ -110,6 +111,7 @@ run_pull() {
   inspect_live && [[ "$live_sha" == "$previous" ]] || { log "LIVE_SHA_MOVED"; return 2; }
   # Record before stage: never repeat automatically after a partial deployment.
   ( set -o noclobber; printf 'started %s %s\n' "$previous" "$digest" > "$state/attempt-$target" ) || return 2
+  ( set -o noclobber; printf '%s\n' "$target" > "$state/recovery-required" ) || return 2
   sudo -n "$guard" stage "$target" "$digest" < "$archive" || { log "STAGE_FAILED:$target"; return 2; }
   resolve_refs && [[ "$main_sha" == "$target" && "$prod_sha" == "$target" ]] || { log "REF_MOVED_AFTER_STAGE"; return 2; }
   enabled || { log "DISABLED_AFTER_STAGE"; return 2; }
@@ -120,6 +122,7 @@ run_pull() {
   inspect_live && [[ "$live_sha" == "$target" ]] || { log "DEPLOY_SHA_UNVERIFIED:$target"; return 2; }
   curl --fail --silent --show-error --max-time 15 https://app.atendevendeia.com.br/v1/ready >/dev/null
   printf 'verified %s %s\n' "$target" "$digest" >> "$state/attempt-$target"
+  rm -- "$state/recovery-required"
   log "PRODUCTION_PULL_OK:$target"
 }
 if [[ "$0" == "${BASH_SOURCE[0]}" ]]; then run_pull "$@"; fi
