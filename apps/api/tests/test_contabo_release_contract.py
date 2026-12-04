@@ -160,10 +160,10 @@ case "$*" in
     cat >/dev/null
     [[ "${MOCK_FAIL:-}" != restore ]]
     ;;
-  *CREATE\\ DATABASE\\ fm_release_restore_*) ;;
+  *'CREATE DATABASE fm_release_restore_'*) ;;
   *dropdb*fm_release_restore_*) ;;
-  *SHOW\\ server_version_num*) echo 160010 ;;
-  *SELECT\\ version\\ FROM\\ schema_migrations*) echo 0017_example.sql ;;
+  *'SHOW server_version_num'*) echo 160010 ;;
+  *'SELECT version FROM schema_migrations'*) echo 0017_example.sql ;;
   *psql*fm_release_restore_*'-At')
     cat >/dev/null
     if [[ "${MOCK_FAIL:-}" == rls ]]; then echo bad_table; fi
