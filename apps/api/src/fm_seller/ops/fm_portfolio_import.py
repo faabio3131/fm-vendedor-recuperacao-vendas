@@ -75,8 +75,7 @@ def project_answer(label: str, question: str, answer: str, prices: str) -> str:
         if q == "o nfcore e so para quem usa o kordena":
             return (
                 "Não. O NFCore é uma infraestrutura fiscal independente, "
-                "também destinada a ERPs, SaaS e escritórios por API e webhooks. "
-                + UNAVAILABLE
+                "também destinada a ERPs, SaaS e escritórios por API e webhooks. " + UNAVAILABLE
             )
         if q == "o nfcore emite nota para qualquer municipio":
             return (
