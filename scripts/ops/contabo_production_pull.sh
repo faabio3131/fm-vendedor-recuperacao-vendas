@@ -14,7 +14,11 @@ log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 valid_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 enabled() {
   [[ -f "$enable" && ! -L "$enable" && "$(stat -c %u "$enable")" == 0 ]] || return 1
-  local mode
+  local mode parent
+  parent="$(dirname "$enable")"
+  [[ -d "$parent" && ! -L "$parent" && "$(stat -c %u "$parent")" == 0 ]] || return 1
+  mode="$(stat -c %a "$parent")"
+  (( (8#$mode & 0022) == 0 )) || return 1
   mode="$(stat -c %a "$enable")"
   (( (8#$mode & 0022) == 0 )) || return 1
   [[ "$(cat "$enable")" == FM-PRODUCTION-PULL-ATIVO ]]
