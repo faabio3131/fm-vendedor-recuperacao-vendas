@@ -31,7 +31,7 @@ Produto da FM Tecnologia. Autoridade final: Fábio (Diretor Executivo).
 8. **Preços de provedores são dado versionado com data**, não constante no código.
 9. **Evidência antes de "concluído".** Ruff, mypy strict e pytest passando, CI verde, riscos
    residuais registrados. Teste simulado não prova integração real.
-10. Nenhum merge, deploy ou promoção para produção é automático; exigem aprovação do Fábio.
+10. Nenhum merge ou promoção para produção dispensa aprovação do Fábio. A execução pull agendada só é permitida após autorização explícita do SHA pelo workflow de promoção certificado.
 
 ## Escopo do trabalho
 
@@ -41,7 +41,7 @@ expressa do Fábio.
 
 ## Release Web / Contabo — regra de continuidade (2026-10-22)
 
-- A publicação da aplicação Contabo é MANUAL no GitHub Actions (workflow `Contabo pilot release (governed)`); **merge/CI verde NÃO executam deploy**.
+- A publicação Contabo mantém o workflow manual `Contabo pilot release (governed)`. O modelo pull de cinco minutos, após instalação e ativação governadas, exige promoção manual de SHA via `Promote AtendeVendeIA production SHA`, quatro gates, prova do workflow autorizado e igualdade entre main e production; **merge/CI verde sozinho NÃO executa deploy**.
 - Usar somente o HEAD atual da `main`, quatro gates verdes, confirmação explícita do Diretor e autorização específica **tanto para migration real quanto para deploy real**.
 - Exigir ambiente GitHub `contabo-pilot`, segredo de habilitação deliberada, host key SSH fixada e identidade exclusiva de deploy (sem reutilizar a chave administrativa root).
 - Antes de alterar PostgreSQL, executar backup novo, validar leitura e **restaurar em banco isolado**, conferindo a versão e RLS. Não usar restore automático do banco de produção.

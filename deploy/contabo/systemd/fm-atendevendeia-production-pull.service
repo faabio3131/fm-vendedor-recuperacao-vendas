@@ -1,0 +1,15 @@
+[Unit]
+Description=AtendeVendeIA governed production pull
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/fm-atendevendeia-pull-release/enabled
+
+[Service]
+Type=oneshot
+User=fm_deploy
+Group=fm_deploy
+UMask=0077
+StateDirectory=fm-atendevendeia-pull-release
+StateDirectoryMode=0700
+ExecStart=/usr/local/libexec/fm-atendevendeia-production-pull.sh
+TimeoutStartSec=45min

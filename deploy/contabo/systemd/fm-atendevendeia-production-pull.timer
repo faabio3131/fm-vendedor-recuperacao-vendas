@@ -1,0 +1,11 @@
+[Unit]
+Description=Check authorized AtendeVendeIA production every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+AccuracySec=15s
+Unit=fm-atendevendeia-production-pull.service
+
+[Install]
+WantedBy=timers.target

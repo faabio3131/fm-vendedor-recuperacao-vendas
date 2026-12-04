@@ -1,0 +1,25 @@
+name: Production pull contract
+on:
+  pull_request:
+    paths:
+      - "scripts/ops/contabo_production_pull.sh"
+      - "scripts/ops/test_contabo_production_pull.sh"
+      - "deploy/contabo/systemd/**"
+      - ".github/workflows/production-promotion.yml"
+      - ".github/workflows/production-pull-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/ops/contabo_production_pull.sh"
+      - "scripts/ops/test_contabo_production_pull.sh"
+      - "deploy/contabo/systemd/**"
+      - ".github/workflows/production-promotion.yml"
+      - ".github/workflows/production-pull-ci.yml"
+jobs:
+  pull-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n scripts/ops/contabo_production_pull.sh && bash -n scripts/ops/test_contabo_production_pull.sh
+      - run: bash scripts/ops/test_contabo_production_pull.sh
+      - run: systemd-analyze calendar '*:0/5'
