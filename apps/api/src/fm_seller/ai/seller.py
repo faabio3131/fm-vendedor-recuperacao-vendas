@@ -1180,12 +1180,14 @@ def _handle_conversation(
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     product = None
     if fm_portfolio:
-        previous = conn.execute(
+        previous_customer_rows = conn.execute(
             "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
             "AND id <> %s ORDER BY created_at DESC LIMIT 8",
             (conv_id, inbound[-1]["id"]),
         ).fetchall()
-        product = portfolio.select_product(inbound[-1]["body"], [h["body"] for h in previous])
+        product = portfolio.select_product(
+            inbound[-1]["body"], [h["body"] for h in previous_customer_rows]
+        )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
         selected_knowledge = portfolio.select_knowledge(portfolio_items, product)
         answer = portfolio.portfolio_reply(
