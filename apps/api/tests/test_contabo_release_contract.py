@@ -102,11 +102,18 @@ def test_contabo_compose_maps_pilot_recovery_explicitly_and_defaults_off() -> No
 
 def test_independent_backup_requires_approval_and_valid_sha() -> None:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
-    for extra in ({}, {"FM_DEPLOY_SHA": "bad", "FM_DEPLOY_APPROVE_BACKUP": "YES"},
-                  {"FM_DEPLOY_SHA": "a" * 40, "FM_DEPLOY_APPROVE_RELEASE": "YES"}):
+    for extra in (
+        {},
+        {"FM_DEPLOY_SHA": "bad", "FM_DEPLOY_APPROVE_BACKUP": "YES"},
+        {"FM_DEPLOY_SHA": "a" * 40, "FM_DEPLOY_APPROVE_RELEASE": "YES"},
+    ):
         res = subprocess.run(  # noqa: S603
-            ["/bin/bash", str(SCRIPT), "backup-restore"], env=env | extra,
-            capture_output=True, text=True, check=False, timeout=5,
+            ["/bin/bash", str(SCRIPT), "backup-restore"],
+            env=env | extra,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
         )
         assert res.returncode != 0
         assert "BACKUP_RESTORE_OK" not in res.stdout
@@ -185,7 +192,11 @@ esac
     def run(extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603
             ["/bin/bash", str(script), "backup-restore"],
-            env=env | extra, capture_output=True, text=True, check=False, timeout=15,
+            env=env | extra,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=15,
         )
 
     first = run({})
@@ -216,7 +227,8 @@ esac
         failed = run({"MOCK_FAIL": failure, "FM_DEPLOY_SHA": alternate})
         assert failed.returncode != 0
         assert not (root / "backups" / f"standalone-{alternate}.verified").exists()
-        assert f"dropdb -U fm_owner --if-exists --force fm_release_restore_{alternate[:8]}" in log.read_text()
+        cleanup = f"dropdb -U fm_owner --if-exists --force fm_release_restore_{alternate[:8]}"
+        assert cleanup in log.read_text()
         count = log.read_text().count("pg_dump")
         assert run({"FM_DEPLOY_SHA": alternate}).returncode != 0
         assert log.read_text().count("pg_dump") == count
