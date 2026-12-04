@@ -913,9 +913,7 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out,
         )
-    text = (
-        None if ctx.assisted_sale and "{link}" in reply.text else render_reply(reply, registry)
-    )
+    text = None if ctx.assisted_sale and "{link}" in reply.text else render_reply(reply, registry)
     tokens_in, tokens_out = reply.tokens_in, reply.tokens_out
     if text is None:
         # Uma segunda tentativa antes de entregar a conversa a uma pessoa: o texto barrado
@@ -1156,14 +1154,26 @@ def _handle_conversation(
     if not offer_rows and not pilot:
         _handoff(conn, tenant_id, conv_id, "sem_ofertas", notify=True)
         return "handoffs"
-    fm_portfolio = bool(
+    fm_identity = bool(
         not demo
         and not pilot
         and locked["channel"] == "whatsapp"
         and pilot_settings is not None
         and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
-        and portfolio.enabled(offer_rows)
     )
+    portfolio_items = (
+        tuple(
+            (k["question"], k["answer"])
+            for k in conn.execute(
+                "SELECT question, answer FROM knowledge_items "
+                "WHERE tenant_id = %s AND active ORDER BY created_at",
+                (tenant_id,),
+            ).fetchall()
+        )
+        if fm_identity
+        else ()
+    )
+    fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     product = None
     if fm_portfolio:
         previous = conn.execute(
@@ -1172,7 +1182,11 @@ def _handle_conversation(
             (conv_id, inbound[-1]["id"]),
         ).fetchall()
         product = portfolio.select_product(inbound[-1]["body"], [h["body"] for h in previous])
-        answer = portfolio.portfolio_reply(inbound[-1]["body"], product, offer_rows)
+        offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        selected_knowledge = portfolio.select_knowledge(portfolio_items, product)
+        answer = portfolio.portfolio_reply(
+            inbound[-1]["body"], product, offer_rows, selected_knowledge
+        )
         if answer is not None:
             enqueue_text(conn, tenant_id, conv_id, "bot", answer)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
@@ -1405,7 +1419,7 @@ def _handle_conversation(
 
     # Actual product photos: deterministic catalog lookup, not LLM-guessed media.
     # The same tenant/plan/opt-out/hourly safeguards above remain effective.
-    if not demo and not pilot and locked["channel"] == "whatsapp":
+    if not demo and not pilot and not fm_portfolio and locked["channel"] == "whatsapp":
         context = conn.execute(
             "SELECT body FROM messages WHERE tenant_id=%s AND conversation_id=%s "
             "AND direction='out' AND author='bot' AND status IN ('sent','queued') "
@@ -1488,18 +1502,10 @@ def _handle_conversation(
         )
     )
     if fm_portfolio:
-        knowledge = portfolio.select_knowledge(
-            tuple(
-                (k["question"], k["answer"])
-                for k in conn.execute(
-                    "SELECT question, answer FROM knowledge_items WHERE active ORDER BY created_at"
-                ).fetchall()
-            ),
-            product,
-        )
+        knowledge = portfolio.select_knowledge(portfolio_items, product)
     if knowledge and not needs_contextual_answer(inbound[-1]["body"]):
         known = knowledge_reply(inbound[-1]["body"], knowledge)
-        if known is not None:
+        if known is not None and not fm_portfolio:
             enqueue_text(conn, tenant_id, conv_id, "bot", known)
             conn.execute(
                 "UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,)
@@ -1551,7 +1557,9 @@ def _handle_conversation(
         pilot_demo=demo,
         knowledge=knowledge,
         fm_portfolio=fm_portfolio,
-        assisted_sale=fm_portfolio and product not in ("AtendeVendeIA", "Iron Fit Core"),
+        assisted_sale=fm_portfolio and (
+            product not in portfolio.SELLABLE or not offer_rows
+        ),
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

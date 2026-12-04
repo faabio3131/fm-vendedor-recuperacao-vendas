@@ -5,12 +5,16 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 PREFIX = "FMPORTFOLIO:"
 PRODUCTS = ("AtendeVendeIA", "Iron Fit Core", "NFCore", "Kordena")
+SELLABLE = frozenset(("AtendeVendeIA", "Iron Fit Core"))
+INFORMATION_ONLY = frozenset(("NFCore", "Kordena"))
+PRICE_QUESTION = "Planos e valores cadastrados"
 _ALIASES = {
     "AtendeVendeIA": ("atendevendeia", "atende vende ia"),
     "Iron Fit Core": ("iron fit", "ironfit"),
@@ -38,8 +42,42 @@ def offer_product(offer: Mapping[str, Any]) -> str | None:
     return None
 
 
-def enabled(offers: Sequence[Mapping[str, Any]]) -> bool:
-    return all(any(offer_product(o) == product for o in offers) for product in PRODUCTS)
+def checkout_allowed(offer: Mapping[str, Any]) -> bool:
+    """Allow only the exact registered Cakto HTTPS host for released products."""
+    if offer_product(offer) not in SELLABLE:
+        return False
+    url = offer.get("payment_url")
+    if not isinstance(url, str) or any(c.isspace() for c in url) or "\\" in url:
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme == "https"
+            and parsed.netloc == "pay.cakto.com.br"
+            and bool(parsed.path.strip("/"))
+        )
+    except ValueError:
+        return False
+
+
+def enabled(items: Sequence[tuple[str, str]]) -> bool:
+    return all(
+        any(q.startswith(f"{PREFIX}{label} | ") for q, _ in items)
+        for label in ("FM", "Iron Fit Core", "NFCore", "Kordena")
+    )
+
+
+def sale_blocked(product: str | None) -> str:
+    if product in INFORMATION_ONLY:
+        return (
+            f"O {product} ainda não está disponível para contratação. "
+            "Posso explicar suas funcionalidades, planos e valores cadastrados."
+        )
+    return "Ainda não tenho um link de pagamento Cakto validado para essa oferta."
+
+
+def has_link(text: str) -> bool:
+    return bool(re.search(r"https?://|www\.|wa\.me|(?:[a-z0-9-]+\.)+(?:com|br|net|io)\b", text, re.I))
 
 
 def portfolio_question(question: str) -> bool:
@@ -78,30 +116,50 @@ def select_knowledge(
 
 
 def portfolio_reply(
-    question: str, product: str | None, offers: Sequence[Mapping[str, Any]]
+    question: str,
+    product: str | None,
+    offers: Sequence[Mapping[str, Any]],
+    knowledge: Sequence[tuple[str, str]] = (),
 ) -> str | None:
     if portfolio_question(question):
         return (
-            "A FM Tecnologia IA oferece AtendeVendeIA, Iron Fit Core, NFCore e Kordena. "
+            "AtendeVendeIA e Iron Fit Core estão disponíveis para contratação. "
+            "NFCore e Kordena estão disponíveis para informações, mas ainda não para venda. "
             "Qual deles você gostaria de conhecer?"
         )
     terms = set(normalize(question).split())
+    buying = bool(
+        terms
+        & {
+            "comprar",
+            "contratar",
+            "contratacao",
+            "assinar",
+            "assinatura",
+            "checkout",
+            "pagar",
+            "pagamento",
+            "link",
+            "pix",
+            "boleto",
+        }
+    )
+    if product in INFORMATION_ONLY and buying:
+        return sale_blocked(product)
     if product and terms & {"preco", "precos", "valor", "valores", "custa", "custam", "planos"}:
-        selected = [o for o in offers if offer_product(o) == product]
+        if product in INFORMATION_ONLY:
+            for question_text, answer in knowledge:
+                if question_text == PRICE_QUESTION and not has_link(answer):
+                    return answer + "\n" + sale_blocked(product)
+        selected = [o for o in offers if offer_product(o) == product and checkout_allowed(o)]
         if selected:
             lines = []
             for offer in selected:
                 period = "ano" if "(anual)" in str(offer["name"]) else "mês"
                 lines.append(f"{offer['name']}: {format_brl(offer['price_cents'])}/{period}")
             return "\n".join(lines)
-    if product in ("NFCore", "Kordena") and terms & {
-        "comprar", "contratar", "assinar", "checkout", "pagar", "link",
-    }:
-        return (
-            f"A contratação do {product} é assistida pela equipe da FM Tecnologia IA. "
-            "Não há checkout direto cadastrado para esse produto. "
-            "Posso esclarecer os planos e os próximos passos."
-        )
-    if product is None and terms & {"comprar", "contratar", "assinar", "checkout", "pagar", "link"}:
-        return "Qual produto e plano da FM você deseja contratar?"
+    if product in SELLABLE and buying and not any(checkout_allowed(o) for o in offers):
+        return sale_blocked(product)
+    if product is None and buying:
+        return "Qual produto e plano da FM você deseja conhecer?"
     return None

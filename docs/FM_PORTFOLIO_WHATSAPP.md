@@ -18,3 +18,15 @@ revisão da qualidade/atualidade das informações e links na origem, procedimen
 auditável com backup novo e restauração isolada, autorização específica de merge/deploy e
 teste WhatsApp. Nenhum dado real ou segredo foi incluído nesta candidata. Nenhuma alteração
 em produção foi realizada.
+
+## Decisão comercial do proprietário — 03/12/2026
+
+Somente AtendeVendeIA e Iron Fit Core podem vender no WhatsApp, com links HTTPS
+cadastrados no host exato pay.cakto.com.br. NFCore e Kordena são informativos
+até nova autorização expressa. Não oferecer contratação assistida alternativa.
+Não importar ofertas ativas nem links de pagamento/contato desses dois produtos.
+Projetar preços informativos em uma FAQ por produto com pergunta
+FMPORTFOLIO:<produto> | Planos e valores cadastrados, sem URL e sem promessa
+de contratação. Manter todas as outras FAQs revisadas. A ativação depende dos
+quatro grupos de conhecimento local, não de ofertas dos produtos bloqueados.
+A regra nova prevalece sobre qualquer referência histórica a contratação nos sites.

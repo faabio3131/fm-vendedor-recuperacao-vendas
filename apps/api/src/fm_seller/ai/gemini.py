@@ -235,15 +235,20 @@ def build_system_prompt(ctx: AiContext) -> str:
     parts = [SYSTEM_RULES, "OFERTAS:\n" + offers]
     if ctx.fm_portfolio:
         parts.append(
-            "Atendimento institucional da FM Tecnologia IA. Use somente o produto e os "
-            "planos do contexto atual. Não atribua recursos de um SaaS a outro. "
+            "Atendimento institucional da FM Tecnologia IA. Use o conhecimento do produto "
+            "e seus planos. Não atribua recursos de um SaaS a outro. "
+            "NFCore e Kordena são exclusivamente informativos e ainda não estão à venda: "
+            "esta regra prevalece sobre qualquer texto antigo na base de conhecimento. "
+            "Pode explicar esses produtos mesmo sem oferta ativa. "
+            "AtendeVendeIA e Iron Fit Core podem ser vendidos com o checkout Cakto cadastrado. "
             "Se o cliente não escolheu um produto, pergunte qual necessidade deseja resolver."
         )
     if ctx.assisted_sale:
         parts.append(
             "REGRA ESPECÍFICA QUE PREVALECE SOBRE A REGRA DE ENVIO DO LINK: "
-            "não use {link}, não prometa checkout, cobrança ou pagamento. "
-            "Explique a contratação assistida ou esclareça qual produto interessa."
+            "não use {link}, não prometa contratação, checkout, cobrança, pagamento, "
+            "ativação ou encaminhamento comercial alternativo. "
+            "Responda às dúvidas e explique a indisponibilidade de venda quando aplicável."
         )
     if ctx.knowledge:
         parts.append(_knowledge_block(ctx).strip())
