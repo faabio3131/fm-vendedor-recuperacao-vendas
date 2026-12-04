@@ -96,9 +96,7 @@ def project_answer(label: str, question: str, answer: str, prices: str) -> str:
     return _URL.sub("", answer).strip()
 
 
-def build_plan(
-    conn: Conn, target: uuid.UUID, sources: dict[str, uuid.UUID]
-) -> dict[str, Any]:
+def build_plan(conn: Conn, target: uuid.UUID, sources: dict[str, uuid.UUID]) -> dict[str, Any]:
     _require(set(sources) == set(SOURCES), "invalid source labels")
     _require(len({target, *sources.values()}) == 5, "tenant identities must be distinct")
     for tid, name in [(target, "FM Tecnologia"), *((sources[k], v) for k, v in SOURCES.items())]:
@@ -184,7 +182,8 @@ def apply_plan(conn: Conn, target: uuid.UUID, plan: dict[str, Any], approved: st
         ).fetchall()
         if existing:
             _require(
-                len(existing) == 1 and existing[0]["active"]
+                len(existing) == 1
+                and existing[0]["active"]
                 and existing[0]["answer"] == item["answer"],
                 "existing FAQ differs; manual reconciliation required",
             )
@@ -212,15 +211,25 @@ def apply_plan(conn: Conn, target: uuid.UUID, plan: dict[str, Any], approved: st
             "(tenant_id,name,brand,category,description,price_cents,currency,payment_url) "
             "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
             (
-                target, offer["name"], offer["brand"], offer["category"],
-                offer["description"], offer["price_cents"], offer["currency"], offer["payment_url"],
+                target,
+                offer["name"],
+                offer["brand"],
+                offer["category"],
+                offer["description"],
+                offer["price_cents"],
+                offer["currency"],
+                offer["payment_url"],
             ),
         )
         inserted += 1
     if inserted:
         audit(
-            conn, tenant_id=target, actor=None, action="fm.portfolio.import",
-            target=approved, detail={"inserted": inserted},
+            conn,
+            tenant_id=target,
+            actor=None,
+            action="fm.portfolio.import",
+            target=approved,
+            detail={"inserted": inserted},
         )
     return inserted
 
@@ -236,7 +245,10 @@ def main() -> None:
     _require(str(args.target) == settings.pilot_greeting_tenant_id, "not configured FM identity")
     sources = dict(zip(SOURCES, (args.fm, args.iron, args.nfcore, args.kordena), strict=True))
     with psycopg.connect(settings.database_url, row_factory=dict_row) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        if args.apply_digest:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+        else:
+            conn.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY")
         conn.execute("SELECT set_config('app.system','on',true)")
         conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",
