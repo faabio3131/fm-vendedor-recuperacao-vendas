@@ -21,8 +21,8 @@ já certificado e a autorização explícita por SHA. Não altera outros SaaS.
    destrutivo detectável. O executor repete gates, backup fresco, restauração
    isolada e RLS, preserva imagens anteriores e valida serviços. Não há restore
    automático sobre produção. Falha exige reconciliação, sem repetir o SHA.
-6. O marcador attempt-SHA é persistente mesmo em falha; operador verifica estado
-   real antes de qualquer retomada. Não apagar automaticamente. Parar timer não
+6. O marcador attempt-SHA é persistente mesmo em falha; recovery-required bloqueia
+   também SHAs posteriores até reconciliação do estado real pelo operador. Não apagar automaticamente. Parar timer não
    interrompe uma publicação em curso. O health externo e SOURCE_COMMIT são
    verificados; validação comercial real continua separada.
 
