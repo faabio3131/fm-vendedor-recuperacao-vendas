@@ -166,3 +166,20 @@ def portfolio_reply(
     if product is None and buying:
         return "Qual produto e plano da FM você deseja conhecer?"
     return None
+
+
+def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
+    """Require exactly one tier and billing period; names come from the local catalogue."""
+    terms = set(normalize(text).split())
+    tiers = terms & {"start", "growth", "scale", "enterprise"}
+    periods = terms & {"mensal", "anual"}
+    if len(tiers) != 1 or len(periods) != 1:
+        return []
+    expected = f"iron fit {next(iter(tiers))} {next(iter(periods))}"
+    return [
+        offer
+        for offer in offers
+        if offer_product(offer) == "Iron Fit Core"
+        and checkout_allowed(offer)
+        and " ".join(normalize(str(offer["name"])).split()) == expected
+    ]

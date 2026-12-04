@@ -1,6 +1,7 @@
 from fm_seller.ai.portfolio import (
     checkout_allowed,
     enabled,
+    iron_plan_selection,
     portfolio_reply,
     select_knowledge,
     select_product,
@@ -76,3 +77,26 @@ def test_no_checkout_from_another_product_and_functional_payment_question() -> N
     answer = portfolio_reply("Quero comprar", "Iron Fit Core", [offer]) or ""
     assert "Ainda não tenho um link" in answer
     assert portfolio_reply("Como funciona o pagamento de pedidos?", "Kordena", []) is None
+
+
+def test_iron_full_catalog_selects_exact_tier_and_period() -> None:
+    offers = [
+        {
+            "name": f"Iron Fit {tier} ({period})",
+            "category": "FMPORTFOLIO:Iron Fit Core",
+            "payment_url": f"https://pay.cakto.com.br/{tier.lower()}-{period}",
+            "price_cents": 10000,
+        }
+        for tier in ("Start", "Growth", "Scale", "Enterprise")
+        for period in ("mensal", "anual")
+    ]
+    for tier in ("Start", "Growth", "Scale", "Enterprise"):
+        for period in ("mensal", "anual"):
+            chosen = iron_plan_selection(f"Manda o link do Iron Fit {tier} {period}", offers)
+            assert len(chosen) == 1
+            assert chosen[0]["name"] == f"Iron Fit {tier} ({period})"
+    assert not iron_plan_selection("Iron Fit Start", offers)
+    assert not iron_plan_selection("Iron Fit Start mensal ou anual", offers)
+    assert not iron_plan_selection("Iron Fit Start ou Growth mensal", offers)
+    invalid = {**offers[0], "payment_url": "https://example.invalid/checkout"}
+    assert not iron_plan_selection("Iron Fit Start mensal", [invalid])
