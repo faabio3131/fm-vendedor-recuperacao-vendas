@@ -65,3 +65,14 @@ def test_only_cakto_for_released_products() -> None:
     assert "R$ 1,00" in (portfolio_reply("Quanto custa?", "AtendeVendeIA", [offer]) or "")
     assert "Qual produto" in (portfolio_reply("Quero contratar", None, [offer]) or "")
     assert "Iron Fit Core" in (portfolio_reply("Quais são os produtos?", None, [offer]) or "")
+
+
+def test_no_checkout_from_another_product_and_functional_payment_question() -> None:
+    offer = {
+        "name": "AtendeVendeIA Teste",
+        "price_cents": 100,
+        "payment_url": "https://pay.cakto.com.br/synthetic",
+    }
+    answer = portfolio_reply("Quero comprar", "Iron Fit Core", [offer]) or ""
+    assert "Ainda não tenho um link" in answer
+    assert portfolio_reply("Como funciona o pagamento de pedidos?", "Kordena", []) is None

@@ -376,3 +376,36 @@ def test_human_handoff_requires_intent_not_a_keyword(text: str) -> None:
 )
 def test_explicit_human_request_remains_protected(text: str) -> None:
     assert asks_for_human(text)
+
+
+def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database) -> None:
+    s.env.sql("UPDATE offers SET active=false WHERE tenant_id=%s", (s.tid,))
+    for name, category, url in (
+        ("AtendeVendeIA Essencial", "", "https://pay.cakto.com.br/av-test"),
+        ("Iron Fit Start (mensal)", "FMPORTFOLIO:Iron Fit Core", "https://pay.cakto.com.br/iron-test"),
+        ("NFCore Starter", "FMPORTFOLIO:NFCore", "https://pay.cakto.com.br/blocked-test"),
+    ):
+        s.env.sql(
+            "INSERT INTO offers (tenant_id,name,category,description,price_cents,payment_url) "
+            "VALUES (%s,%s,%s,'Oferta sintetica',10000,%s)",
+            (s.tid, name, category, url),
+        )
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | O que faz?", "Conhecimento sintetico"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    model = UnavailableAiModel()
+    for question, expected, forbidden in (
+        ("Quero contratar NFCore", "não está disponível", "blocked-test"),
+        ("Quero contratar Kordena", "não está disponível", "pay.cakto.com.br"),
+        ("Manda o link do Iron Fit Start mensal", "iron-test", "av-test"),
+        ("Manda o link do AtendeVendeIA Essencial", "av-test", "iron-test"),
+    ):
+        s.say(question)
+        assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+        answer = s.outbound()[-1][1]
+        assert expected in answer
+        assert forbidden not in answer
+    assert s.conv_state()[0] == "bot"

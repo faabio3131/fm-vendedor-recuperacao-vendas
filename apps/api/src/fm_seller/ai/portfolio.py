@@ -77,7 +77,8 @@ def sale_blocked(product: str | None) -> str:
 
 
 def has_link(text: str) -> bool:
-    return bool(re.search(r"https?://|www\.|wa\.me|(?:[a-z0-9-]+\.)+(?:com|br|net|io)\b", text, re.I))
+    pattern = r"https?://|www\.|wa\.me|(?:[a-z0-9-]+\.)+(?:com|br|net|io)\b"
+    return bool(re.search(pattern, text, re.I))
 
 
 def portfolio_question(question: str) -> bool:
@@ -138,14 +139,10 @@ def portfolio_reply(
             "assinatura",
             "checkout",
             "pagar",
-            "pagamento",
             "link",
-            "pix",
-            "boleto",
+            "fechar",
         }
     )
-    if product in INFORMATION_ONLY and buying:
-        return sale_blocked(product)
     if product and terms & {"preco", "precos", "valor", "valores", "custa", "custam", "planos"}:
         if product in INFORMATION_ONLY:
             for question_text, answer in knowledge:
@@ -158,8 +155,11 @@ def portfolio_reply(
                 period = "ano" if "(anual)" in str(offer["name"]) else "mês"
                 lines.append(f"{offer['name']}: {format_brl(offer['price_cents'])}/{period}")
             return "\n".join(lines)
-    if product in SELLABLE and buying and not any(checkout_allowed(o) for o in offers):
+    if product in INFORMATION_ONLY and buying:
         return sale_blocked(product)
+    if product in SELLABLE and buying:
+        if not any(offer_product(o) == product and checkout_allowed(o) for o in offers):
+            return sale_blocked(product)
     if product is None and buying:
         return "Qual produto e plano da FM você deseja conhecer?"
     return None

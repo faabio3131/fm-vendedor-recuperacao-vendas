@@ -913,7 +913,14 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out,
         )
-    text = None if ctx.assisted_sale and "{link}" in reply.text else render_reply(reply, registry)
+    def guarded_render(candidate: AiReply) -> str | None:
+        if ctx.assisted_sale and "{link}" in candidate.text:
+            return None
+        if ctx.fm_portfolio and portfolio.has_link(candidate.text):
+            return None
+        return render_reply(candidate, registry)
+
+    text = guarded_render(reply)
     tokens_in, tokens_out = reply.tokens_in, reply.tokens_out
     if text is None:
         # Uma segunda tentativa antes de entregar a conversa a uma pessoa: o texto barrado
@@ -924,11 +931,7 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             return Proposal("handoff", reason="resposta_invalida", failed=False)
         tokens_in += reply.tokens_in
         tokens_out += reply.tokens_out
-        text = (
-            None
-            if reply.handoff or (ctx.assisted_sale and "{link}" in reply.text)
-            else render_reply(reply, registry)
-        )
+        text = None if reply.handoff else guarded_render(reply)
     if text is None:
         return Proposal(
             "handoff",
@@ -1557,9 +1560,7 @@ def _handle_conversation(
         pilot_demo=demo,
         knowledge=knowledge,
         fm_portfolio=fm_portfolio,
-        assisted_sale=fm_portfolio and (
-            product not in portfolio.SELLABLE or not offer_rows
-        ),
+        assisted_sale=fm_portfolio and (product not in portfolio.SELLABLE or not offer_rows),
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:
