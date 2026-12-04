@@ -1,0 +1,168 @@
+"""FM portfolio projection: only pre-approved local copies, never cross-tenant reads."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+from urllib.parse import urlsplit
+
+from fm_seller.money import format_brl
+from fm_seller.recovery.optout import normalize
+
+PREFIX = "FMPORTFOLIO:"
+PRODUCTS = ("AtendeVendeIA", "Iron Fit Core", "NFCore", "Kordena")
+SELLABLE = frozenset(("AtendeVendeIA", "Iron Fit Core"))
+INFORMATION_ONLY = frozenset(("NFCore", "Kordena"))
+PRICE_QUESTION = "Planos e valores cadastrados"
+_ALIASES = {
+    "AtendeVendeIA": ("atendevendeia", "atende vende ia"),
+    "Iron Fit Core": ("iron fit", "ironfit"),
+    "NFCore": ("nfcore", "nf core"),
+    "Kordena": ("kordena",),
+}
+
+
+def mentioned(text: str) -> set[str]:
+    phrase = " ".join(normalize(text).split())
+    return {
+        product
+        for product, aliases in _ALIASES.items()
+        if any(re.search(r"\b" + re.escape(alias) + r"\b", phrase) for alias in aliases)
+    }
+
+
+def offer_product(offer: Mapping[str, Any]) -> str | None:
+    category = str(offer.get("category") or "")
+    if category.startswith(PREFIX):
+        product = category.removeprefix(PREFIX)
+        return product if product in PRODUCTS else None
+    if normalize(str(offer.get("name") or "")).startswith("atendevendeia "):
+        return "AtendeVendeIA"
+    return None
+
+
+def checkout_allowed(offer: Mapping[str, Any]) -> bool:
+    """Allow only the exact registered Cakto HTTPS host for released products."""
+    if offer_product(offer) not in SELLABLE:
+        return False
+    url = offer.get("payment_url")
+    if not isinstance(url, str) or any(c.isspace() for c in url) or "\\" in url:
+        return False
+    try:
+        parsed = urlsplit(url)
+        return (
+            parsed.scheme == "https"
+            and parsed.netloc == "pay.cakto.com.br"
+            and bool(parsed.path.strip("/"))
+        )
+    except ValueError:
+        return False
+
+
+def enabled(items: Sequence[tuple[str, str]]) -> bool:
+    return all(
+        any(q.startswith(f"{PREFIX}{label} | ") for q, _ in items)
+        for label in ("FM", "Iron Fit Core", "NFCore", "Kordena")
+    )
+
+
+def sale_blocked(product: str | None) -> str:
+    if product in INFORMATION_ONLY:
+        return (
+            f"O {product} ainda não está disponível para contratação. "
+            "Posso explicar suas funcionalidades, planos e valores cadastrados."
+        )
+    return "Ainda não tenho um link de pagamento Cakto validado para essa oferta."
+
+
+def has_link(text: str) -> bool:
+    pattern = r"https?://|www\.|wa\.me|(?:[a-z0-9-]+\.)+(?:com|br|net|io)\b"
+    return bool(re.search(pattern, text, re.I))
+
+
+def portfolio_question(question: str) -> bool:
+    phrase = " ".join(normalize(question).split())
+    return not mentioned(question) and any(
+        cue in phrase
+        for cue in ("quais produtos", "quais sao os produtos", "outros produtos", "portfolio")
+    )
+
+
+def select_product(question: str, previous_customer: Sequence[str]) -> str | None:
+    if portfolio_question(question):
+        return None
+    current = mentioned(question)
+    if current:
+        return next(iter(current)) if len(current) == 1 else None
+    for message in previous_customer:
+        hits = mentioned(message)
+        if hits or portfolio_question(message):
+            return next(iter(hits)) if len(hits) == 1 else None
+    return None
+
+
+def select_knowledge(
+    items: Sequence[tuple[str, str]], product: str | None
+) -> tuple[tuple[str, str], ...]:
+    result = []
+    for question, answer in items:
+        if question.startswith(PREFIX):
+            label, sep, original = question.removeprefix(PREFIX).partition(" | ")
+            if sep and label in (product, "FM"):
+                result.append((original, answer))
+        elif product == "AtendeVendeIA":
+            result.append((question, answer))
+    return tuple(result)
+
+
+def portfolio_reply(
+    question: str,
+    product: str | None,
+    offers: Sequence[Mapping[str, Any]],
+    knowledge: Sequence[tuple[str, str]] = (),
+) -> str | None:
+    if portfolio_question(question):
+        return (
+            "AtendeVendeIA e Iron Fit Core estão disponíveis para contratação. "
+            "NFCore e Kordena estão disponíveis para informações, mas ainda não para venda. "
+            "Qual deles você gostaria de conhecer?"
+        )
+    terms = set(normalize(question).split())
+    buying = bool(
+        terms
+        & {
+            "comprar",
+            "contratar",
+            "contratacao",
+            "assinar",
+            "assinatura",
+            "checkout",
+            "pagar",
+            "link",
+            "fechar",
+        }
+    )
+    if product and terms & {"preco", "precos", "valor", "valores", "custa", "custam", "planos"}:
+        if product in INFORMATION_ONLY:
+            for question_text, answer in knowledge:
+                if question_text == PRICE_QUESTION and not has_link(answer):
+                    return answer + "\n" + sale_blocked(product)
+        selected = [o for o in offers if offer_product(o) == product and checkout_allowed(o)]
+        if selected:
+            lines = []
+            for offer in selected:
+                period = "ano" if "(anual)" in str(offer["name"]) else "mês"
+                lines.append(f"{offer['name']}: {format_brl(offer['price_cents'])}/{period}")
+            return "\n".join(lines)
+    if product in INFORMATION_ONLY and buying:
+        return sale_blocked(product)
+    if (
+        product in SELLABLE
+        and buying
+        and not any(offer_product(o) == product and checkout_allowed(o) for o in offers)
+    ):
+        return sale_blocked(product)
+    if product is None and buying:
+        return "Qual produto e plano da FM você deseja conhecer?"
+    return None
