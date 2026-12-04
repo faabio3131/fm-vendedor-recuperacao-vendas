@@ -31,7 +31,7 @@ Produto da FM Tecnologia. Autoridade final: Fábio (Diretor Executivo).
 8. **Preços de provedores são dado versionado com data**, não constante no código.
 9. **Evidência antes de "concluído".** Ruff, mypy strict e pytest passando, CI verde, riscos
    residuais registrados. Teste simulado não prova integração real.
-10. Nenhum merge, deploy ou promoção para produção é automático; exigem aprovação do Fábio.
+10. Nenhum merge ou promoção para produção dispensa aprovação do Fábio. A execução pull agendada só é permitida após autorização explícita do SHA pelo workflow de promoção certificado.
 
 ## Escopo do trabalho
 
