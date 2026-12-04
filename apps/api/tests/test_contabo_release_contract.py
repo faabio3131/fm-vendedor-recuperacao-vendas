@@ -98,3 +98,38 @@ def test_contabo_compose_maps_pilot_recovery_explicitly_and_defaults_off() -> No
     compose = (ROOT / "deploy" / "contabo" / "compose.yml").read_text()
     assert "FM_PILOT_RECOVERY_ENABLED: ${FM_PILOT_RECOVERY_ENABLED:-false}" in compose
     assert 'FM_EVOLUTION_SEND_ENABLED: "true"' in compose
+
+
+def test_independent_backup_requires_approval_and_valid_sha() -> None:
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    for extra in ({}, {"FM_DEPLOY_SHA": "bad", "FM_DEPLOY_APPROVE_BACKUP": "YES"},
+                  {"FM_DEPLOY_SHA": "a" * 40, "FM_DEPLOY_APPROVE_RELEASE": "YES"}):
+        res = subprocess.run(  # noqa: S603
+            ["/bin/bash", str(SCRIPT), "backup-restore"], env=env | extra,
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        assert res.returncode != 0
+        assert "BACKUP_RESTORE_OK" not in res.stdout
+
+
+def test_independent_backup_trust_boundary_and_early_exit() -> None:
+    script = SCRIPT.read_text()
+    guard = GUARD.read_text()
+    workflow = WORKFLOW.read_text()
+    for name in ("rls_not_system_readable.sql", "rls_invariant.sql"):
+        query = (ROOT / "scripts" / "ops" / name).read_text().strip()
+        assert query in script
+    case = guard.split("  backup-restore)", 1)[1].split("  deploy)", 1)[0]
+    assert '"$#" -eq 2' in case
+    assert "unset FM_DEPLOY_DIGEST FM_DEPLOY_APPROVE_MIGRATIONS FM_DEPLOY_APPROVE_RELEASE" in case
+    assert 'exec /bin/bash "$script" backup-restore' in case
+    independent = script.split('if [[ "$mode" == "backup-restore" ]]; then', 2)[2]
+    independent = independent.split('incoming="$root/incoming/', 1)[0]
+    assert 'perform_backup_restore "$backup" "$last"' in independent
+    assert "BACKUP_RESTORE_ALREADY_VERIFIED" in independent
+    assert "Existing backup evidence checksum mismatch" in independent
+    assert "BACKUP_RESTORE_OK" in independent and "exit 0" in independent
+    assert "docker compose" not in independent and "docker stop" not in independent
+    assert "options: [inspect, backup-restore, deploy]" in workflow
+    assert "sudo -n /usr/local/sbin/fm-contabo-deploy backup-restore" in workflow
+    assert "inputs.operation == 'backup-restore'" in workflow

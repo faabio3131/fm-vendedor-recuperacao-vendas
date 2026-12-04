@@ -23,17 +23,99 @@ if [[ "$mode" == "inspect" ]]; then
   exit 0
 fi
 
-[[ "$mode" == "deploy" ]] || { echo "Unsupported operation" >&2; exit 2; }
+# Trusted SQL is embedded in the root-owned executor, not read from a staged archive.
+# Keep these queries identical to scripts/ops/rls_not_system_readable.sql and rls_invariant.sql.
+backup_coverage_sql() {
+  cat <<'SQL'
+-- Tabelas com RLS que o modo sistema (app.system=on) NÃO consegue ler por inteiro.
+-- O backup lê o banco nesse modo; uma tabela listada aqui sairia vazia ou incompleta do dump,
+-- sem aviso do pg_dump. O backup.sh só aceita as exceções que ele mesmo declara.
+SELECT c.relname
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public'
+   AND c.relkind = 'r'
+   AND c.relrowsecurity
+   AND NOT EXISTS (SELECT 1 FROM pg_policies p
+                    WHERE p.schemaname = 'public' AND p.tablename = c.relname
+                      AND p.cmd IN ('ALL', 'SELECT') AND p.qual LIKE '%app_system()%')
+ ORDER BY c.relname;
+SQL
+}
+backup_invariant_sql() {
+  cat <<'SQL'
+-- Lista as tabelas com coluna tenant_id que NÃO têm RLS ativada e forçada.
+-- Resultado vazio = isolamento por cliente íntegro. Usado pelo restore_check.sh e pelos testes.
+SELECT c.relname
+  FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+ WHERE n.nspname = 'public'
+   AND c.relkind = 'r'
+   AND EXISTS (SELECT 1 FROM pg_attribute a
+                WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped)
+   AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
+ ORDER BY c.relname;
+SQL
+}
+
+# Both modes share this procedure; no build, migration or service operations here.
+perform_backup_restore() (
+  local backup="$1" last="$2" short="${sha:0:8}"
+  local testdb="fm_release_restore_${short}_$$" restore_created=0
+  local gaps toc bad_rls restored_last server_version restored_version
+  [[ "$testdb" =~ ^fm_release_restore_[0-9a-f]{8}_[0-9]+$ && "$testdb" != "$db_name" ]] || exit 2
+  [[ ! -e "$backup" && ! -L "$backup" ]] || { echo "Existing backup requires operator reconciliation" >&2; exit 1; }
+  cleanup_restore() {
+    if [[ "$restore_created" == "1" ]]; then
+      docker exec "$db" dropdb -U fm_owner --if-exists --force "$testdb" >/dev/null 2>&1 || true
+    fi
+  }
+  trap cleanup_restore EXIT
+  gaps="$(backup_coverage_sql | docker exec -i -e PGOPTIONS='-c app.system=on' "$db" \
+    psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$db_name" -At | paste -sd, -)"
+  [[ "$gaps" == "sessions" ]] || { echo "Unsafe backup RLS coverage" >&2; exit 1; }
+  server_version="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$db_name" -Atc 'SHOW server_version_num')"
+  [[ "$server_version" =~ ^[0-9]+$ ]] || exit 1
+  echo "Creating RLS-safe production backup (protected host only; session rows excluded)."
+  docker exec -e PGOPTIONS='-c app.system=on' "$db" \
+    pg_dump -U fm_owner -d "$db_name" --format=custom --no-owner \
+      --enable-row-security > "$backup"
+  [[ -s "$backup" ]] || { echo "Empty backup" >&2; exit 1; }
+  toc="$(docker exec -i "$db" pg_restore --list < "$backup")"
+  [[ "$toc" == *"TABLE public schema_migrations"* ]] || { echo "Backup missing schema_migrations" >&2; exit 1; }
+  docker exec "$db" psql -X -U fm_owner -d postgres -v ON_ERROR_STOP=1 \
+    -c "CREATE DATABASE $testdb" >/dev/null
+  restore_created=1
+  docker exec -i -e PGOPTIONS='-c app.system=on' "$db" \
+    pg_restore -U fm_owner --exit-on-error --no-owner --enable-row-security \
+    --dbname "$testdb" < "$backup" >/dev/null
+  bad_rls="$(backup_invariant_sql | docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -At)"
+  [[ -z "$bad_rls" ]] || { echo "RLS invariant failed after restore" >&2; exit 1; }
+  restored_last="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -Atc \
+    'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')"
+  [[ "$restored_last" == "$last" ]] || { echo "Restore schema version mismatch" >&2; exit 1; }
+  restored_version="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -Atc 'SHOW server_version_num')"
+  [[ "$restored_version" == "$server_version" ]] || { echo "Restore PostgreSQL version mismatch" >&2; exit 1; }
+  docker exec "$db" dropdb -U fm_owner --if-exists --force "$testdb" >/dev/null
+  restore_created=0
+  echo "Isolated PostgreSQL backup restore and RLS verified. PostgreSQL=$server_version migration=$last"
+)
+
+[[ "$mode" == "deploy" || "$mode" == "backup-restore" ]] || { echo "Unsupported operation" >&2; exit 2; }
 sha="${FM_DEPLOY_SHA:?Missing approved SHA}"
-digest="${FM_DEPLOY_DIGEST:?Missing pinned source digest}"
-[[ "$sha" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 2
-# Approval = Fabio's chat "sim" before merge to main; guard injects YES server-side.
-[[ "${FM_DEPLOY_APPROVE_MIGRATIONS:-}" == "YES" ]] || {
-  echo "Production migrations were not explicitly approved." >&2; exit 2;
-}
-[[ "${FM_DEPLOY_APPROVE_RELEASE:-}" == "YES" ]] || {
-  echo "Production release was not explicitly approved." >&2; exit 2;
-}
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 2
+if [[ "$mode" == "backup-restore" ]]; then
+  [[ "${FM_DEPLOY_APPROVE_BACKUP:-}" == "YES" ]] || { echo "Backup not explicitly approved" >&2; exit 2; }
+else
+  digest="${FM_DEPLOY_DIGEST:?Missing pinned source digest}"
+  [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 2
+  [[ "${FM_DEPLOY_APPROVE_MIGRATIONS:-}" == "YES" ]] || {
+    echo "Production migrations were not explicitly approved." >&2; exit 2;
+  }
+  [[ "${FM_DEPLOY_APPROVE_RELEASE:-}" == "YES" ]] || {
+    echo "Production release was not explicitly approved." >&2; exit 2;
+  }
+fi
 for bin in docker tar sha256sum flock curl timeout; do
   command -v "$bin" >/dev/null || { echo "Missing prerequisite: $bin" >&2; exit 2; }
 done
@@ -42,6 +124,34 @@ done
 install -d -m 700 "$root/releases" "$root/backups" "$root/incoming"
 exec 9>"$root/.fm_pilot_deploy.lock"
 flock -n 9 || { echo "Another Contabo release is already running" >&2; exit 2; }
+
+if [[ "$mode" == "backup-restore" ]]; then
+  [[ -f "$root/.env" && -d "$root/repo" ]] || { echo "Existing deployment/environment not found" >&2; exit 1; }
+  [[ "$(docker ps --filter "name=^/$db$" --format '{{.Names}}')" == "$db" ]] || exit 1
+  [[ "$(docker inspect --format '{{.State.Health.Status}}' "$db")" == "healthy" ]] || exit 1
+  backup="$root/backups/standalone-$sha.tar.dump"
+  evidence="$root/backups/standalone-$sha.verified"
+  if [[ -e "$evidence" || -L "$evidence" ]]; then
+    [[ -f "$evidence" && ! -L "$evidence" && -f "$backup" && ! -L "$backup" ]] || exit 1
+    read -r recorded < "$evidence"
+    [[ "$recorded" =~ ^[0-9a-f]{64}$ && "$(sha256sum "$backup" | cut -d ' ' -f 1)" == "$recorded" ]] || {
+      echo "Existing backup evidence checksum mismatch" >&2; exit 1;
+    }
+    echo "BACKUP_RESTORE_ALREADY_VERIFIED:$sha sha256=$recorded"
+    exit 0
+  fi
+  last="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$db_name" -Atc \
+    'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')"
+  [[ "$last" =~ ^[0-9]{4}_[a-zA-Z0-9_]+\.sql$ ]] || { echo "Unexpected schema baseline" >&2; exit 1; }
+  perform_backup_restore "$backup" "$last"
+  checksum="$(sha256sum "$backup" | cut -d ' ' -f 1)"
+  [[ "$checksum" =~ ^[0-9a-f]{64}$ ]] || exit 1
+  marker="$(mktemp "$root/backups/.verified.XXXXXXXX")"
+  printf '%s\n%s\n' "$checksum" "$last" > "$marker"
+  mv -- "$marker" "$evidence"
+  echo "BACKUP_RESTORE_OK:$sha sha256=$checksum migration=$last"
+  exit 0
+fi
 
 incoming="$root/incoming/$sha.tar.gz"
 release="$root/releases/$sha"
@@ -94,55 +204,17 @@ done < <(find "$migdir" -maxdepth 1 -name '[0-9][0-9][0-9][0-9]_*.sql' -printf '
 echo "Pending migrations: $pending (target $target)"
 echo "Checked DB baseline: $last"
 
-# Validate canonical backup coverage; forced tenant RLS must not silently truncate data.
-gaps="$(docker exec -i -e PGOPTIONS='-c app.system=on' "$db" \
-  psql -U fm_owner -d "$db_name" -At \
-  < "$source/scripts/ops/rls_not_system_readable.sql" | paste -sd, -)"
-[[ "$gaps" == "sessions" ]] || {
-  echo "Unsafe backup RLS coverage; refusing deployment" >&2; exit 1;
-}
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-backup="$root/backups/pre-ci-release-$stamp-$sha.tar.dump"
-echo "Creating RLS-safe production backup (data retained only on protected host)."
-docker exec -e PGOPTIONS='-c app.system=on' "$db" \
-  pg_dump -U fm_owner -d "$db_name" --format=custom --no-owner \
-    --enable-row-security > "$backup"
-[[ -s "$backup" ]] || { echo "Empty backup" >&2; exit 1; }
-toc="$(docker exec -i "$db" pg_restore --list < "$backup")"
-[[ "$toc" == *"TABLE public schema_migrations"* ]] || {
-  echo "Backup missing schema_migrations" >&2; exit 1;
-}
-
-# Restore the exact backup into an ephemeral, separate database. Never into production.
 short="${sha:0:8}"
-testdb="fm_release_restore_${short}_$$"
-[[ "$testdb" =~ ^[a-z0-9_]+$ ]] || exit 2
-restore_created=0
+backup="$root/backups/pre-ci-release-$stamp-$sha.tar.dump"
+perform_backup_restore "$backup" "$last"
 worker_stopped=0
 cleanup() {
-  if [[ "$restore_created" == "1" ]]; then
-    docker exec "$db" dropdb -U fm_owner --if-exists --force "$testdb" >/dev/null 2>&1 || true
-  fi
   if [[ "$worker_stopped" == "1" ]]; then
     docker start fm-atendevendeia-worker-1 >/dev/null 2>&1 || true
   fi
 }
 trap cleanup EXIT
-docker exec "$db" psql -U fm_owner -d postgres -v ON_ERROR_STOP=1 \
-  -c "CREATE DATABASE $testdb" >/dev/null
-restore_created=1
-docker exec -i -e PGOPTIONS='-c app.system=on' "$db" \
-  pg_restore -U fm_owner --exit-on-error --no-owner --enable-row-security \
-  --dbname "$testdb" < "$backup" >/dev/null
-bad_rls="$(docker exec -i "$db" psql -U fm_owner -d "$testdb" -At \
-  < "$source/scripts/ops/rls_invariant.sql")"
-[[ -z "$bad_rls" ]] || { echo "RLS invariant failed after restore" >&2; exit 1; }
-restored_last="$(docker exec "$db" psql -U fm_owner -d "$testdb" -Atc \
-  'SELECT version FROM schema_migrations ORDER BY version DESC LIMIT 1')"
-[[ "$restored_last" == "$last" ]] || { echo "Restore schema version mismatch" >&2; exit 1; }
-echo "Isolated PostgreSQL backup restore and RLS verified."
-docker exec "$db" dropdb -U fm_owner --if-exists --force "$testdb" >/dev/null
-restore_created=0
 
 # Preserve the exact old runnable images for operator-controlled recovery.
 old_api="$(docker inspect --format '{{.Image}}' fm-atendevendeia-api-1)"

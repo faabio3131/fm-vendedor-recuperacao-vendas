@@ -30,6 +30,14 @@ case "$mode" in
     trap - EXIT
     echo "STAGE_OK:$sha"
     ;;
+  backup-restore)
+    [[ "$#" -eq 2 ]] || exit 2
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || exit 2
+    # No archive, arbitrary SQL, migration or release approval in this operation.
+    unset FM_DEPLOY_DIGEST FM_DEPLOY_APPROVE_MIGRATIONS FM_DEPLOY_APPROVE_RELEASE
+    export FM_DEPLOY_SHA="$sha" FM_DEPLOY_APPROVE_BACKUP=YES
+    exec /bin/bash "$script" backup-restore
+    ;;
   deploy)
     [[ "$#" -eq 3 ]] || exit 2
     [[ "$sha" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^[0-9a-f]{64}$ ]] || exit 2
