@@ -41,7 +41,7 @@ expressa do Fábio.
 
 ## Release Web / Contabo — regra de continuidade (2026-10-22)
 
-- A publicação da aplicação Contabo é MANUAL no GitHub Actions (workflow `Contabo pilot release (governed)`); **merge/CI verde NÃO executam deploy**.
+- A publicação Contabo mantém o workflow manual `Contabo pilot release (governed)`. O modelo pull de cinco minutos, após instalação e ativação governadas, exige promoção manual de SHA via `Promote AtendeVendeIA production SHA`, quatro gates, prova do workflow autorizado e igualdade entre main e production; **merge/CI verde sozinho NÃO executa deploy**.
 - Usar somente o HEAD atual da `main`, quatro gates verdes, confirmação explícita do Diretor e autorização específica **tanto para migration real quanto para deploy real**.
 - Exigir ambiente GitHub `contabo-pilot`, segredo de habilitação deliberada, host key SSH fixada e identidade exclusiva de deploy (sem reutilizar a chave administrativa root).
 - Antes de alterar PostgreSQL, executar backup novo, validar leitura e **restaurar em banco isolado**, conferindo a versão e RLS. Não usar restore automático do banco de produção.

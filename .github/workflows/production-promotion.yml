@@ -1,0 +1,65 @@
+name: Promote AtendeVendeIA production SHA
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Exact certified HEAD of main (40 hex characters)"
+        required: true
+        type: string
+      confirmation:
+        description: "Type PROMOTE_ATENDEVENDEIA to authorize publication"
+        required: true
+        type: string
+      approve_migrations:
+        description: "Explicit authorization for additive migrations if required"
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  checks: read
+concurrency:
+  group: atendevendeia-production-promotion
+  cancel-in-progress: false
+jobs:
+  promote:
+    if: github.actor == 'faabio3131' && github.triggering_actor == 'faabio3131' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: contabo-pilot
+    permissions:
+      contents: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify explicit approval, exact main and CI
+        env:
+          TARGET: ${{ inputs.sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVE_MIGRATIONS: ${{ inputs.approve_migrations }}
+          ENABLED: ${{ secrets.CONTABO_DEPLOY_ENABLED }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ && "$TARGET" == "$GITHUB_SHA" ]]
+          [[ "$CONFIRMATION" == PROMOTE_ATENDEVENDEIA && "$APPROVE_MIGRATIONS" == true ]]
+          [[ "$ENABLED" == FM-PILOTO-ATIVO ]]
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$TARGET" ]]
+          gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET/check-runs?per_page=100" > "$RUNNER_TEMP/checks.json"
+          jq -e --arg sha "$TARGET" '
+            . as $b | .total_count <= 100 and .total_count == (.check_runs|length) and
+            ([["api","github-actions"],["web","github-actions"],["e2e","github-actions"],
+             ["Cloudflare Pages","cloudflare-workers-and-pages"]] | all(.[]; . as $g |
+              ($b.check_runs|map(select(.name==$g[0] and .app.slug==$g[1] and .head_sha==$sha))) as $m |
+              ($m|length)>0 and ($m|all(.[]; .status=="completed" and .conclusion=="success"))))
+          ' "$RUNNER_TEMP/checks.json" >/dev/null
+      - name: Promote exact SHA without force push
+        env:
+          TARGET: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(git ls-remote origin refs/heads/main | cut -f1)" == "$TARGET" ]]
+          git push origin "$TARGET:refs/heads/production"
+          [[ "$(git ls-remote origin refs/heads/production | cut -f1)" == "$TARGET" ]]
+          echo "PRODUCTION_PROMOTED:$TARGET"
