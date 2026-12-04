@@ -913,6 +913,7 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
             tokens_in=reply.tokens_in,
             tokens_out=reply.tokens_out,
         )
+
     def guarded_render(candidate: AiReply) -> str | None:
         if ctx.assisted_sale and "{link}" in candidate.text:
             return None
@@ -1465,8 +1466,10 @@ def _handle_conversation(
             )
             return "replied"
 
-    if not demo and not pilot and (
-        not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core")
+    if (
+        not demo
+        and not pilot
+        and (not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core"))
     ):
         prior_customer = [
             h["body"]
