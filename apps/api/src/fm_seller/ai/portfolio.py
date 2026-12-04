@@ -157,9 +157,12 @@ def portfolio_reply(
             return "\n".join(lines)
     if product in INFORMATION_ONLY and buying:
         return sale_blocked(product)
-    if product in SELLABLE and buying:
-        if not any(offer_product(o) == product and checkout_allowed(o) for o in offers):
-            return sale_blocked(product)
+    if (
+        product in SELLABLE
+        and buying
+        and not any(offer_product(o) == product and checkout_allowed(o) for o in offers)
+    ):
+        return sale_blocked(product)
     if product is None and buying:
         return "Qual produto e plano da FM você deseja conhecer?"
     return None

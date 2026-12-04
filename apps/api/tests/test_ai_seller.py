@@ -382,7 +382,11 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
     s.env.sql("UPDATE offers SET active=false WHERE tenant_id=%s", (s.tid,))
     for name, category, url in (
         ("AtendeVendeIA Essencial", "", "https://pay.cakto.com.br/av-test"),
-        ("Iron Fit Start (mensal)", "FMPORTFOLIO:Iron Fit Core", "https://pay.cakto.com.br/iron-test"),
+        (
+            "Iron Fit Start (mensal)",
+            "FMPORTFOLIO:Iron Fit Core",
+            "https://pay.cakto.com.br/iron-test",
+        ),
         ("NFCore Starter", "FMPORTFOLIO:NFCore", "https://pay.cakto.com.br/blocked-test"),
     ):
         s.env.sql(
