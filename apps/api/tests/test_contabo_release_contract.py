@@ -133,3 +133,90 @@ def test_independent_backup_trust_boundary_and_early_exit() -> None:
     assert "options: [inspect, backup-restore, deploy]" in workflow
     assert "sudo -n /usr/local/sbin/fm-contabo-deploy backup-restore" in workflow
     assert "inputs.operation == 'backup-restore'" in workflow
+
+
+def test_backup_restore_executes_only_isolated_operations(tmp_path: Path) -> None:
+    root = tmp_path / "deployment"
+    root.mkdir()
+    (root / ".env").touch(mode=0o600)
+    (root / "repo").mkdir()
+    script = tmp_path / "release.sh"
+    script.write_text(SCRIPT.read_text().replace("/home/SaaS/atendevendeia", str(root)))
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    docker = bin_dir / "docker"
+    docker.write_text(
+        r"""#!/bin/bash
+set -eu
+echo "$*" >> "$MOCK_LOG"
+case "$*" in
+  ps*) echo fm-atendevendeia-db-1 ;;
+  inspect*) echo healthy ;;
+  *pg_dump*) echo synthetic-dump ;;
+  *pg_restore*--list*) cat >/dev/null; echo 'TABLE public schema_migrations' ;;
+  *pg_restore*--dbname*)
+    [[ "$*" == *'--dbname fm_release_restore_'* ]] || exit 91
+    cat >/dev/null
+    [[ "${MOCK_FAIL:-}" != restore ]]
+    ;;
+  *CREATE\\ DATABASE\\ fm_release_restore_*) ;;
+  *dropdb*fm_release_restore_*) ;;
+  *SHOW\\ server_version_num*) echo 160010 ;;
+  *SELECT\\ version\\ FROM\\ schema_migrations*) echo 0017_example.sql ;;
+  *psql*fm_release_restore_*'-At')
+    cat >/dev/null
+    if [[ "${MOCK_FAIL:-}" == rls ]]; then echo bad_table; fi
+    ;;
+  *psql*fm_atendevendeia*'-At') cat >/dev/null; echo sessions ;;
+  *) echo "unexpected docker operation" >&2; exit 92 ;;
+esac
+"""
+    )
+    docker.chmod(0o700)
+    sha = "a" * 40
+    env = {
+        "PATH": f"{bin_dir}:{os.environ.get('PATH', '/usr/bin:/bin')}",
+        "FM_DEPLOY_SHA": sha,
+        "FM_DEPLOY_APPROVE_BACKUP": "YES",
+        "MOCK_LOG": str(log),
+    }
+
+    def run(extra: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
+            ["/bin/bash", str(script), "backup-restore"],
+            env=env | extra, capture_output=True, text=True, check=False, timeout=15,
+        )
+
+    first = run({})
+    assert first.returncode == 0, first.stderr
+    assert f"BACKUP_RESTORE_OK:{sha}" in first.stdout
+    dump = root / "backups" / f"standalone-{sha}.tar.dump"
+    marker = root / "backups" / f"standalone-{sha}.verified"
+    assert dump.is_file() and marker.is_file()
+    before = log.read_text()
+    assert before.count("pg_dump") == 1
+    assert "CREATE DATABASE fm_release_restore_" in before
+    assert "dropdb" in before
+    assert "compose" not in before and " stop " not in before
+    assert "--dbname fm_atendevendeia" not in before
+
+    again = run({})
+    assert again.returncode == 0, again.stderr
+    assert "BACKUP_RESTORE_ALREADY_VERIFIED" in again.stdout
+    assert log.read_text().count("pg_dump") == 1
+
+    dump.write_text("corrupted")
+    corrupt = run({})
+    assert corrupt.returncode != 0
+    assert "checksum mismatch" in corrupt.stderr
+    assert log.read_text().count("pg_dump") == 1
+
+    for failure, alternate in (("restore", "b" * 40), ("rls", "c" * 40)):
+        failed = run({"MOCK_FAIL": failure, "FM_DEPLOY_SHA": alternate})
+        assert failed.returncode != 0
+        assert not (root / "backups" / f"standalone-{alternate}.verified").exists()
+        assert f"dropdb -U fm_owner --if-exists --force fm_release_restore_{alternate[:8]}" in log.read_text()
+        count = log.read_text().count("pg_dump")
+        assert run({"FM_DEPLOY_SHA": alternate}).returncode != 0
+        assert log.read_text().count("pg_dump") == count
