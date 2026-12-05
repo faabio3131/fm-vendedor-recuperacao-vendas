@@ -149,9 +149,7 @@ def select_knowledge(
     return tuple(result)
 
 
-def _nfcore_intro(
-    question: str, knowledge: Sequence[tuple[str, str]]
-) -> str | None:
+def _nfcore_intro(question: str, knowledge: Sequence[tuple[str, str]]) -> str | None:
     """Use the approved institutional knowledge verbatim for explicit overview requests."""
     phrase = " ".join(normalize(question).split())
     if not re.fullmatch(
