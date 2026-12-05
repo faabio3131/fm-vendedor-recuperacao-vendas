@@ -152,8 +152,12 @@ def test_greeting_batch_does_not_consume_commercial_or_safety_intents() -> None:
 
 
 def test_model_handoff_requires_evidence_in_current_message() -> None:
-    assert verified_model_handoff("reclamacao", ["Estou insatisfeito com o serviço"]) == "reclamacao"
-    assert verified_model_handoff("pedido_existente", ["Onde está meu pedido?"]) == "pedido_existente"
+    assert (
+        verified_model_handoff("reclamacao", ["Estou insatisfeito com o serviço"]) == "reclamacao"
+    )
+    assert (
+        verified_model_handoff("pedido_existente", ["Onde está meu pedido?"]) == "pedido_existente"
+    )
     assert verified_model_handoff("nota_fiscal", ["Quero minha nota fiscal"]) == "nota_fiscal"
     assert verified_model_handoff("reembolso", ["Quero reembolso"]) == "reembolso"
     assert verified_model_handoff("nota_fiscal", ["Vocês emitem nota fiscal?"]) is None

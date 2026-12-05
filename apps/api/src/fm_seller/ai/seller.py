@@ -1654,9 +1654,7 @@ def _handle_conversation(
             _handoff(conn, tenant_id, conv_id, verified_reason, notify=True)
             return "handoffs"
         fallback = (
-            FM_TECHNICAL_FALLBACK
-            if proposal.reason == "resposta_invalida"
-            else FM_CLARIFY_FALLBACK
+            FM_TECHNICAL_FALLBACK if proposal.reason == "resposta_invalida" else FM_CLARIFY_FALLBACK
         )
         enqueue_text(conn, tenant_id, conv_id, "bot", fallback)
         conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))

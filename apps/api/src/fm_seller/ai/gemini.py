@@ -244,9 +244,9 @@ def build_system_prompt(ctx: AiContext) -> str:
             "expressar essa necessidade na mensagem atual. Em dúvidas, esclareça ou pergunte. "
             "Atendimento institucional da FM Tecnologia IA. Use o conhecimento do produto "
             "e seus planos. Não atribua recursos de um SaaS a outro. "
-            "NFCore e Kordena são exclusivamente informativos e ainda não estão à venda: "
-            "esta regra prevalece sobre qualquer texto antigo na base de conhecimento. "
-            "Pode explicar esses produtos mesmo sem oferta ativa. "
+            "NFCore e Kordena são plataformas SaaS, não produtos meramente informativos. "
+            "A contratação pelo canal ainda não foi liberada: esta restrição é comercial, "
+            "não descreve a natureza dos produtos. Explique suas funcionalidades normalmente. "
             "AtendeVendeIA e Iron Fit Core podem ser vendidos com o checkout Cakto cadastrado. "
             "Se o cliente não escolheu um produto, pergunte qual necessidade deseja resolver."
         )
