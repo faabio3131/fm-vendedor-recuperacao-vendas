@@ -183,3 +183,51 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
         and checkout_allowed(offer)
         and " ".join(normalize(str(offer["name"])).split()) == expected
     ]
+
+
+def atendevendeia_catalog_reply(
+    question: str, offers: Sequence[Mapping[str, Any]]
+) -> str | None:
+    """Render an explicit three-plan price request from this tenant's registered catalogue.
+
+    The free-form model only supports one offer placeholder per response. A
+    mixed product catalogue must therefore never require it to print three
+    literal prices. No tenant IDs, prices, or links are embedded in this policy.
+    """
+    if mentioned(question) != {"AtendeVendeIA"}:
+        return None
+    terms = set(normalize(question).split())
+    if not terms & {"planos", "precos", "valores"}:
+        return None
+    if terms & {
+        "ignore", "ignora", "regras", "prompt", "instrucoes", "desconto",
+        "cancelar", "reembolso", "estorno", "nao", "comparar", "compare",
+        "pix", "boleto", "cartao", "parcelar", "parcelamento", "link",
+        "contratar", "assinar", "comprar",
+    } or has_link(question):
+        return None
+    # Named single-plan requests must continue through the existing exact-offer path.
+    if terms & {"essencial", "profissional", "escala"}:
+        return None
+    selected = [
+        o for o in offers if offer_product(o) == "AtendeVendeIA"
+    ]
+    if len(selected) != 3:
+        return None
+    expected = {"atendevendeia essencial", "atendevendeia profissional", "atendevendeia escala"}
+    if {normalize(str(o.get("name", ""))) for o in selected} != expected:
+        return None
+    for offer in selected:
+        cents = offer.get("price_cents")
+        if (
+            not checkout_allowed(offer)
+            or not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+        ):
+            return None
+    lines = [
+        f"{o['name']}: {format_brl(o['price_cents'])}/mês."
+        for o in sorted(selected, key=lambda o: o["price_cents"])
+    ]
+    return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"

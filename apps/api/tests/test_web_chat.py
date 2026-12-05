@@ -8,7 +8,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
-from fm_seller.ai.model import SimulatedAiModel
+from fm_seller.ai.model import AiReply, SimulatedAiModel
 from fm_seller.api.app import create_app
 from fm_seller.config import Settings
 from fm_seller.db import Database
@@ -157,3 +157,48 @@ def test_preflight_reflects_allowed_origin_only(s: WebChatSetup) -> None:
         )
     assert ok.headers.get("access-control-allow-origin") == ORIGIN
     assert "access-control-allow-origin" not in blocked.headers
+
+
+
+def test_mixed_fm_web_catalog_lists_prices_and_closes_without_invalid_model(
+    s: WebChatSetup,
+) -> None:
+    for name, cents, slug in (
+        ("AtendeVendeIA Essencial", 11100, "essencial"),
+        ("AtendeVendeIA Profissional", 22200, "profissional"),
+        ("AtendeVendeIA Escala", 33300, "escala"),
+        ("Iron Fit Core", 44400, "iron"),
+    ):
+        s.env.sql(
+            "INSERT INTO offers (tenant_id, name, price_cents, payment_url) "
+            "VALUES (%s, %s, %s, %s)",
+            (s.tid, name, cents, f"https://pay.cakto.com.br/synthetic-{slug}"),
+        )
+    model = SimulatedAiModel(forced=AiReply("R$ 1,00 https://invalid.example"))
+    app = create_app(s.settings(), db=s.db, box=s.env.box, ai_model=model)
+
+    def ask(client: TestClient, message: str) -> dict[str, object]:
+        response = client.post(
+            "/v1/web/chat",
+            json={"site": SITE, "session_id": "fm-catalog-regression", "message": message},
+            headers={"Origin": ORIGIN},
+        )
+        assert response.status_code == 200, response.text
+        body: dict[str, object] = response.json()
+        assert body["handoff"] is False
+        return body
+
+    with TestClient(app) as c:
+        listing = str(ask(c, "Quais os planos e preços do AtendeVendeIA?")["reply"])
+        assert all(price in listing for price in ("R$ 111,00", "R$ 222,00", "R$ 333,00"))
+        assert "Iron Fit" not in listing and "https://" not in listing
+        closing = str(
+            ask(c, "Quero contratar AtendeVendeIA Essencial. Envie o link de pagamento.")["reply"]
+        )
+        assert "https://pay.cakto.com.br/synthetic-essencial" in closing
+        assert "invalid.example" not in closing
+    assert not model.calls
+    assert s.env.sql(
+        "SELECT status, handoff_reason FROM conversations WHERE tenant_id=%s",
+        (s.tid,),
+    ) == [("bot", None)]
