@@ -485,9 +485,12 @@ def test_personal_order_is_hidden_from_team(
         assert client.get(ORDER_BASE).json() == []
         assert client.get(f"{ORDER_BASE}/{oid}").status_code == 404
         if role == "admin":
-            assert client.post(
-                f"{ORDER_BASE}/{oid}/charge", json={"customer_cpf_cnpj": FAKE_CPF}
-            ).status_code == 404
+            assert (
+                client.post(
+                    f"{ORDER_BASE}/{oid}/charge", json={"customer_cpf_cnpj": FAKE_CPF}
+                ).status_code
+                == 404
+            )
             assert client.post(f"{ORDER_BASE}/{oid}/reconcile").status_code == 404
     assert fake.charge_calls == 0
     assert env.sql("SELECT status FROM merchant_orders WHERE id=%s", (oid,)) == [("pending",)]

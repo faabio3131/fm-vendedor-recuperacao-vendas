@@ -102,8 +102,7 @@ def export_contact(conn: Conn, p: Principal, identifier: str) -> dict[str, Any] 
     contact_id = find_contact(conn, identifier)
     if contact_id is not None and p.role != "owner":
         hidden = conn.execute(
-            "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s "
-            "AND personal_contact",
+            "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s AND personal_contact",
             (contact_id, p.tenant_id),
         ).fetchone()
         if hidden:
@@ -213,8 +212,7 @@ def erase_contact(
     contact_id = find_contact(conn, identifier)
     if contact_id is not None and p.role != "owner":
         hidden = conn.execute(
-            "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s "
-            "AND personal_contact",
+            "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s AND personal_contact",
             (contact_id, p.tenant_id),
         ).fetchone()
         if hidden:

@@ -192,9 +192,10 @@ def test_personal_inbox_is_owner_only_and_hidden_by_default(
         assert client.get(f"/v1/inbox/{personal}").status_code == 404
         assert client.post(f"/v1/inbox/{personal}/reply", json={"body": "Oi"}).status_code == 404
         for status in ("bot", "human", "closed"):
-            assert client.post(
-                f"/v1/inbox/{personal}/status", json={"status": status}
-            ).status_code == 404
+            assert (
+                client.post(f"/v1/inbox/{personal}/status", json={"status": status}).status_code
+                == 404
+            )
         assert client.get(f"/v1/inbox/{commercial}").status_code == 200
         if role == "admin":
             assert client.post(
@@ -205,12 +206,15 @@ def test_personal_inbox_is_owner_only_and_hidden_by_default(
                 json={"identifier": "5511933332255", "confirm": True},
             ).json() == {"found": False}
         else:
-            assert client.post(
-                f"/v1/inbox/{commercial}/status", json={"status": "personal"}
-            ).status_code == 403
+            assert (
+                client.post(
+                    f"/v1/inbox/{commercial}/status", json={"status": "personal"}
+                ).status_code
+                == 403
+            )
     assert env.sql(
         "SELECT personal_contact,status FROM conversations WHERE id=%s", (personal,)
     ) == [(True, "human")]
-    assert env.sql(
-        "SELECT body FROM messages WHERE conversation_id=%s", (personal,)
-    ) == [("Texto reservado",)]
+    assert env.sql("SELECT body FROM messages WHERE conversation_id=%s", (personal,)) == [
+        ("Texto reservado",)
+    ]
