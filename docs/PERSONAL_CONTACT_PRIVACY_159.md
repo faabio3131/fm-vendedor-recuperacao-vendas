@@ -5,3 +5,7 @@ Política de interface: a lista padrão é comercial, inclusive para o propriet�
 A autorização é feita nos endpoints e consultas, além da RLS multi-tenant já existente; não se trata de filtro puramente visual. O histórico é preservado. A área comercial exclui registros de recuperação associados a contatos classificados, inclusive agregados e CSV. Exportação/erasure LGPD de um contato pessoal exige owner; consulta não autorizada equivale a contato inexistente. A abertura de nova recuperação usa o bloqueio genérico para um contato pessoal.
 
 Limites a certificar: cobertura de toda superfície de dados (incluindo pedidos comerciais preexistentes, captura diagnóstica e outros canais associados), refresh concorrente, testes reais owner/admin/agent e envio pendente. Não declarar fechamento da issue antes da matriz de cobertura e CI integrais. Não altera política de retenção legal nem cria delegação de acesso pessoal.
+
+## Complemento de segurança
+
+A classificação protege conversas que compartilham o mesmo contact_id. O painel descarta respostas assíncronas superadas; o worker e outbox consultam a classificação por contato. Chamadas externas já iniciadas não podem ser desfeitas por classificação posterior. A delegação permanece fora da política até definição explícita.

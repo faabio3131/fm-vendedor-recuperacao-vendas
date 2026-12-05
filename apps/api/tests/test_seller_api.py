@@ -172,12 +172,12 @@ def test_personal_inbox_is_owner_only_and_hidden_by_default(
         "VALUES (%s,%s,'in','customer','Texto reservado','received')",
         (tid, personal),
     )
-    assert client.post(
-        f"/v1/inbox/{personal}/status", json={"status": "personal"}
-    ).status_code == 200
+    response = client.post(f"/v1/inbox/{personal}/status", json={"status": "personal"})
+    assert response.status_code == 200
     assert {row["id"] for row in client.get("/v1/inbox").json()} == {str(commercial)}
     assert {row["id"] for row in client.get("/v1/inbox?status=personal").json()} == {str(personal)}
     assert client.get(f"/v1/inbox/{personal}").json()["messages"][0]["body"] == "Texto reservado"
+    assert client.get("/v1/inbox?status=human").json() == []
     for role in ("admin", "agent"):
         email = unique_email(role)
         env.invite(tid, email, role)
@@ -200,6 +200,14 @@ def test_personal_inbox_is_owner_only_and_hidden_by_default(
             assert client.post(
                 "/v1/privacy/contacts/export", json={"identifier": "5511933332255"}
             ).json() == {"found": False}
+            assert client.post(
+                "/v1/privacy/contacts/erase",
+                json={"identifier": "5511933332255", "confirm": True},
+            ).json() == {"found": False}
+        else:
+            assert client.post(
+                f"/v1/inbox/{commercial}/status", json={"status": "personal"}
+            ).status_code == 403
     assert env.sql(
         "SELECT personal_contact,status FROM conversations WHERE id=%s", (personal,)
     ) == [(True, "human")]

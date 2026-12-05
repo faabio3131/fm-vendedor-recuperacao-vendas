@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell, useMe } from "@/components/Shell";
 import { api, type Channel, type ConversationDetail, type ConversationRow } from "@/lib/api";
@@ -67,8 +67,13 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
   const [d, setD] = useState<ConversationDetail | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const detailRequest = useRef(0);
   const load = useCallback(() => {
-    api<ConversationDetail>(`/v1/inbox/${id}`).then(setD).catch((e: unknown) => {
+    const request = ++detailRequest.current;
+    api<ConversationDetail>(`/v1/inbox/${id}`).then((value) => {
+      if (request === detailRequest.current) setD(value);
+    }).catch((e: unknown) => {
+      if (request !== detailRequest.current) return;
       setD(null);
       setText("");
       setError(e instanceof Error ? e.message : "Erro.");
@@ -86,6 +91,8 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
     setError(null);
     try {
       await fn();
+      ++detailRequest.current;
+      setD(null);
       setText("");
       load();
       onChange();
@@ -165,7 +172,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
             Marcar contato pessoal
           </button>
         )}
-        {d.status !== "bot" && (!d.personal_contact || isOwner) && (
+        {d.status !== "bot" && (!d.personal_contact || (isOwner && d.channel === "whatsapp")) && (
           <button
             disabled={!d.ai_enabled}
             title={!d.ai_enabled ? "Ative o Vendedor IA nos ajustes da loja." : undefined}
@@ -195,8 +202,18 @@ function Inbox() {
   const [rows, setRows] = useState<ConversationRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [personalOnly, setPersonalOnly] = useState(false);
+  const listRequest = useRef(0);
   const load = useCallback(() => {
-    api<ConversationRow[]>(personalOnly && isOwner ? "/v1/inbox?status=personal" : "/v1/inbox").then(setRows).catch(() => setRows([]));
+    const request = ++listRequest.current;
+    api<ConversationRow[]>(personalOnly && isOwner ? "/v1/inbox?status=personal" : "/v1/inbox").then((value) => {
+      if (request !== listRequest.current) return;
+      setRows(value);
+      setOpen((current) => value.some((row) => row.id === current) ? current : null);
+    }).catch(() => {
+      if (request !== listRequest.current) return;
+      setRows([]);
+      setOpen(null);
+    });
   }, [personalOnly, isOwner]);
   useEffect(() => {
     load();
@@ -209,10 +226,10 @@ function Inbox() {
     <>
       <h1>Conversas</h1>
       <p className="muted">Quem escreveu no WhatsApp. As que precisam de uma pessoa aparecem primeiro.</p>
-      {isOwner && <label className="check"><input type="checkbox" checked={personalOnly} onChange={(e) => { setOpen(null); setRows(null); setPersonalOnly(e.target.checked); }} /> Exibir conversas pessoais</label>}
+      {isOwner && <label className="check"><input type="checkbox" checked={personalOnly} onChange={(e) => { ++listRequest.current; setOpen(null); setRows(null); setPersonalOnly(e.target.checked); }} /> Exibir conversas pessoais</label>}
       {rows && rows.length === 0 && <div className="alert">Nenhuma conversa ainda. Elas aparecem quando um cliente escreve para o seu número.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
-        {(rows ?? []).filter((r) => (isOwner && personalOnly) || !r.personal_contact).map((r) => (
+        {(rows ?? []).filter((r) => Boolean(r.personal_contact) === (isOwner && personalOnly)).map((r) => (
           <div key={r.id}>
             <button
               style={{ width: "100%", textAlign: "left" }}

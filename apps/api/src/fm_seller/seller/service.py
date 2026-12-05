@@ -576,7 +576,9 @@ class SellerService:
         with self._tx(p) as conn:
             rows = conn.execute(
                 "SELECT cv.id, cv.status, cv.handoff_reason, cv.last_inbound_at, "
-                "cv.last_message_at, cv.personal_contact, cv.manual_pause_until, "
+                "cv.last_message_at, EXISTS (SELECT 1 FROM conversations pv "
+                "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
+                "AND pv.personal_contact) AS personal_contact, cv.manual_pause_until, "
                 "cv.channel, ct.name, ct.phone, cc.external_id, "
                 "(SELECT body FROM messages m WHERE m.conversation_id = cv.id "
                 "ORDER BY m.created_at DESC LIMIT 1) AS preview "
@@ -616,7 +618,9 @@ class SellerService:
         self._guard(p)
         with self._tx(p) as conn:
             conv = conn.execute(
-                "SELECT cv.status, cv.channel, cv.last_inbound_at, cv.personal_contact, "
+                "SELECT cv.status, cv.channel, cv.last_inbound_at, "
+                "EXISTS (SELECT 1 FROM conversations pv WHERE pv.tenant_id=cv.tenant_id "
+                "AND pv.contact_id=cv.contact_id AND pv.personal_contact) AS personal_contact, "
                 "cv.manual_pause_until, ct.name, ct.phone, "
                 "cc.external_id FROM conversations cv "
                 "JOIN contacts ct ON ct.id = cv.contact_id "
@@ -624,7 +628,7 @@ class SellerService:
                 "AND cc.channel = cv.channel WHERE cv.id = %s "
                 "AND (%s OR NOT EXISTS (SELECT 1 FROM conversations private "
                 "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
-                "AND private.personal_contact))",
+                "AND private.personal_contact)) FOR SHARE OF cv",
                 (conv_id, p.role == "owner"),
             ).fetchone()
             if conv is None:
@@ -744,7 +748,8 @@ class SellerService:
             self._guard(p, edit=True)
         with self._tx(p) as conn:
             before = conn.execute(
-                "SELECT status, personal_contact, manual_pause_until, channel FROM conversations cv "
+                "SELECT status, personal_contact, manual_pause_until, channel "
+                "FROM conversations cv "
                 "WHERE id = %s AND (%s OR NOT EXISTS (SELECT 1 FROM conversations private "
                 "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
                 "AND private.personal_contact)) FOR UPDATE",
@@ -760,7 +765,13 @@ class SellerService:
                     "manual_pause_until=NULL, handoff_reason='contato_pessoal' WHERE id=%s",
                     (conv_id,),
                 )
-                discard_automation(conn, p.tenant_id, conv_id)
+                related = conn.execute(
+                    "SELECT id FROM conversations WHERE tenant_id=%s AND contact_id="
+                    "(SELECT contact_id FROM conversations WHERE id=%s) ORDER BY id",
+                    (p.tenant_id, conv_id),
+                ).fetchall()
+                for row in related:
+                    discard_automation(conn, p.tenant_id, row["id"])
                 audit(
                     conn,
                     tenant_id=p.tenant_id,
