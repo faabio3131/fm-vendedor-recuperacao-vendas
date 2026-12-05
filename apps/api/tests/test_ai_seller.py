@@ -507,3 +507,26 @@ def test_fm_unverified_model_handoff_keeps_automation(
     s.say("Quero falar com uma pessoa")
     assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
     assert s.conv_state() == ("human", "pediu_atendente")
+
+
+def test_fm_nfcore_intro_preserves_economic_differential_without_model(
+    s: Setup, db: Database
+) -> None:
+    approved = (
+        "Motor Fiscal Próprio, Reforma Tributária, Core Cognitivo Fiscal e Sentinela. "
+        "Identificação de potenciais incentivos e benefícios fiscais e oportunidades "
+        "legais de economia tributária, sem garantir elegibilidade ou economia."
+    )
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        title = "O que e o NFCore?" if label == "NFCore" else "O que faz?"
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | {title}", approved if label == "NFCore" else "Teste"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    model = SimulatedAiModel(forced=AiReply("Resposta incompleta"))
+    s.say("Ana Clara o que é o NFCore")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert s.outbound()[-1][1].startswith(approved)
+    assert not model.calls
+    assert s.conv_state() == ("bot", None)

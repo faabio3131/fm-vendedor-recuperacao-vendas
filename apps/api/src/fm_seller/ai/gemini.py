@@ -247,6 +247,10 @@ def build_system_prompt(ctx: AiContext) -> str:
             "NFCore e Kordena são plataformas SaaS, não produtos meramente informativos. "
             "A contratação pelo canal ainda não foi liberada: esta restrição é comercial, "
             "não descreve a natureza dos produtos. Explique suas funcionalidades normalmente. "
+            "Na apresentação geral do NFCore, destaque Motor Fiscal Próprio, Reforma Tributária, "
+            "Core Cognitivo Fiscal, Sentinela, identificação de potenciais incentivos e "
+            "benefícios fiscais e oportunidades legais de redução do gasto com impostos. "
+            "Use o conhecimento cadastrado e nunca prometa economia ou elegibilidade garantida. "
             "AtendeVendeIA e Iron Fit Core podem ser vendidos com o checkout Cakto cadastrado. "
             "Se o cliente não escolheu um produto, pergunte qual necessidade deseja resolver."
         )

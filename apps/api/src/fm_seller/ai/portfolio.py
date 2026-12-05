@@ -149,6 +149,41 @@ def select_knowledge(
     return tuple(result)
 
 
+def _nfcore_intro(
+    question: str, knowledge: Sequence[tuple[str, str]]
+) -> str | None:
+    """Use the approved institutional knowledge verbatim for explicit overview requests."""
+    phrase = " ".join(normalize(question).split())
+    if not re.fullmatch(
+        r"(?:ana ?clara )?(?:(?:o que e|o que faz|para que serve) (?:o )?nf ?core"
+        r"|(?:me fale|fale|me explique) sobre (?:o )?nf ?core"
+        r"|quero conhecer (?:o )?nf ?core|(?:o )?nf ?core (?:o que e|o que faz))",
+        phrase,
+    ):
+        return None
+    for title, answer in knowledge:
+        if normalize(title) != "o que e o nfcore":
+            continue
+        body = normalize(answer)
+        if (
+            0 < len(answer) <= 700
+            and not has_link(answer)
+            and all(
+                feature in body
+                for feature in (
+                    "motor fiscal proprio",
+                    "reforma tributaria",
+                    "core cognitivo",
+                    "sentinela",
+                    "incentivos",
+                    "economia tributaria",
+                )
+            )
+        ):
+            return answer + "\nQual desses diferenciais gostaria de conhecer melhor?"
+    return None
+
+
 def portfolio_reply(
     question: str,
     product: str | None,
@@ -162,6 +197,10 @@ def portfolio_reply(
             "Kordena para gestão do setor alimentício e NFCore para inteligência fiscal. "
             "Qual dessas soluções você gostaria de conhecer?"
         )
+    if product == "NFCore":
+        intro = _nfcore_intro(question, knowledge)
+        if intro is not None:
+            return intro
     terms = set(normalize(question).split())
     buying = bool(
         terms
