@@ -458,3 +458,36 @@ def test_manually_recorded_cash_is_not_gateway_settlement(
     assert current["status"] == "review"
     assert current["paid_at"] is None
     assert current["settled_at"] is None
+
+
+def test_personal_order_is_hidden_from_team(
+    client: TestClient, env: Env, scope: tuple[str, FakeAsaas]
+) -> None:
+    tid, fake = scope
+    offer = new_offer(client, "Produto sintético", 1000)
+    oid = order(client, offer)["id"]
+    contact = env.sql(
+        "INSERT INTO contacts (tenant_id,name,phone) VALUES (%s,'Reservado','5511999887766') "
+        "RETURNING id",
+        (tid,),
+    )[0][0]
+    env.sql(
+        "INSERT INTO conversations (tenant_id,contact_id,status,personal_contact) "
+        "VALUES (%s,%s,'human',true)",
+        (tid, contact),
+    )
+    assert client.get(f"{ORDER_BASE}/{oid}").status_code == 200
+    for role in ("admin", "agent"):
+        email = unique_email(role)
+        env.invite(tid, email, role)
+        client.post("/v1/auth/logout")
+        assert login(client, email).status_code == 200
+        assert client.get(ORDER_BASE).json() == []
+        assert client.get(f"{ORDER_BASE}/{oid}").status_code == 404
+        if role == "admin":
+            assert client.post(
+                f"{ORDER_BASE}/{oid}/charge", json={"customer_cpf_cnpj": FAKE_CPF}
+            ).status_code == 404
+            assert client.post(f"{ORDER_BASE}/{oid}/reconcile").status_code == 404
+    assert fake.charge_calls == 0
+    assert env.sql("SELECT status FROM merchant_orders WHERE id=%s", (oid,)) == [("pending",)]

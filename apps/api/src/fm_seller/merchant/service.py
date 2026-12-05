@@ -402,6 +402,14 @@ class MerchantService:
         self.guard(p, edit=True)
         phone = re.sub(r"\D", "", customer_phone)
         with self.db.tx(tenant_id=p.tenant_id, user_id=p.user_id) as conn:
+            if p.role != "owner" and conn.execute(
+                "SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=%s AND cv.personal_contact "
+                "AND (ct.phone=%s OR lower(ct.email)=NULLIF(%s,''))",
+                (p.tenant_id, normalize_phone_br(phone), customer_email.strip().lower()),
+            ).fetchone():
+                raise not_found("Pedido não disponível.")
             oid = create_order_in_tx(
                 conn,
                 tenant=p.tenant_id,
@@ -484,8 +492,16 @@ class MerchantService:
                 "SELECT o.*,c.status AS charge_status,c.invoice_url,c.provider,c.mode "
                 "FROM merchant_orders o LEFT JOIN merchant_charges c "
                 "ON c.order_id=o.id AND c.tenant_id=o.tenant_id "
-                "WHERE o.tenant_id=%s AND o.id=%s",
-                (p.tenant_id, oid),
+                "WHERE o.tenant_id=%s AND o.id=%s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=o.tenant_id AND cv.personal_contact AND "
+                "((ct.phone IS NOT NULL AND ct.phone<>'' AND "
+                "ct.phone IN (o.customer_phone,'55'||o.customer_phone,"
+                "regexp_replace(o.customer_phone,'^00',''))) "
+                "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
+                "lower(ct.email)=lower(o.customer_email)))))",
+                (p.tenant_id, oid, p.role == "owner"),
             ).fetchone()
             if row is None:
                 raise not_found("Pedido não encontrado.")
@@ -508,9 +524,17 @@ class MerchantService:
         self.guard(p)
         with self.db.tx(tenant_id=p.tenant_id, user_id=p.user_id) as conn:
             ids = conn.execute(
-                "SELECT id FROM merchant_orders WHERE tenant_id=%s "
-                "ORDER BY created_at DESC LIMIT 100",
-                (p.tenant_id,),
+                "SELECT id FROM merchant_orders o WHERE tenant_id=%s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=o.tenant_id AND cv.personal_contact AND "
+                "((ct.phone IS NOT NULL AND ct.phone<>'' AND "
+                "ct.phone IN (o.customer_phone,'55'||o.customer_phone,"
+                "regexp_replace(o.customer_phone,'^00',''))) "
+                "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
+                "lower(ct.email)=lower(o.customer_email)))))"
+                " ORDER BY created_at DESC LIMIT 100",
+                (p.tenant_id, p.role == "owner"),
             ).fetchall()
         return [self.order(p, x["id"]) for x in ids]
 
@@ -582,7 +606,9 @@ class MerchantService:
 
     def charge(self, p: Principal, oid: uuid.UUID, cpf_cnpj: str) -> dict[str, Any]:
         self.guard(p, edit=True)
-        self._charge_for_tenant(p.tenant_id, oid, cpf_cnpj, actor=p.user_id)
+        self._charge_for_tenant(
+            p.tenant_id, oid, cpf_cnpj, actor=p.user_id, allow_personal=p.role == "owner"
+        )
         return self.order(p, oid)
 
     def _charge_for_tenant(
@@ -592,12 +618,22 @@ class MerchantService:
         cpf_cnpj: str,
         *,
         actor: uuid.UUID | None = None,
+        allow_personal: bool = False,
     ) -> None:
         tax_id = _only_tax_id(cpf_cnpj)  # Never stored, never included in audit.
         with self.db.tx(tenant_id=tenant_id, user_id=actor) as conn:
             order = conn.execute(
-                "SELECT * FROM merchant_orders WHERE tenant_id=%s AND id=%s FOR UPDATE",
-                (tenant_id, oid),
+                "SELECT * FROM merchant_orders o WHERE tenant_id=%s AND id=%s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=o.tenant_id AND cv.personal_contact AND "
+                "((ct.phone IS NOT NULL AND ct.phone<>'' AND "
+                "ct.phone IN (o.customer_phone,'55'||o.customer_phone,"
+                "regexp_replace(o.customer_phone,'^00',''))) "
+                "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
+                "lower(ct.email)=lower(o.customer_email)))))"
+                " FOR UPDATE",
+                (tenant_id, oid, allow_personal),
             ).fetchone()
             if order is None:
                 raise not_found("Pedido não encontrado.")
@@ -652,8 +688,18 @@ class MerchantService:
         self.guard(p, edit=True)
         with self.db.tx(tenant_id=p.tenant_id, user_id=p.user_id) as conn:
             charge = conn.execute(
-                "SELECT * FROM merchant_charges WHERE tenant_id=%s AND order_id=%s",
-                (p.tenant_id, oid),
+                "SELECT c.* FROM merchant_charges c JOIN merchant_orders o "
+                "ON o.tenant_id=c.tenant_id AND o.id=c.order_id "
+                "WHERE c.tenant_id=%s AND c.order_id=%s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=o.tenant_id AND cv.personal_contact AND "
+                "((ct.phone IS NOT NULL AND ct.phone<>'' AND "
+                "ct.phone IN (o.customer_phone,'55'||o.customer_phone,"
+                "regexp_replace(o.customer_phone,'^00',''))) "
+                "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
+                "lower(ct.email)=lower(o.customer_email)))))",
+                (p.tenant_id, oid, p.role == "owner"),
             ).fetchone()
             if charge is None:
                 raise not_found("Cobrança não encontrada.")

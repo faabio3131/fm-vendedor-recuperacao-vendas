@@ -9,3 +9,5 @@ Limites a certificar: cobertura de toda superfície de dados (incluindo pedidos 
 ## Complemento de segurança
 
 A classificação protege conversas que compartilham o mesmo contact_id. O painel descarta respostas assíncronas superadas; o worker e outbox consultam a classificação por contato. Chamadas externas já iniciadas não podem ser desfeitas por classificação posterior. A delegação permanece fora da política até definição explícita.
+
+Capturas diagnósticas ficam restritas ao proprietário: payloads arbitrários não garantem identificação segura. Pedidos de identidade correspondente ficam preservados para proprietário e conciliação interna, sem acesso da equipe. Testes sintéticos abrangem relatórios/CSV e pedidos, além do seletor do proprietário.

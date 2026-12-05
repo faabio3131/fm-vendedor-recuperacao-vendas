@@ -1,4 +1,4 @@
-"""Eventos reais de checkout capturados para conferência (só dono e administrador do cliente).
+"""Eventos reais de checkout capturados para conferência (só dono do cliente).
 
 O corpo vem mascarado (dados pessoais escondidos, segredos já redigidos na gravação). Só existe
 conteúdo aqui se o operador ligou a captura (`FM_CAPTURE_EVENTS`).
@@ -14,15 +14,15 @@ from fastapi import APIRouter, Depends, Request
 from fm_seller.api.deps import get_db, get_principal
 from fm_seller.errors import forbidden, not_found
 from fm_seller.events import capture, compare
-from fm_seller.services import EDIT_ROLES, Principal
+from fm_seller.services import Principal
 
 router = APIRouter(prefix="/captures", tags=["captura"])
 Who = Annotated[Principal, Depends(get_principal)]
 
 
 def _guard(p: Principal) -> None:
-    if p.role not in EDIT_ROLES:
-        raise forbidden("Só dono ou administrador vê os eventos capturados.")
+    if p.role != "owner":
+        raise forbidden("Só o proprietário vê os eventos capturados.")
 
 
 @router.get("")
