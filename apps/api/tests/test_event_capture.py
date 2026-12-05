@@ -353,9 +353,7 @@ def test_platform_purchases_are_captured_with_no_tenant_and_hidden_from_customer
     assert seen is not None and seen["n"] == 0  # cliente nunca vê captura da plataforma
 
 
-def test_each_customer_sees_only_its_own_captures_and_only_owner(
-    on: TestClient, env: Env
-) -> None:
+def test_each_customer_sees_only_its_own_captures_and_only_owner(on: TestClient, env: Env) -> None:
     a_tid, a_pid = connect(on, env)
     on.post(f"/v1/webhooks/cakto/{a_pid}", json=cakto("evento_a"))
     cap_a = on.get("/v1/captures").json()["items"][0]["id"]
