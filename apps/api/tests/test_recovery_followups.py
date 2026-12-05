@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from fm_seller.db import Database
 from fm_seller.events import normalize as n
 from fm_seller.recovery.engine import handle_event
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 from tests.test_recovery_engine import NOW, Ctx, ev
 
 PHONE = "5511999998888"
@@ -23,7 +23,7 @@ def followup_ctx(env: Env, db: Database, client: TestClient) -> Ctx:
     env.sql("DELETE FROM recovery_cases")
     email = unique_email("long")
     tid = env.tenant("Acompanhamento Longo", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     assert (
         client.put(
             "/v1/connections/whatsapp_cloud",
@@ -166,7 +166,7 @@ def test_tenant_isolation_and_role_guard(followup_ctx: Ctx, client: TestClient, 
     id_ = client.get("/v1/recovery/followups").json()[0]["id"]
     other = unique_email("long-other")
     env.tenant("Outra loja", other)
-    assert login(client, other).status_code == 200
+    assert login_restricted(client, other).status_code == 200
     assert client.get("/v1/recovery/followups").json() == []
     assert (
         client.post(

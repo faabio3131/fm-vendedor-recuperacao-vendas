@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { connectWhatsapp } from "./helpers";
+import { connectWhatsapp, unlockRestricted } from "./helpers";
 
 const EMAIL = process.env.E2E_EMAIL ?? "demo@example.test";
 const SECRET = "EAAGsegredo-e2e-1234567890";
@@ -10,8 +10,9 @@ test("login de desenvolvimento, conexão do WhatsApp e ausência de segredo na t
   await page.getByRole("button", { name: "Entrar (simulado)" }).click();
   await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
 
-  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Conexões" }).click();
-  await expect(page.getByRole("heading", { name: "Conexões" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Área restrita" }).click();
+  await unlockRestricted(page);
+  await expect(page.getByRole("heading", { name: "Área restrita — integrações e recebimentos" })).toBeVisible();
 
   const card = () => page.locator(".card", { hasText: "WhatsApp oficial" }).first();
   await card().getByRole("button", { name: /Configurar|Gerenciar/ }).click();
@@ -31,6 +32,7 @@ test("login de desenvolvimento, conexão do WhatsApp e ausência de segredo na t
 
   // o segredo digitado não pode voltar para a página
   await page.reload();
+  await unlockRestricted(page);
   await expect(page.getByText(SECRET)).toHaveCount(0);
 
   // planos acima do contratado aparecem bloqueados

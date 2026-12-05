@@ -1,3 +1,4 @@
+import { unlockRestricted } from "./helpers";
 import { expect, test } from "@playwright/test";
 
 const EMAIL = process.env.E2E_EMAIL ?? "demo@example.test";
@@ -34,8 +35,9 @@ test("Messenger e Instagram: guia, conexão e ausência de segredo na tela", asy
   await page.getByLabel("Login de desenvolvimento (e-mail)").fill(EMAIL);
   await page.getByRole("button", { name: "Entrar (simulado)" }).click();
   await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
-  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Conexões" }).click();
-  await expect(page.getByRole("heading", { name: "Conexões" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Área restrita" }).click();
+  await unlockRestricted(page);
+  await expect(page.getByRole("heading", { name: "Área restrita — integrações e recebimentos" })).toBeVisible();
 
   for (const ch of CHANNELS) {
     const card = () => page.locator(".card", { hasText: ch.card }).first();

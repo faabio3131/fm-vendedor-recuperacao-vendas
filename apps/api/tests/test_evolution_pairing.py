@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from fm_seller.channels.evolution import EvolutionClient, InstanceMissing
 from fm_seller.errors import AppError
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-interna"
 QR = "data:image/png;base64," + base64.b64encode(PNG).decode()
@@ -48,7 +48,7 @@ class FakeEvolution:
 def _owner(client: TestClient, env: Env) -> str:
     email = unique_email("evolution-owner")
     tenant = env.tenant("Evolution QR", email, plan="fase-1")
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     return tenant
 
 
@@ -180,7 +180,7 @@ def test_tenant_and_role_isolation(client: TestClient, env: Env) -> None:
     email = unique_email("evolution-agent")
     env.invite(first, email, "agent")
     client.cookies.clear()
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     assert client.get("/v1/connections/evolution/status").status_code == 403
     assert client.get("/v1/connections/evolution/qr").status_code == 403
     assert client.post("/v1/connections/evolution/connect").status_code == 403

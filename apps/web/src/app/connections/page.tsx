@@ -5,6 +5,8 @@ import { useCallback, useEffect, useState } from "react";
 import { ProviderCard } from "@/components/ProviderCard";
 import { EvolutionWhatsAppCard } from "@/components/EvolutionWhatsAppCard";
 import { Shell, useMe } from "@/components/Shell";
+import { RestrictedGate } from "@/components/RestrictedGate";
+import { PaymentAccountSettings } from "@/components/PaymentAccountSettings";
 import { api, type Connection, type Provider } from "@/lib/api";
 
 const GROUPS: { key: string; title: string }[] = [
@@ -32,11 +34,12 @@ function Connections() {
 
   useEffect(load, [load]);
 
-  const canEdit = me.tenant.role === "owner" || me.tenant.role === "admin";
+  const canEdit = me.tenant.role === "owner";
 
   return (
     <>
-      <h1>Conexões</h1>
+      <h1>Área restrita — integrações e recebimentos</h1>
+      <PaymentAccountSettings />
       <p className="muted">
         Informe aqui as credenciais da sua operação. Elas ficam cifradas e não aparecem de novo depois de salvas.
       </p>
@@ -75,7 +78,7 @@ function Connections() {
 export default function Page() {
   return (
     <Shell>
-      <Connections />
+      <RestrictedGate><Connections /></RestrictedGate>
     </Shell>
   );
 }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Shell, useMe } from "@/components/Shell";
+import { RestrictedGate } from "@/components/RestrictedGate";
 import { api, type CaptureDetail, type CaptureList } from "@/lib/api";
 
 const AUTH: Record<string, string> = {
@@ -128,8 +129,8 @@ function Captures() {
 
 export default function Page() {
   return (
-    <Shell>
+    <Shell><RestrictedGate>
       <Captures />
-    </Shell>
+    </RestrictedGate></Shell>
   );
 }

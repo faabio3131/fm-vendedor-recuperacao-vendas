@@ -25,7 +25,7 @@ test("Cabeçalhos de segurança no painel e nenhuma violação da política de c
   await page.getByLabel("Login de desenvolvimento (e-mail)").fill(EMAIL);
   await page.getByRole("button", { name: "Entrar (simulado)" }).click();
   await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
-  for (const label of ["Conexões", "Vendedor IA", "Privacidade"]) {
+  for (const label of ["Área restrita", "Vendedor IA", "Privacidade"]) {
     await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: label }).click();
     await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
   }

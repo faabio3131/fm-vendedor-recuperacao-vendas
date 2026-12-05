@@ -16,7 +16,7 @@ from fm_seller.events.normalize import CheckoutEvent
 from fm_seller.recovery.defaults import DEFAULT_TEMPLATES
 from fm_seller.recovery.engine import handle_event, reap_stuck, run_due_steps
 from fm_seller.recovery.senders import SimulatedSender, UnavailableSender
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 
 NOW = datetime(2026, 10, 5, 14, 0, tzinfo=UTC)  # segunda, 11h em São Paulo
 PHONE = "5511999998888"
@@ -89,7 +89,7 @@ def ctx(env: Env, db: Database, client: TestClient) -> Ctx:
     env.sql("DELETE FROM recovery_cases")
     email = unique_email("rec")
     tid = env.tenant("Loja Recuperacao", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     res = client.put(
         "/v1/connections/whatsapp_cloud",
         json={

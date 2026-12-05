@@ -6,7 +6,7 @@ from typing import Any
 from fastapi.testclient import TestClient
 
 from fm_seller.providers.catalog import PROVIDERS
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 
 WA = {
     "phone_number_id": "1055550001",
@@ -18,7 +18,7 @@ WA = {
 def _owner(client: TestClient, env: Env, plan: str = "fase-1") -> tuple[str, str]:
     email = unique_email("owner")
     tenant_id = env.tenant("Loja Conexoes", email, plan=plan)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     return tenant_id, email
 
 
@@ -116,10 +116,10 @@ def test_agent_role_cannot_change_connections(client: TestClient, env: Env) -> N
     agent = unique_email("agente")
     env.invite(tenant_id, agent, "agent")
     client.cookies.clear()
-    assert login(client, agent).status_code == 200
+    assert login_restricted(client, agent).status_code == 200
     assert client.put("/v1/connections/cakto", json={"values": {}}).status_code == 403
     assert client.delete("/v1/connections/cakto").status_code == 403
-    assert client.get("/v1/connections").status_code == 200
+    assert client.get("/v1/connections").status_code == 403
 
 
 def test_tenants_cannot_see_each_others_connections(client: TestClient, env: Env) -> None:

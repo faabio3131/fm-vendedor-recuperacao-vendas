@@ -57,10 +57,13 @@ def record_inbound(
         "manual_pause_until FROM conversations cv WHERE tenant_id=%s AND id=%s",
         (tenant_id, conv_id),
     ).fetchone()
-    paused = bool(
-        conversation
-        and (conversation["personal_contact"] or conversation["manual_pause_until"] is not None)
-    )
+    if conversation and conversation["personal_contact"]:
+        # Do not persist body, message ID or media for excluded contacts.
+        # A consent revocation still applies, silently, without sending a reply.
+        if optout:
+            suppress_identity(conn, tenant_id, identity, "opt_out")
+        return
+    paused = bool(conversation and conversation["manual_pause_until"] is not None)
     inserted = conn.execute(
         "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
         "provider_message_id, handled, media_id, media_status) "
@@ -84,15 +87,7 @@ def record_inbound(
         "SELECT 1 FROM suppressions WHERE tenant_id = %s AND identity = %s", (tenant_id, identity)
     ).fetchone()
     if optout:
-        if conversation and conversation["personal_contact"]:
-            suppress_identity(conn, tenant_id, identity, "opt_out")
-            conn.execute(
-                "UPDATE conversations SET status='closed',last_inbound_at=now(), "
-                "last_message_at=now() WHERE id=%s",
-                (conv_id,),
-            )
-        else:
-            apply_opt_out(conn, tenant_id, conv_id, identity)
+        apply_opt_out(conn, tenant_id, conv_id, identity)
         counts["opt_outs"] += 1
         return
     stop_cold_cases(conn, tenant_id, contact_id, datetime.now(UTC))

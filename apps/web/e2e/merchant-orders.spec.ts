@@ -15,7 +15,7 @@ test("Pedidos: preço canônico, cobrança exclusiva e status financeiro", async
   };
   let orders: Array<Record<string, unknown>> = [];
   let created = 0;
-  await page.route("**/v1/merchant/account", (route) => route.fulfill({ json: mockAccount }));
+  await page.route("**/v1/merchant/payment-readiness", (route) => route.fulfill({ json: mockAccount }));
   await page.route("**/v1/seller/offers", (route) => route.fulfill({
     json: [{
       id: offer, name: "Pizza Calabresa", category: "Pizzas",
@@ -58,6 +58,7 @@ test("Pedidos: preço canônico, cobrança exclusiva e status financeiro", async
     return route.fulfill({ json: charged });
   });
   await page.goto("/orders");
+  await expect(page.getByRole("heading", { name: "Conta de recebimento" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Pedidos e pagamentos" })).toBeVisible();
   await page.getByLabel("Nome do comprador").fill("Cliente de teste");
   await page.getByLabel("Quantidade").fill("2");

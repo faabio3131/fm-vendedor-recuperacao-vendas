@@ -16,7 +16,7 @@ from fm_seller.channels.outbox import flush_outbox
 from fm_seller.db import Database
 from fm_seller.recovery.optout import is_opt_out
 from fm_seller.recovery.senders import SimulatedSender, UnavailableSender
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 
 APP_SECRET = "app-secret-de-teste"
 NUMBER = "1055550001"
@@ -56,7 +56,7 @@ def wa(client: TestClient, env: Env) -> tuple[TestClient, str, str, str]:
     env.sql("UPDATE messages SET status = 'failed' WHERE direction = 'out' AND status = 'queued'")
     email = unique_email("wa")
     tid = env.tenant("Loja WA", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     res = client.put(
         "/v1/connections/whatsapp_cloud",
         json={
@@ -100,7 +100,7 @@ def test_signature_is_mandatory(wa: tuple[TestClient, str, str, str], env: Env) 
 def test_missing_app_secret_rejects_everything(client: TestClient, env: Env) -> None:
     email = unique_email("wa2")
     env.tenant("Loja WA2", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     res = client.put(
         "/v1/connections/whatsapp_cloud",
         json={"values": {"phone_number_id": NUMBER, "waba_id": "2", "access_token": "EAAGtoken1"}},

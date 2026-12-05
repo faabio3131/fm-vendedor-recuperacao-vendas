@@ -19,7 +19,7 @@ from fm_seller.channels import voice
 from fm_seller.channels.meta_api import MetaClient, MetaRejected, MetaUncertain
 from fm_seller.config import Settings
 from fm_seller.db import Database
-from tests.conftest import ORIGIN, Env, login, unique_email
+from tests.conftest import ORIGIN, Env, login_restricted, unique_email
 from tests.test_whatsapp_inbound import NUMBER, PHONE, payload, post, text
 
 TOKEN = "EAAGtoken-do-cliente-voz"
@@ -50,7 +50,7 @@ def _wa(env: Env, db: Database, on: bool) -> Iterator[tuple[TestClient, str, str
     for c in app_for(env, db, voice_on=on):
         email = unique_email("voz")
         tid = env.tenant("Loja Voz", email)
-        assert login(c, email).status_code == 200
+        assert login_restricted(c, email).status_code == 200
         res = c.put(
             "/v1/connections/whatsapp_cloud",
             json={

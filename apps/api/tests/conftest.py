@@ -3,7 +3,7 @@ from __future__ import annotations
 import os
 import uuid
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import psycopg
 import pytest
@@ -14,7 +14,9 @@ from fm_seller.cli import create_tenant
 from fm_seller.config import Settings
 from fm_seller.db import Database
 from fm_seller.migrate import apply_migrations
+from fm_seller.security import restricted
 from fm_seller.security.crypto import SecretBox
+from fm_seller.services import resolve_principal
 
 PG_HOST = os.environ.get("FM_TEST_PG_HOST", "localhost")
 PG_PORT = os.environ.get("FM_TEST_PG_PORT", "5432")
@@ -107,6 +109,7 @@ def unique_email(prefix: str = "u") -> str:
 
 def connect_whatsapp(client: TestClient, env: Env, tenant_id: str) -> None:
     """Deixa o WhatsApp do cliente conectado (cadastro pela API e teste dado como feito)."""
+    unlock_test_owner(client)
     res = client.put(
         "/v1/connections/whatsapp_cloud",
         json={
@@ -119,3 +122,27 @@ def connect_whatsapp(client: TestClient, env: Env, tenant_id: str) -> None:
     )
     assert res.status_code == 200, res.text
     env.sql("UPDATE connections SET status = 'connected' WHERE tenant_id = %s", (tenant_id,))
+
+
+def unlock_test_owner(client: TestClient) -> None:
+    """Exercise the real step-up endpoint; only used by synthetic integration tests."""
+    app = cast(Any, client.app)
+    assert app.state.settings.env == "test"
+    me = client.get("/v1/me")
+    assert me.status_code == 200, me.text
+    tenant = me.json()["tenant"]
+    if tenant["role"] != "owner":
+        return
+    db: Database = app.state.db
+    p = resolve_principal(db, client.cookies.get("fm_session"), tenant["id"])
+    password = "synthetic-test-passphrase-2026"
+    restricted.provision(db, p.tenant_id, p.user_id, password)
+    result = client.post("/v1/auth/restricted/unlock", json={"password": password})
+    assert result.status_code == 200, result.text
+
+
+def login_restricted(client: TestClient, email: str, verified: bool = True) -> Any:
+    result = login(client, email, verified)
+    if result.status_code == 200:
+        unlock_test_owner(client)
+    return result
