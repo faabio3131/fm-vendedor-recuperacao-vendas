@@ -11,6 +11,15 @@ from tests.conftest import Env, login, unique_email
 PASSWORD = "synthetic-test-passphrase-2026"
 
 
+def test_scrypt_digest_matches_database_contract() -> None:
+    salt = b"0123456789abcdef"
+    digest = restricted.derive(PASSWORD, salt)
+    assert len(digest) == 32
+    assert digest == restricted.derive(PASSWORD, salt)
+    assert digest != restricted.derive(PASSWORD + "-wrong", salt)
+    assert digest != restricted.derive(PASSWORD, b"fedcba9876543210")
+
+
 def test_restricted_owner_requires_separate_password_session_and_tenant(
     client: TestClient, env: Env, db: Database
 ) -> None:

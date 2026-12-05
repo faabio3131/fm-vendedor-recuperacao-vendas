@@ -18,7 +18,13 @@ TTL_SECONDS = 300
 
 def derive(password: str, salt: bytes) -> bytes:
     return hashlib.scrypt(
-        password.encode("utf-8"), salt=salt, n=32768, r=8, p=3, maxmem=128 * 1024 * 1024
+        password.encode("utf-8"),
+        salt=salt,
+        n=32768,
+        r=8,
+        p=3,
+        maxmem=128 * 1024 * 1024,
+        dklen=32,
     )
 
 
