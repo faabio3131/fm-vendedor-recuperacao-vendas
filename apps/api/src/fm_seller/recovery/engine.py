@@ -173,6 +173,14 @@ def open_opportunity(
     if not steps:
         return None, "no_sequence"
 
+    if conn.execute(
+        "SELECT 1 FROM contacts ct JOIN conversations cv "
+        "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+        "WHERE ct.tenant_id=%s AND cv.personal_contact AND "
+        "(ct.phone=%s OR (%s::text IS NOT NULL AND lower(ct.email)=%s))",
+        (tenant_id, opp.phone, opp.email, opp.email),
+    ).fetchone():
+        return None, "suppressed"
     contact_id = _upsert_contact(conn, tenant_id, opp.name, opp.phone, opp.email)
     case = conn.execute(
         "INSERT INTO recovery_cases (tenant_id, contact_id, trigger_kind, external_ref, "

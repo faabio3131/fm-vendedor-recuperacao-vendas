@@ -157,3 +157,52 @@ def test_isolation_between_tenants_and_login_required(
     assert tid
     client.cookies.clear()
     assert client.get("/v1/inbox").status_code == 401
+
+
+def test_personal_inbox_is_owner_only_and_hidden_by_default(
+    client: TestClient, env: Env, db: Database
+) -> None:
+    tid = _owner(client, env)
+    tenant = uuid.UUID(tid)
+    with db.tx(tenant_id=tenant) as conn:
+        _, personal = upsert_conversation(conn, tenant, "5511933332255", "Contato reservado")
+        _, commercial = upsert_conversation(conn, tenant, "5511933332266", "Cliente comercial")
+    env.sql(
+        "INSERT INTO messages (tenant_id,conversation_id,direction,author,body,status) "
+        "VALUES (%s,%s,'in','customer','Texto reservado','received')",
+        (tid, personal),
+    )
+    assert client.post(
+        f"/v1/inbox/{personal}/status", json={"status": "personal"}
+    ).status_code == 200
+    assert {row["id"] for row in client.get("/v1/inbox").json()} == {str(commercial)}
+    assert {row["id"] for row in client.get("/v1/inbox?status=personal").json()} == {str(personal)}
+    assert client.get(f"/v1/inbox/{personal}").json()["messages"][0]["body"] == "Texto reservado"
+    for role in ("admin", "agent"):
+        email = unique_email(role)
+        env.invite(tid, email, role)
+        client.post("/v1/auth/logout")
+        assert login(client, email).status_code == 200
+        for status in ("", "?status=human", "?status=bot", "?status=closed"):
+            response = client.get("/v1/inbox" + status)
+            assert response.status_code == 200
+            assert "Texto reservado" not in response.text
+            assert str(personal) not in response.text
+        assert client.get("/v1/inbox?status=personal").status_code == 403
+        assert client.get(f"/v1/inbox/{personal}").status_code == 404
+        assert client.post(f"/v1/inbox/{personal}/reply", json={"body": "Oi"}).status_code == 404
+        for status in ("bot", "human", "closed"):
+            assert client.post(
+                f"/v1/inbox/{personal}/status", json={"status": status}
+            ).status_code == 404
+        assert client.get(f"/v1/inbox/{commercial}").status_code == 200
+        if role == "admin":
+            assert client.post(
+                "/v1/privacy/contacts/export", json={"identifier": "5511933332255"}
+            ).json() == {"found": False}
+    assert env.sql(
+        "SELECT personal_contact,status FROM conversations WHERE id=%s", (personal,)
+    ) == [(True, "human")]
+    assert env.sql(
+        "SELECT body FROM messages WHERE conversation_id=%s", (personal,)
+    ) == [("Texto reservado",)]

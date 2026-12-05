@@ -241,7 +241,9 @@ class OpportunityService(RecoveryService):
         now = datetime.now(UTC)
         with self._tx(p) as conn:
             case = conn.execute(
-                "SELECT status, amount_cents FROM recovery_cases WHERE id = %s FOR UPDATE",
+                "SELECT status, amount_cents FROM recovery_cases rc WHERE id = %s "
+                "AND NOT EXISTS (SELECT 1 FROM conversations cv WHERE cv.tenant_id=rc.tenant_id "
+                "AND cv.contact_id=rc.contact_id AND cv.personal_contact) FOR UPDATE",
                 (case_id,),
             ).fetchone()
             if case is None:
