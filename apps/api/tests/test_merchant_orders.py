@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from fm_seller.db import Database
 from fm_seller.merchant.asaas import AsaasClient, ProviderUncertain
 from fm_seller.merchant.worker import process_payment_events
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 
 FAKE_CPF = "52998224725"  # synthetic structurally valid CPF
 KEY = "sandbox-api-token-" + "a" * 34
@@ -69,7 +69,7 @@ class FakeAsaas(AsaasClient):
 def scope(client: TestClient, env: Env) -> tuple[str, FakeAsaas]:
     tenant = env.tenant("Pizzaria Sintética", unique_email("merchant"))
     owner = env.sql("SELECT email FROM pending_invites WHERE tenant_id=%s LIMIT 1", (tenant,))[0][0]
-    assert login(client, owner).status_code == 200
+    assert login_restricted(client, owner).status_code == 200
     fake = FakeAsaas()
     cast(Any, client.app).state.merchant_provider = fake
     result = client.put(
@@ -173,7 +173,7 @@ def test_finance_price_snapshot_duplicate_key_and_tenant_role(
     assert two["total_cents"] == 9999
     second_user = unique_email("merchant-other")
     other_tenant = env.tenant("Outra Loja", second_user)
-    assert login(client, second_user).status_code == 200
+    assert login_restricted(client, second_user).status_code == 200
     assert client.get(f"{ORDER_BASE}/{first['id']}").status_code == 404
     assert client.get(ORDER_BASE).json() == []
     assert other_tenant != scope[0]
@@ -354,7 +354,7 @@ def test_provider_unapproved_does_not_save_credentials(
 ) -> None:
     tenant = env.tenant("Conta ainda não aprovada", unique_email("pending-merchant"))
     email = env.sql("SELECT email FROM pending_invites WHERE tenant_id=%s LIMIT 1", (tenant,))[0][0]
-    login(client, email)
+    login_restricted(client, email)
     fake = FakeAsaas()
     fake.verified = False
     cast(Any, client.app).state.merchant_provider = fake
@@ -482,7 +482,7 @@ def test_personal_order_is_hidden_from_operational_app(
         email = unique_email(role)
         env.invite(tid, email, role)
         client.post("/v1/auth/logout")
-        assert login(client, email).status_code == 200
+        assert login_restricted(client, email).status_code == 200
         assert client.get(ORDER_BASE).json() == []
         assert client.get(f"{ORDER_BASE}/{oid}").status_code == 404
         if role == "admin":

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
-from tests.conftest import Env, connect_whatsapp, login, unique_email
+from tests.conftest import Env, connect_whatsapp, login_restricted, unique_email
 
 OFFER = {
     "name": "Curso Z",
@@ -19,7 +19,7 @@ OFFER = {
 def _owner(client: TestClient, env: Env, name: str = "Loja Primeiros Passos") -> str:
     email = unique_email("onb")
     tid = env.tenant(name, email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     return tid
 
 
@@ -163,7 +163,7 @@ def test_any_role_reads_but_login_is_required(client: TestClient, env: Env) -> N
     agent = unique_email("agent")
     env.invite(tid, agent, "agent")
     client.post("/v1/auth/logout")
-    assert login(client, agent).status_code == 200
+    assert login_restricted(client, agent).status_code == 200
     assert client.get("/v1/onboarding").status_code == 200
 
 

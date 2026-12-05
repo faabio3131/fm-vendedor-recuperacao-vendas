@@ -13,7 +13,7 @@ from fm_seller.api.app import create_app
 from fm_seller.db import Conn, Database
 from fm_seller.events.ingest import reprocess_failed
 from fm_seller.events.normalize import CheckoutEvent
-from tests.conftest import ORIGIN, Env, login, unique_email
+from tests.conftest import ORIGIN, Env, login_restricted, unique_email
 
 SECRET = "segredo-cakto-de-teste-123"
 
@@ -44,7 +44,7 @@ def wclient(env: Env, db: Database, rec: Recorder) -> Iterator[TestClient]:
 def _setup(client: TestClient, env: Env, provider: str = "cakto") -> tuple[str, str]:
     email = unique_email("wh")
     tenant_id = env.tenant("Loja Webhook", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     values = {"webhook_secret": SECRET} if provider == "cakto" else {"hottok": SECRET}
     res = client.put(f"/v1/connections/{provider}", json={"values": values})
     assert res.status_code == 200, res.text

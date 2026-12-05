@@ -6,6 +6,11 @@ import { api } from "@/lib/api";
 
 export function RestrictedGate({ children }: { children: ReactNode }) {
   const me = useMe();
+  return <GateBody key={me.tenant.id}>{children}</GateBody>;
+}
+
+function GateBody({ children }: { children: ReactNode }) {
+  const me = useMe();
   const [password, setPassword] = useState("");
   const [expiresAt, setExpiresAt] = useState(0);
   const [busy, setBusy] = useState(false);

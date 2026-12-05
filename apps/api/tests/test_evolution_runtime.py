@@ -21,7 +21,7 @@ from fm_seller.channels.evolution_runtime import (
 )
 from fm_seller.errors import AppError
 from fm_seller.recovery.senders import SendError, SimulatedSender
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 from tests.test_evolution_pairing import FakeEvolution
 from tests.test_voice import FakeMeta, FakeTranscriber
 
@@ -29,7 +29,7 @@ from tests.test_voice import FakeMeta, FakeTranscriber
 def _provision(client: TestClient, env: Env) -> tuple[str, str, str]:
     email = unique_email("evolution-runtime")
     tenant = env.tenant("Webhook Evolution", email, plan="fase-1")
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     pairing = cast(Any, client.app).state.evolution_pairing
     pairing._settings = pairing._settings.model_copy(
         update={"evolution_enabled": True, "evolution_webhook_key": SecretStr("w" * 48)}

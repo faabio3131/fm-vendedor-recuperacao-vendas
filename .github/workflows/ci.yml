@@ -94,6 +94,7 @@ jobs:
           python -m fm_seller.cli migrate
           python -m fm_seller.cli create-tenant --name "Loja Demo" --email demo@example.test --plan fase-1
           python -m fm_seller.cli create-platform-admin --email demo@example.test
+          python scripts/test/seed_restricted_e2e.py
           nohup uvicorn fm_seller.api.app:create_app --factory --port 8000 > api.log 2>&1 &
       - name: Painel
         working-directory: apps/web

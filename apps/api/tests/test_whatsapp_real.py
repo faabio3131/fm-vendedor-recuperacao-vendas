@@ -44,7 +44,7 @@ from fm_seller.recovery.senders import (
 )
 from fm_seller.recovery.template_sync import sync_all
 from fm_seller.recovery.templates import meta_name_for, sanitize_param, to_meta
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 from tests.test_recovery_engine import NOW, Ctx, ev
 from tests.test_recovery_engine import ctx as ctx
 
@@ -397,7 +397,7 @@ def gw(client: TestClient) -> SimulatedTemplateGateway:
 def _owner(client: TestClient, env: Env, connected: bool = True) -> str:
     email = unique_email("tpl")
     tid = env.tenant("Loja Templates", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     if connected:
         res = client.put("/v1/connections/whatsapp_cloud", json={"values": CFG})
         assert res.status_code == 200, res.text
@@ -545,7 +545,7 @@ def test_submit_and_sync_forbidden_for_agent_role(
     agent = unique_email("agente")
     env.invite(tid, agent, "agent")
     client.post("/v1/auth/logout")
-    assert login(client, agent).status_code == 200
+    assert login_restricted(client, agent).status_code == 200
     assert client.post("/v1/recovery/templates/x_1/submit", json={}).status_code == 403
     assert client.post("/v1/recovery/templates/sync").status_code == 403
 

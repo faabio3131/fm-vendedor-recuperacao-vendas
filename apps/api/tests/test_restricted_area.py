@@ -23,13 +23,14 @@ def test_restricted_owner_requires_separate_password_session_and_tenant(
     assert client.get("/v1/merchant/payment-readiness").json() == {"verified": False}
     assert client.get("/v1/connections/evolution/qr").status_code == 403
     assert client.get("/v1/captures").status_code == 403
-    assert client.post(
-        "/v1/auth/restricted/unlock", json={"password": PASSWORD}
-    ).status_code == 403
+    assert client.post("/v1/auth/restricted/unlock", json={"password": PASSWORD}).status_code == 403
     restricted.provision(db, uuid.UUID(tid), uid, PASSWORD)
-    assert client.post(
-        "/v1/auth/restricted/unlock", json={"password": "wrong-test-passphrase"}
-    ).status_code == 403
+    assert (
+        client.post(
+            "/v1/auth/restricted/unlock", json={"password": "wrong-test-passphrase"}
+        ).status_code
+        == 403
+    )
     assert client.get("/v1/connections").status_code == 403
     response = client.post("/v1/auth/restricted/unlock", json={"password": PASSWORD})
     assert response.status_code == 200 and response.json() == {"expires_in": 300}
@@ -44,9 +45,12 @@ def test_restricted_owner_requires_separate_password_session_and_tenant(
     client.cookies.set(restricted.COOKIE, grant, path="/v1")
     assert client.get("/v1/connections", headers={"X-Tenant-Id": tid}).status_code == 403
     assert client.get("/v1/connections", headers={"X-Tenant-Id": second}).status_code == 403
-    assert client.post(
-        "/v1/auth/restricted/unlock", json={"password": PASSWORD}, headers={"X-Tenant-Id": tid}
-    ).status_code == 200
+    assert (
+        client.post(
+            "/v1/auth/restricted/unlock", json={"password": PASSWORD}, headers={"X-Tenant-Id": tid}
+        ).status_code
+        == 200
+    )
     env.sql(
         "UPDATE restricted_owner_access SET grant_expires_at=now()-interval '1 second' "
         "WHERE tenant_id=%s AND user_id=%s",
@@ -63,9 +67,7 @@ def test_admin_and_agent_never_unlock_and_owner_can_lock(
     assert login(client, email).status_code == 200
     uid = env.sql("SELECT id FROM users WHERE email=%s", (email,))[0][0]
     restricted.provision(db, uuid.UUID(tid), uid, PASSWORD)
-    assert client.post(
-        "/v1/auth/restricted/unlock", json={"password": PASSWORD}
-    ).status_code == 200
+    assert client.post("/v1/auth/restricted/unlock", json={"password": PASSWORD}).status_code == 200
     assert client.post("/v1/auth/restricted/lock").status_code == 200
     assert client.get("/v1/connections").status_code == 403
     for role in ("admin", "agent"):
@@ -76,6 +78,7 @@ def test_admin_and_agent_never_unlock_and_owner_can_lock(
         assert client.get("/v1/connections").status_code == 403
         assert client.get("/v1/merchant/account").status_code == 403
         assert client.get("/v1/merchant/payment-readiness").json() == {"verified": False}
-        assert client.post(
-            "/v1/auth/restricted/unlock", json={"password": PASSWORD}
-        ).status_code == 403
+        assert (
+            client.post("/v1/auth/restricted/unlock", json={"password": PASSWORD}).status_code
+            == 403
+        )

@@ -29,7 +29,7 @@ from fm_seller.providers.catalog import get_provider
 from fm_seller.providers.testers import MetaConnectionTester
 from fm_seller.recovery.cold import detect_cold_conversations
 from fm_seller.recovery.senders import SendError, SimulatedSender, UnavailableSender
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 from tests.test_whatsapp_real import Fake
 
 APP_SECRET = "app-secret-de-teste"
@@ -85,7 +85,7 @@ class Social:
         self.c, self.env, self.provider = client, env, provider
         email = unique_email("soc")
         self.tid = env.tenant("Loja Social", email)
-        assert login(client, email).status_code == 200
+        assert login_restricted(client, email).status_code == 200
         res = client.put(f"/v1/connections/{provider}", json={"values": CFG[provider]})
         assert res.status_code == 200, res.text
         self.pid = res.json()["webhook_url"].rsplit("/", 1)[1]
@@ -159,7 +159,7 @@ def test_missing_app_secret_rejects_everything(client: TestClient, env: Env) -> 
     for provider in BOTH:
         email = unique_email("nosec")
         env.tenant("Loja sem segredo", email)
-        assert login(client, email).status_code == 200
+        assert login_restricted(client, email).status_code == 200
         values = {k: v for k, v in CFG[provider].items() if k != "app_secret"}
         res = client.put(f"/v1/connections/{provider}", json={"values": values})
         assert res.status_code == 200, res.text

@@ -14,7 +14,7 @@ test("Entrega por CEP no pedido bloqueia regiões sem cobertura e valor do clien
   const account = { provider: "asaas", configured: true, verified: true, mode: "sandbox",
     delivery_fee_cents: 0, webhook_url: "https://example.test/webhooks" };
   let posted: Record<string, unknown> | null = null;
-  await page.route("**/v1/merchant/account", (route) => route.fulfill({ json: account }));
+  await page.route("**/v1/merchant/payment-readiness", (route) => route.fulfill({ json: account }));
   await page.route("**/v1/merchant/delivery/zones", (route) => route.fulfill({ json: [zone] }));
   await page.route("**/v1/seller/offers", (route) => route.fulfill({
     json: [{ id: offer, name: "Pizza Calabresa Grande", price_cents: 5990,
@@ -27,6 +27,7 @@ test("Entrega por CEP no pedido bloqueia regiões sem cobertura e valor do clien
     return route.fulfill({ json: { id: "test-order", status: "pending" } });
   });
   await page.goto("/orders");
+  await expect(page.getByRole("heading", { name: "Conta de recebimento" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Áreas de entrega e frete" })).toBeVisible();
   await page.getByLabel("Nome do comprador").fill("Cliente Sintético");
   await page.getByLabel("Quantidade").fill("2");

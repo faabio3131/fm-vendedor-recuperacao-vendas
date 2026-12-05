@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from fm_seller.db import Database
 from fm_seller.merchant.worker import process_payment_events
-from tests.conftest import Env, login, unique_email
+from tests.conftest import Env, login_restricted, unique_email
 from tests.test_merchant_orders import FAKE_CPF, KEY, WEBHOOK, FakeAsaas, new_offer
 from tests.test_merchant_orders import scope as scope
 
@@ -175,7 +175,7 @@ def test_provider_switch_keeps_historical_account_and_verifies_mp_webhook(
 
     other_email = unique_email("multi-tenant-separate")
     other = env.tenant("Loja sem MP", other_email)
-    assert login(client, other_email).status_code == 200
+    assert login_restricted(client, other_email).status_code == 200
     assert client.get(f"/v1/merchant/orders/{oid}").status_code == 404
     assert client.get("/v1/merchant/account").json()["configured"] is False
     assert other != tenant

@@ -28,7 +28,7 @@ from fm_seller.events.normalize import (
     cakto_dedupe_ref,
     normalize_cakto,
 )
-from tests.conftest import ORIGIN, Env, login, unique_email
+from tests.conftest import ORIGIN, Env, login_restricted, unique_email
 from tests.test_webhook_ingest import Recorder
 
 SECRET = "b3f1a9c2-7b4d-4a8e-9f01-2c6d5b8a4e37"
@@ -191,7 +191,7 @@ def wclient(env: Env, db: Database, rec: Recorder) -> Iterator[TestClient]:
 def _connect(client: TestClient, env: Env) -> tuple[str, str]:
     email = unique_email("ck")
     tenant_id = env.tenant("Loja Cakto", email)
-    assert login(client, email).status_code == 200
+    assert login_restricted(client, email).status_code == 200
     res = client.put("/v1/connections/cakto", json={"values": {"webhook_secret": SECRET}})
     assert res.status_code == 200, res.text
     return tenant_id, res.json()["webhook_url"].rsplit("/", 1)[1]

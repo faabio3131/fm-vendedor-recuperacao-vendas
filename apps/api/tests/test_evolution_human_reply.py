@@ -219,10 +219,14 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
         headers={"x-fm-evolution-auth": key},
     )
     assert result.status_code == 200
-    assert env.sql(
-        "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id='evo:personal-in'",
-        (tenant,),
-    ) == []
+    assert (
+        env.sql(
+            "SELECT handled FROM messages WHERE tenant_id=%s AND "
+            "provider_message_id='evo:personal-in'",
+            (tenant,),
+        )
+        == []
+    )
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 404
     route, fake = _sender()
     assert flush_outbox(db, env.box, route).sent == 0

@@ -27,7 +27,7 @@ from fm_seller.events import capture, compare
 from fm_seller.events.capture import CaptureConfig
 from fm_seller.events.ingest import auth_method
 from fm_seller.events.normalize import NORMALIZERS
-from tests.conftest import ORIGIN, Env, login, unique_email
+from tests.conftest import ORIGIN, Env, login_restricted, unique_email
 from tests.test_webhook_ingest import Recorder
 
 SECRET = "b3f1a9c2-7b4d-4a8e-9f01-2c6d5b8a4e37"
@@ -90,7 +90,7 @@ def connect(
 ) -> tuple[str, str]:
     email = unique_email("cap")
     tid = env.tenant("Loja Captura", email, role=role)
-    assert login(c, email).status_code == 200
+    assert login_restricted(c, email).status_code == 200
     values = {"webhook_secret": SECRET} if provider == "cakto" else {"hottok": HOTTOK}
     res = c.put(f"/v1/connections/{provider}", json={"values": values})
     assert res.status_code == 200, res.text
@@ -357,7 +357,7 @@ def test_each_customer_sees_only_its_own_captures_and_only_owner(on: TestClient,
     a_tid, a_pid = connect(on, env)
     on.post(f"/v1/webhooks/cakto/{a_pid}", json=cakto("evento_a"))
     cap_a = on.get("/v1/captures").json()["items"][0]["id"]
-    b_tid, b_pid = connect(on, env)  # login de outro cliente
+    b_tid, b_pid = connect(on, env)  # login_restricted de outro cliente
     on.post(f"/v1/webhooks/cakto/{b_pid}", json=cakto("evento_b"))
     listing = on.get("/v1/captures").json()
     assert [i["event_type"] for i in listing["items"]] == ["evento_b"]
@@ -365,11 +365,11 @@ def test_each_customer_sees_only_its_own_captures_and_only_owner(on: TestClient,
     assert a_tid != b_tid
     agent_email = unique_email("ag")
     env.tenant("Loja Agente", agent_email, role="agent")
-    assert login(on, agent_email).status_code == 200
+    assert login_restricted(on, agent_email).status_code == 200
     assert on.get("/v1/captures").status_code == 403
     admin_email = unique_email("admin")
     env.invite(b_tid, admin_email, "admin")
-    assert login(on, admin_email).status_code == 200
+    assert login_restricted(on, admin_email).status_code == 200
     assert on.get("/v1/captures").status_code == 403
     assert on.get(f"/v1/captures/{cap_a}").status_code == 403
 
