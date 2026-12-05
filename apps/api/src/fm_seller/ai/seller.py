@@ -1644,6 +1644,7 @@ def _handle_conversation(
             conn,
             tenant_id,
             conv_id,
+            "bot",
             "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?",
         )
         conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
