@@ -476,3 +476,34 @@ def test_fm_portfolio_rejects_stale_model_ownership_but_not_real_handoff(
     s.say("Estou insatisfeito com o serviço")
     assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
     assert s.conv_state() == ("human", "reclamacao")
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["atendimento humano em curso", "modelo_pediu", "sem_ofertas", "reclamacao", None],
+)
+def test_fm_unverified_model_handoff_keeps_automation(
+    s: Setup, db: Database, reason: str | None
+) -> None:
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | O que faz?", "Conhecimento sintetico"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    model = SimulatedAiModel(forced=AiReply("", handoff=True, handoff_reason=reason))
+    s.say("Tenho uma dúvida sobre meu negócio")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert s.conv_state() == ("bot", None)
+    assert "Estou aqui para ajudar" in s.outbound()[-1][1]
+    model.forced = AiReply("Custa R$ 1,00 https://invalid.example")
+    s.say("Como funciona para minha empresa?")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert s.conv_state() == ("bot", None)
+    assert "invalid.example" not in s.outbound()[-1][1]
+    s.say("Quero entender melhor")
+    assert run_ai_replies(db, UnavailableAiModel(), pilot_settings=settings).replied == 1
+    assert s.conv_state() == ("bot", None)
+    s.say("Quero falar com uma pessoa")
+    assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
+    assert s.conv_state() == ("human", "pediu_atendente")

@@ -97,6 +97,23 @@ def greeting_reply(messages: Sequence[str]) -> str | None:
     return "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. Como posso ajudar você?"
 
 
+def verified_model_handoff(reason: str | None, messages: Sequence[str]) -> str | None:
+    """A model proposal needs evidence of a current service intent."""
+    code = " ".join(normalize(reason or "").split())
+    text = " ".join(" ".join(normalize(message).split()) for message in messages)
+    patterns = {
+        "reclamacao": r"\b(?:reclamacao|reclamar|insatisfeit[oa]|pessimo|nao funciona)\b",
+        "pedido existente": r"\b(?:meu pedido|minha compra|ja comprei|ja paguei|pedido numero)\b",
+        "nota fiscal": (
+            r"\b(?:quero|preciso da|mande a|envie a|segunda via da) (?:minha )?nota fiscal\b"
+        ),
+        "reembolso": r"\b(?:meu reembolso|quero reembolso|ja pedi reembolso|estorno)\b",
+    }
+    if code not in patterns or not re.search(patterns[code], text):
+        return None
+    return code.replace(" ", "_")
+
+
 def portfolio_question(question: str) -> bool:
     phrase = " ".join(normalize(question).split())
     return not mentioned(question) and any(
