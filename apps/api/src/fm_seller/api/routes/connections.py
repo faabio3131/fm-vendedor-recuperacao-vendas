@@ -5,13 +5,13 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from fm_seller.api.deps import get_connection_service, get_principal
+from fm_seller.api.deps import get_connection_service, get_restricted_principal
 from fm_seller.services import ConnectionService, Principal
 
 router = APIRouter(prefix="/connections", tags=["conexões"])
 
 Svc = Annotated[ConnectionService, Depends(get_connection_service)]
-Who = Annotated[Principal, Depends(get_principal)]
+Who = Annotated[Principal, Depends(get_restricted_principal)]
 
 
 class ConnectionIn(BaseModel):

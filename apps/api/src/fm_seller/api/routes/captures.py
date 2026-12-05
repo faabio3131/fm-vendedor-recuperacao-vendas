@@ -11,13 +11,13 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
 
-from fm_seller.api.deps import get_db, get_principal
+from fm_seller.api.deps import get_db, get_restricted_principal
 from fm_seller.errors import forbidden, not_found
 from fm_seller.events import capture, compare
 from fm_seller.services import Principal
 
 router = APIRouter(prefix="/captures", tags=["captura"])
-Who = Annotated[Principal, Depends(get_principal)]
+Who = Annotated[Principal, Depends(get_restricted_principal)]
 
 
 def _guard(p: Principal) -> None:

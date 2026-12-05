@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
-from fm_seller.api.deps import get_db, get_principal
+from fm_seller.api.deps import get_db, get_principal, get_restricted_principal
 from fm_seller.merchant.service import MerchantService
 from fm_seller.merchant.webhook_multi import receive_gateway_event
 from fm_seller.services import Principal
@@ -16,6 +16,7 @@ from fm_seller.services import Principal
 router = APIRouter(prefix="/merchant", tags=["pedidos e pagamentos"])
 webhook_router = APIRouter(prefix="/webhooks/merchant", tags=["webhook financeiro"])
 Who = Annotated[Principal, Depends(get_principal)]
+RestrictedWho = Annotated[Principal, Depends(get_restricted_principal)]
 
 
 def service(request: Request) -> MerchantService:
@@ -76,12 +77,12 @@ class ChargeIn(BaseModel):
 
 
 @router.get("/account")
-def get_account(s: Svc, p: Who) -> dict[str, Any]:
+def get_account(s: Svc, p: RestrictedWho) -> dict[str, Any]:
     return s.get_account(p)
 
 
 @router.put("/account")
-def put_account(body: AccountIn, s: Svc, p: Who) -> dict[str, Any]:
+def put_account(body: AccountIn, s: Svc, p: RestrictedWho) -> dict[str, Any]:
     return s.configure(
         p,
         body.mode,
@@ -90,6 +91,12 @@ def put_account(body: AccountIn, s: Svc, p: Who) -> dict[str, Any]:
         body.delivery_fee_cents,
         body.provider,
     )
+
+
+@router.get("/payment-readiness")
+def payment_readiness(s: Svc, p: Who) -> dict[str, bool]:
+    # No provider identifier, credentials, webhook URLs or account details.
+    return {"verified": bool(s.get_account(p)["verified"])}
 
 
 @router.get("/delivery/zones")

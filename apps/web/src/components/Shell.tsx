@@ -33,7 +33,7 @@ const NAV: { href: string; label: string; roles?: string[] }[] = [
   { href: "/recovery", label: "Recuperação" },
   { href: "/orders", label: "Pedidos e pagamentos" },
   { href: "/reports", label: "Relatórios" },
-  { href: "/connections", label: "Conexões" },
+  { href: "/connections", label: "Área restrita", roles: ["owner"] },
   { href: "/plan", label: "Meu plano" },
   { href: "/install", label: "App no celular" },
   { href: "/privacy", label: "Privacidade", roles: ["owner", "admin"] },

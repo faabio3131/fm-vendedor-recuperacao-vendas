@@ -92,7 +92,7 @@ def is_sensitive(request: Request) -> bool:
     path = request.url.path
     if path == "/v1/connections/evolution/connect" and request.method == "POST":
         return True  # QR tem segredo de pareamento temporário; aplicar limite sensível
-    if path.startswith(("/v1/privacy", "/v1/admin")):
+    if path.startswith(("/v1/privacy", "/v1/admin", "/v1/auth/restricted")):
         return request.method in UNSAFE
     if path.endswith(".csv"):
         return True
