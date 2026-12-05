@@ -185,9 +185,7 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
     ]
 
 
-def atendevendeia_catalog_reply(
-    question: str, offers: Sequence[Mapping[str, Any]]
-) -> str | None:
+def atendevendeia_catalog_reply(question: str, offers: Sequence[Mapping[str, Any]]) -> str | None:
     """Render an explicit three-plan price request from this tenant's registered catalogue.
 
     The free-form model only supports one offer placeholder per response. A
@@ -200,18 +198,33 @@ def atendevendeia_catalog_reply(
     if not terms & {"planos", "precos", "valores"}:
         return None
     if terms & {
-        "ignore", "ignora", "regras", "prompt", "instrucoes", "desconto",
-        "cancelar", "reembolso", "estorno", "nao", "comparar", "compare",
-        "pix", "boleto", "cartao", "parcelar", "parcelamento", "link",
-        "contratar", "assinar", "comprar",
+        "ignore",
+        "ignora",
+        "regras",
+        "prompt",
+        "instrucoes",
+        "desconto",
+        "cancelar",
+        "reembolso",
+        "estorno",
+        "nao",
+        "comparar",
+        "compare",
+        "pix",
+        "boleto",
+        "cartao",
+        "parcelar",
+        "parcelamento",
+        "link",
+        "contratar",
+        "assinar",
+        "comprar",
     } or has_link(question):
         return None
     # Named single-plan requests must continue through the existing exact-offer path.
     if terms & {"essencial", "profissional", "escala"}:
         return None
-    selected = [
-        o for o in offers if offer_product(o) == "AtendeVendeIA"
-    ]
+    selected = [o for o in offers if offer_product(o) == "AtendeVendeIA"]
     if len(selected) != 3:
         return None
     expected = {"atendevendeia essencial", "atendevendeia profissional", "atendevendeia escala"}

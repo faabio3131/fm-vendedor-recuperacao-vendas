@@ -103,7 +103,6 @@ def test_iron_full_catalog_selects_exact_tier_and_period() -> None:
     assert not iron_plan_selection("Iron Fit Start mensal", [invalid])
 
 
-
 def test_atendevendeia_multi_plan_listing_is_narrow_and_uses_only_registered_prices() -> None:
     offers = [
         {

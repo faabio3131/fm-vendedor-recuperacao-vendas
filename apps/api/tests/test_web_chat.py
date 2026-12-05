@@ -159,7 +159,6 @@ def test_preflight_reflects_allowed_origin_only(s: WebChatSetup) -> None:
     assert "access-control-allow-origin" not in blocked.headers
 
 
-
 def test_mixed_fm_web_catalog_lists_prices_and_closes_without_invalid_model(
     s: WebChatSetup,
 ) -> None:
