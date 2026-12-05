@@ -1208,6 +1208,12 @@ def _handle_conversation(
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     product = None
     if fm_portfolio:
+        greeting = portfolio.greeting_reply([row["body"] for row in inbound])
+        if greeting is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
+    if fm_portfolio:
         previous_customer_rows = conn.execute(
             "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
             "AND id <> %s ORDER BY created_at DESC LIMIT 8",
@@ -1626,6 +1632,22 @@ def _handle_conversation(
         # transferida: a AnaClara refaz o convite com dados do cadastro.
         enqueue_text(conn, tenant_id, conv_id, "bot", DEMO_SAFE_FALLBACK)
         conn.execute("UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,))
+        return "replied"
+    # The locked conversation is bot-owned. A stale model ownership claim
+    # cannot override that fact; explicit current human requests were handled above.
+    if (
+        fm_portfolio
+        and proposal.kind == "handoff"
+        and normalize(proposal.reason or "") == "atendimento humano em curso"
+    ):
+        enqueue_text(
+            conn,
+            tenant_id,
+            conv_id,
+            "bot",
+            "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?",
+        )
+        conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
         return "replied"
     if proposal.kind == "handoff":
         _handoff(conn, tenant_id, conv_id, proposal.reason or "modelo_pediu", notify=True)

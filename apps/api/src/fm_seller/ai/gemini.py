@@ -235,6 +235,10 @@ def build_system_prompt(ctx: AiContext) -> str:
     parts = [SYSTEM_RULES, "OFERTAS:\n" + offers]
     if ctx.fm_portfolio:
         parts.append(
+            "O sistema já autorizou a IA a responder esta nova mensagem. "
+            "Uma transferência antiga, uma resposta humana anterior ou um aviso de "
+            "atendimento humano no histórico não significam atendimento humano em curso. "
+            "Nunca transfira apenas por esse histórico; avalie o pedido atual do cliente. "
             "Atendimento institucional da FM Tecnologia IA. Use o conhecimento do produto "
             "e seus planos. Não atribua recursos de um SaaS a outro. "
             "NFCore e Kordena são exclusivamente informativos e ainda não estão à venda: "
