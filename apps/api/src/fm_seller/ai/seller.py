@@ -1208,6 +1208,12 @@ def _handle_conversation(
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     product = None
     if fm_portfolio:
+        greeting = portfolio.greeting_reply([row["body"] for row in inbound])
+        if greeting is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
+    if fm_portfolio:
         previous_customer_rows = conn.execute(
             "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
             "AND id <> %s ORDER BY created_at DESC LIMIT 8",

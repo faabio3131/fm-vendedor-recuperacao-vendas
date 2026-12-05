@@ -81,6 +81,25 @@ def has_link(text: str) -> bool:
     return bool(re.search(pattern, text, re.I))
 
 
+def greeting_reply(messages: Sequence[str]) -> str | None:
+    """Only a batch of standalone greetings; never consume a substantive request."""
+    greetings = {"oi", "ola", "bom dia", "boa tarde", "boa noite", "nos noite"}
+    if not messages:
+        return None
+    for message in messages:
+        phrase = " ".join(normalize(message).split())
+        if phrase not in greetings and phrase not in {
+            f"{hello} {period}"
+            for hello in ("oi", "ola")
+            for period in ("bom dia", "boa tarde", "boa noite")
+        }:
+            return None
+    return (
+        "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. "
+        "Como posso ajudar você?"
+    )
+
+
 def portfolio_question(question: str) -> bool:
     phrase = " ".join(normalize(question).split())
     return not mentioned(question) and any(
