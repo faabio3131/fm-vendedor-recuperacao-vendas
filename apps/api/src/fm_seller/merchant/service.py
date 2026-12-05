@@ -403,8 +403,7 @@ class MerchantService:
         phone = re.sub(r"\D", "", customer_phone)
         with self.db.tx(tenant_id=p.tenant_id, user_id=p.user_id) as conn:
             if (
-                p.role != "owner"
-                and conn.execute(
+                conn.execute(
                     "SELECT 1 FROM contacts ct JOIN conversations cv "
                     "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
                     "WHERE ct.tenant_id=%s AND cv.personal_contact "
@@ -504,7 +503,7 @@ class MerchantService:
                 "regexp_replace(o.customer_phone,'^00',''))) "
                 "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
                 "lower(ct.email)=lower(o.customer_email)))))",
-                (p.tenant_id, oid, p.role == "owner"),
+                (p.tenant_id, oid, False),
             ).fetchone()
             if row is None:
                 raise not_found("Pedido não encontrado.")
@@ -537,7 +536,7 @@ class MerchantService:
                 "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
                 "lower(ct.email)=lower(o.customer_email)))))"
                 " ORDER BY created_at DESC LIMIT 100",
-                (p.tenant_id, p.role == "owner"),
+                (p.tenant_id, False),
             ).fetchall()
         return [self.order(p, x["id"]) for x in ids]
 
@@ -610,7 +609,7 @@ class MerchantService:
     def charge(self, p: Principal, oid: uuid.UUID, cpf_cnpj: str) -> dict[str, Any]:
         self.guard(p, edit=True)
         self._charge_for_tenant(
-            p.tenant_id, oid, cpf_cnpj, actor=p.user_id, allow_personal=p.role == "owner"
+            p.tenant_id, oid, cpf_cnpj, actor=p.user_id, allow_personal=False
         )
         return self.order(p, oid)
 
@@ -702,7 +701,7 @@ class MerchantService:
                 "regexp_replace(o.customer_phone,'^00',''))) "
                 "OR (ct.email IS NOT NULL AND ct.email<>'' AND "
                 "lower(ct.email)=lower(o.customer_email)))))",
-                (p.tenant_id, oid, p.role == "owner"),
+                (p.tenant_id, oid, False),
             ).fetchone()
             if charge is None:
                 raise not_found("Cobrança não encontrada.")

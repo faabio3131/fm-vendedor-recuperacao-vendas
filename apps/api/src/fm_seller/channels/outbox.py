@@ -182,7 +182,7 @@ def _send_one(
             reason = "sem_telefone" if ctx is None or ctx["channel"] == "whatsapp" else "sem_id"
         elif ctx["channel"] not in senders:
             reason = "canal_sem_adaptador"
-        elif row["author"] != "human" and ctx["personal_contact"]:
+        elif ctx["personal_contact"]:
             reason = "contato_pessoal"
         elif row["author"] in ("bot", "recovery") and ctx["manual_pause_until"] is not None:
             reason = "atendimento_manual"

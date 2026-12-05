@@ -59,7 +59,9 @@ class RestrictedLogin(BaseModel):
 
 
 @router.post("/restricted/unlock")
-def unlock_restricted(body: RestrictedLogin, request: Request, response: Response) -> dict[str, int]:
+def unlock_restricted(
+    body: RestrictedLogin, request: Request, response: Response
+) -> dict[str, int]:
     p = get_principal(request)
     session = request.cookies.get(COOKIE)
     assert session is not None

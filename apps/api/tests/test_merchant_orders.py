@@ -460,7 +460,7 @@ def test_manually_recorded_cash_is_not_gateway_settlement(
     assert current["settled_at"] is None
 
 
-def test_personal_order_is_hidden_from_team(
+def test_personal_order_is_hidden_from_operational_app(
     client: TestClient, env: Env, scope: tuple[str, FakeAsaas]
 ) -> None:
     tid, fake = scope
@@ -476,7 +476,8 @@ def test_personal_order_is_hidden_from_team(
         "VALUES (%s,%s,'human',true)",
         (tid, contact),
     )
-    assert client.get(f"{ORDER_BASE}/{oid}").status_code == 200
+    assert client.get(f"{ORDER_BASE}/{oid}").status_code == 404
+    assert client.get(ORDER_BASE).json() == []
     for role in ("admin", "agent"):
         email = unique_email(role)
         env.invite(tid, email, role)

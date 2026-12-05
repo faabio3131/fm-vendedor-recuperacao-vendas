@@ -225,8 +225,8 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
     ) == []
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 404
     route, fake = _sender()
-    assert flush_outbox(db, env.box, route).sent == 1
-    assert len(fake.sent) == 1
+    assert flush_outbox(db, env.box, route).sent == 0
+    assert len(fake.sent) == 0
     assert client.get(f"/v1/inbox/{conv}").status_code == 404
 
 

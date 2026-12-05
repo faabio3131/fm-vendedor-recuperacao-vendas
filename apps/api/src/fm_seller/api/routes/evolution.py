@@ -14,13 +14,17 @@ router = APIRouter(prefix="/connections/evolution", tags=["Evolution / WhatsApp"
 
 
 @router.get("/status")
-def status(request: Request, p: Annotated[Principal, Depends(get_restricted_principal)]) -> dict[str, Any]:
+def status(
+    request: Request, p: Annotated[Principal, Depends(get_restricted_principal)]
+) -> dict[str, Any]:
     service = cast(EvolutionPairingService, request.app.state.evolution_pairing)
     return service.status(p)
 
 
 @router.post("/connect")
-def connect(request: Request, p: Annotated[Principal, Depends(get_restricted_principal)]) -> dict[str, Any]:
+def connect(
+    request: Request, p: Annotated[Principal, Depends(get_restricted_principal)]
+) -> dict[str, Any]:
     service = cast(EvolutionPairingService, request.app.state.evolution_pairing)
     return service.connect(p)
 

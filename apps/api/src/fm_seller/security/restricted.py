@@ -78,8 +78,13 @@ def unlock(db: Database, p: Principal, session: str, password: str) -> str:
                 "UPDATE restricted_owner_access SET failures=0,blocked_until=NULL,"
                 "grant_session_hash=%s,grant_token_hash=%s,grant_expires_at=%s "
                 "WHERE tenant_id=%s AND user_id=%s",
-                (hash_token(session), hash_token(result), now + timedelta(seconds=TTL_SECONDS),
-                 p.tenant_id, p.user_id),
+                (
+                    hash_token(session),
+                    hash_token(result),
+                    now + timedelta(seconds=TTL_SECONDS),
+                    p.tenant_id,
+                    p.user_id,
+                ),
             )
             audit(conn, tenant_id=p.tenant_id, actor=p.user_id, action="restricted.unlocked")
         else:
@@ -88,8 +93,12 @@ def unlock(db: Database, p: Principal, session: str, password: str) -> str:
                 "UPDATE restricted_owner_access SET failures=%s,blocked_until=%s,"
                 "grant_session_hash=NULL,grant_token_hash=NULL,grant_expires_at=NULL "
                 "WHERE tenant_id=%s AND user_id=%s",
-                (count, now + timedelta(minutes=15) if count == 5 else None,
-                 p.tenant_id, p.user_id),
+                (
+                    count,
+                    now + timedelta(minutes=15) if count == 5 else None,
+                    p.tenant_id,
+                    p.user_id,
+                ),
             )
             audit(conn, tenant_id=p.tenant_id, actor=p.user_id, action="restricted.denied")
     if result is None:
