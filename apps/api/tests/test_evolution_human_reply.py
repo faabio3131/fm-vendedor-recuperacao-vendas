@@ -211,8 +211,8 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
         (conv,),
     ) == [("human", True)]
     assert client.post(f"/v1/inbox/{conv}/status", json={"status": "personal"}).status_code == 200
-    assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is True
-    assert [row["id"] for row in client.get("/v1/inbox?status=personal").json()] == [conv]
+    assert client.get(f"/v1/inbox/{conv}").status_code == 404
+    assert client.get("/v1/inbox?status=personal").status_code == 403
     result = client.post(
         f"/v1/webhooks/evolution/{instance}",
         content=_event(instance, message_id="personal-in"),
@@ -222,13 +222,12 @@ def test_personal_contact_exclusion_and_manual_pause_settings(
     assert env.sql(
         "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id='evo:personal-in'",
         (tenant,),
-    ) == [(True,)]
-    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 409
+    ) == []
+    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 404
     route, fake = _sender()
     assert flush_outbox(db, env.box, route).sent == 1
     assert len(fake.sent) == 1
-    assert client.post(f"/v1/inbox/{conv}/status", json={"status": "bot"}).status_code == 200
-    assert client.get(f"/v1/inbox/{conv}").json()["personal_contact"] is False
+    assert client.get(f"/v1/inbox/{conv}").status_code == 404
 
 
 def test_legacy_evolution_resume_never_replays_old_human_requests(

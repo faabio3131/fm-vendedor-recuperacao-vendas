@@ -68,6 +68,13 @@ def record_device_reply(
         (tenant_id, conv_id),
     )
     if conn.execute(
+        "SELECT 1 FROM conversations cv JOIN conversations pv "
+        "ON pv.contact_id=cv.contact_id AND pv.tenant_id=cv.tenant_id "
+        "WHERE cv.tenant_id=%s AND cv.id=%s AND pv.personal_contact",
+        (tenant_id, conv_id),
+    ).fetchone():
+        return
+    if conn.execute(
         "SELECT 1 FROM messages WHERE tenant_id=%s AND (provider_message_id=%s OR "
         "(conversation_id=%s AND direction='out' AND status IN ('sending','uncertain')))",
         (tenant_id, provider_id, conv_id),

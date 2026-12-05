@@ -159,7 +159,7 @@ def test_isolation_between_tenants_and_login_required(
     assert client.get("/v1/inbox").status_code == 401
 
 
-def test_personal_inbox_is_owner_only_and_hidden_by_default(
+def test_personal_inbox_is_inaccessible_even_to_owner(
     client: TestClient, env: Env, db: Database
 ) -> None:
     tid = _owner(client, env)
@@ -175,8 +175,13 @@ def test_personal_inbox_is_owner_only_and_hidden_by_default(
     response = client.post(f"/v1/inbox/{personal}/status", json={"status": "personal"})
     assert response.status_code == 200
     assert {row["id"] for row in client.get("/v1/inbox").json()} == {str(commercial)}
-    assert {row["id"] for row in client.get("/v1/inbox?status=personal").json()} == {str(personal)}
-    assert client.get(f"/v1/inbox/{personal}").json()["messages"][0]["body"] == "Texto reservado"
+    assert client.get("/v1/inbox?status=personal").status_code == 403
+    assert client.get(f"/v1/inbox/{personal}").status_code == 404
+    assert client.post(f"/v1/inbox/{personal}/reply", json={"body": "Oi"}).status_code == 404
+    assert client.post(f"/v1/inbox/{personal}/status", json={"status": "bot"}).status_code == 404
+    assert client.post(
+        "/v1/privacy/contacts/export", json={"identifier": "5511933332255"}
+    ).json() == {"found": False}
     assert client.get("/v1/inbox?status=human").json() == []
     for role in ("admin", "agent"):
         email = unique_email(role)

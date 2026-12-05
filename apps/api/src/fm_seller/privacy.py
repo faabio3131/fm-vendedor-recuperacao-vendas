@@ -100,7 +100,7 @@ def export_contact(conn: Conn, p: Principal, identifier: str) -> dict[str, Any] 
     """Tudo o que o sistema guarda do contato, para o titular. None se não houver."""
     _guard(p)
     contact_id = find_contact(conn, identifier)
-    if contact_id is not None and p.role != "owner":
+    if contact_id is not None:
         hidden = conn.execute(
             "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s AND personal_contact",
             (contact_id, p.tenant_id),
@@ -210,7 +210,7 @@ def erase_contact(
     ser esquecido e também não ser mais procurado (guarda só o identificador)."""
     _guard(p)
     contact_id = find_contact(conn, identifier)
-    if contact_id is not None and p.role != "owner":
+    if contact_id is not None:
         hidden = conn.execute(
             "SELECT 1 FROM conversations WHERE contact_id=%s AND tenant_id=%s AND personal_contact",
             (contact_id, p.tenant_id),

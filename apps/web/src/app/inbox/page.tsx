@@ -63,7 +63,6 @@ const FAILURE: Record<string, string> = {
 function Detail({ id, onChange }: { id: string; onChange: () => void }) {
   const me = useMe();
   const canEdit = me.tenant.role === "owner" || me.tenant.role === "admin";
-  const isOwner = me.tenant.role === "owner";
   const [d, setD] = useState<ConversationDetail | null>(null);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +99,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
       setError(e instanceof Error ? e.message : "Erro.");
     }
   };
-  if (!d || (d.personal_contact && !isOwner)) return <div className="card muted">{error ?? "Carregando…"}</div>;
+  if (!d || d.personal_contact) return <div className="card muted">{error ?? "Carregando…"}</div>;
   return (
     <div className="card">
       <div className="top" style={{ marginBottom: 8 }}>
@@ -168,17 +167,17 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
           </button>
         )}
         {d.channel === "whatsapp" && canEdit && !d.personal_contact && (
-          <button onClick={() => { if (window.confirm("Marcar como pessoal, ocultar da equipe e excluir do atendimento automático?")) void act(() => api(`/v1/inbox/${id}/status`, { method: "POST", body: JSON.stringify({ status: "personal" }) })); }}>
+          <button onClick={() => { if (window.confirm("Excluir este contato do aplicativo e da automação? As conversas ficam no WhatsApp.")) void act(() => api(`/v1/inbox/${id}/status`, { method: "POST", body: JSON.stringify({ status: "personal" }) })); }}>
             Marcar contato pessoal
           </button>
         )}
-        {d.status !== "bot" && (!d.personal_contact || (isOwner && d.channel === "whatsapp")) && (
+        {d.status !== "bot" && !d.personal_contact && (
           <button
             disabled={!d.ai_enabled}
             title={!d.ai_enabled ? "Ative o Vendedor IA nos ajustes da loja." : undefined}
             onClick={() => void act(() => api(`/v1/inbox/${id}/status`, { method: "POST", body: JSON.stringify({ status: "bot" }) }))}
           >
-            {d.personal_contact ? "Remover exclusão e devolver à IA" : "Devolver ao vendedor IA"}
+            Devolver ao vendedor IA
           </button>
         )}
         {d.status !== "closed" && (
@@ -197,15 +196,12 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
 }
 
 function Inbox() {
-  const me = useMe();
-  const isOwner = me.tenant.role === "owner";
   const [rows, setRows] = useState<ConversationRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const [personalOnly, setPersonalOnly] = useState(false);
   const listRequest = useRef(0);
   const load = useCallback(() => {
     const request = ++listRequest.current;
-    api<ConversationRow[]>(personalOnly && isOwner ? "/v1/inbox?status=personal" : "/v1/inbox").then((value) => {
+    api<ConversationRow[]>("/v1/inbox").then((value) => {
       if (request !== listRequest.current) return;
       setRows(value);
       setOpen((current) => value.some((row) => row.id === current) ? current : null);
@@ -214,7 +210,7 @@ function Inbox() {
       setRows([]);
       setOpen(null);
     });
-  }, [personalOnly, isOwner]);
+  }, []);
   useEffect(() => {
     load();
     const timer = window.setInterval(() => {
@@ -226,10 +222,9 @@ function Inbox() {
     <>
       <h1>Conversas</h1>
       <p className="muted">Quem escreveu no WhatsApp. As que precisam de uma pessoa aparecem primeiro.</p>
-      {isOwner && <label className="check"><input type="checkbox" checked={personalOnly} onChange={(e) => { ++listRequest.current; setOpen(null); setRows(null); setPersonalOnly(e.target.checked); }} /> Exibir conversas pessoais</label>}
       {rows && rows.length === 0 && <div className="alert">Nenhuma conversa ainda. Elas aparecem quando um cliente escreve para o seu número.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
-        {(rows ?? []).filter((r) => Boolean(r.personal_contact) === (isOwner && personalOnly)).map((r) => (
+        {(rows ?? []).filter((r) => !r.personal_contact).map((r) => (
           <div key={r.id}>
             <button
               style={{ width: "100%", textAlign: "left" }}
