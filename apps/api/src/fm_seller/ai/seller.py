@@ -67,6 +67,11 @@ _HUMAN_COMMAND = re.compile(
 )
 _HUMAN_SHORT = re.compile(r"^(?:atendimento humano|" + _HUMAN_TARGET + r")(?: por favor)?$")
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
+FM_TECHNICAL_FALLBACK = (
+    "Não consegui consultar essa informação agora. "
+    "Pode tentar novamente ou pedir atendimento humano?"
+)
+FM_CLARIFY_FALLBACK = "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?"
 _FORBIDDEN = re.compile(r"https?://|www\.|r\$|\breais\b|\bpix\b.*\bchave\b", re.IGNORECASE)
 _PLACEHOLDER = re.compile(r"\{(oferta|preco|link)\}")
 _LINK_IN_QUESTION = re.compile(
@@ -1563,6 +1568,10 @@ def _handle_conversation(
     # Only real model calls consume ai_replies_per_month; deterministic replies
     # remain governed by outbound/trial metering in the canonical outbox.
     if not model.available:
+        if fm_portfolio:
+            enqueue_text(conn, tenant_id, conv_id, "bot", FM_TECHNICAL_FALLBACK)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
         _handoff(conn, tenant_id, conv_id, "ia_indisponivel", notify=False)
         return "handoffs"
     tz = settings["timezone"]
@@ -1610,6 +1619,10 @@ def _handle_conversation(
     proposal = propose(model, ctx, registry)
     if proposal.failed:
         usage.record(conn, tenant_id, tz, ok=False)
+        if fm_portfolio:
+            enqueue_text(conn, tenant_id, conv_id, "bot", FM_TECHNICAL_FALLBACK)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
         # Falha técnica não é motivo para tirar a conversa da automação: avisa o cliente e
         # tenta de novo na próxima mensagem. Só entrega a uma pessoa se repetir.
         waits = conn.execute(
@@ -1633,20 +1646,17 @@ def _handle_conversation(
         enqueue_text(conn, tenant_id, conv_id, "bot", DEMO_SAFE_FALLBACK)
         conn.execute("UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,))
         return "replied"
-    # The locked conversation is bot-owned. A stale model ownership claim
-    # cannot override that fact; explicit current human requests were handled above.
-    if (
-        fm_portfolio
-        and proposal.kind == "handoff"
-        and normalize(proposal.reason or "") == "atendimento humano em curso"
-    ):
-        enqueue_text(
-            conn,
-            tenant_id,
-            conv_id,
-            "bot",
-            "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?",
+    if fm_portfolio and proposal.kind == "handoff":
+        verified_reason = portfolio.verified_model_handoff(
+            proposal.reason, [row["body"] for row in inbound]
         )
+        if verified_reason is not None:
+            _handoff(conn, tenant_id, conv_id, verified_reason, notify=True)
+            return "handoffs"
+        fallback = (
+            FM_TECHNICAL_FALLBACK if proposal.reason == "resposta_invalida" else FM_CLARIFY_FALLBACK
+        )
+        enqueue_text(conn, tenant_id, conv_id, "bot", fallback)
         conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
         return "replied"
     if proposal.kind == "handoff":

@@ -97,6 +97,23 @@ def greeting_reply(messages: Sequence[str]) -> str | None:
     return "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. Como posso ajudar você?"
 
 
+def verified_model_handoff(reason: str | None, messages: Sequence[str]) -> str | None:
+    """A model proposal needs evidence of a current service intent."""
+    code = " ".join(normalize(reason or "").split())
+    text = " ".join(" ".join(normalize(message).split()) for message in messages)
+    patterns = {
+        "reclamacao": r"\b(?:reclamacao|reclamar|insatisfeit[oa]|pessimo|nao funciona)\b",
+        "pedido existente": r"\b(?:meu pedido|minha compra|ja comprei|ja paguei|pedido numero)\b",
+        "nota fiscal": (
+            r"\b(?:quero|preciso da|mande a|envie a|segunda via da) (?:minha )?nota fiscal\b"
+        ),
+        "reembolso": r"\b(?:meu reembolso|quero reembolso|ja pedi reembolso|estorno)\b",
+    }
+    if code not in patterns or not re.search(patterns[code], text):
+        return None
+    return code.replace(" ", "_")
+
+
 def portfolio_question(question: str) -> bool:
     phrase = " ".join(normalize(question).split())
     return not mentioned(question) and any(
@@ -132,6 +149,39 @@ def select_knowledge(
     return tuple(result)
 
 
+def _nfcore_intro(question: str, knowledge: Sequence[tuple[str, str]]) -> str | None:
+    """Use the approved institutional knowledge verbatim for explicit overview requests."""
+    phrase = " ".join(normalize(question).split())
+    if not re.fullmatch(
+        r"(?:ana ?clara )?(?:(?:o que e|o que faz|para que serve) (?:o )?nf ?core"
+        r"|(?:me fale|fale|me explique) sobre (?:o )?nf ?core"
+        r"|quero conhecer (?:o )?nf ?core|(?:o )?nf ?core (?:o que e|o que faz))",
+        phrase,
+    ):
+        return None
+    for title, answer in knowledge:
+        if normalize(title) != "o que e o nfcore":
+            continue
+        body = normalize(answer)
+        if (
+            0 < len(answer) <= 700
+            and not has_link(answer)
+            and all(
+                feature in body
+                for feature in (
+                    "motor fiscal proprio",
+                    "reforma tributaria",
+                    "core cognitivo",
+                    "sentinela",
+                    "incentivos",
+                    "economia tributaria",
+                )
+            )
+        ):
+            return answer + "\nQual desses diferenciais gostaria de conhecer melhor?"
+    return None
+
+
 def portfolio_reply(
     question: str,
     product: str | None,
@@ -140,10 +190,15 @@ def portfolio_reply(
 ) -> str | None:
     if portfolio_question(question):
         return (
-            "AtendeVendeIA e Iron Fit Core estão disponíveis para contratação. "
-            "NFCore e Kordena estão disponíveis para informações, mas ainda não para venda. "
-            "Qual deles você gostaria de conhecer?"
+            "A FM Tecnologia IA oferece quatro plataformas SaaS: "
+            "AtendeVendeIA para atendimento e vendas, Iron Fit Core para gestão de academias, "
+            "Kordena para gestão do setor alimentício e NFCore para inteligência fiscal. "
+            "Qual dessas soluções você gostaria de conhecer?"
         )
+    if product == "NFCore":
+        intro = _nfcore_intro(question, knowledge)
+        if intro is not None:
+            return intro
     terms = set(normalize(question).split())
     buying = bool(
         terms
