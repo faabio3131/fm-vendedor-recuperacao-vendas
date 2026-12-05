@@ -1178,6 +1178,14 @@ def _handle_conversation(
     if not offer_rows and not pilot:
         _handoff(conn, tenant_id, conv_id, "sem_ofertas", notify=True)
         return "handoffs"
+    # A multi-plan price table cannot be safely expressed using the model's
+    # single-offer placeholder. Keep the renderer and all preceding guards.
+    if not pilot and not demo:
+        listing = portfolio.atendevendeia_catalog_reply(inbound[-1]["body"], offer_rows)
+        if listing is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", listing)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
     fm_identity = bool(
         not demo
         and not pilot
