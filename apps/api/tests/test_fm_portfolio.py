@@ -163,3 +163,15 @@ def test_model_handoff_requires_evidence_in_current_message() -> None:
     assert verified_model_handoff("nota_fiscal", ["Vocês emitem nota fiscal?"]) is None
     assert verified_model_handoff("reclamacao", ["Quais os planos?"]) is None
     assert verified_model_handoff("atendimento humano em curso", ["Olá"]) is None
+
+
+def test_institutional_portfolio_does_not_confuse_checkout_with_product_identity() -> None:
+    answer = portfolio_reply("Quais são os produtos?", None, [])
+    assert answer is not None
+    for product in ("AtendeVendeIA", "Iron Fit Core", "Kordena", "NFCore"):
+        assert product in answer
+    assert "plataformas SaaS" in answer
+    assert "informativos" not in answer and "contratação" not in answer
+    for product in ("NFCore", "Kordena"):
+        blocked = portfolio_reply("Quero contratar", product, [])
+        assert blocked is not None and "não está disponível para contratação" in blocked

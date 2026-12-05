@@ -157,9 +157,10 @@ def portfolio_reply(
 ) -> str | None:
     if portfolio_question(question):
         return (
-            "AtendeVendeIA e Iron Fit Core estão disponíveis para contratação. "
-            "NFCore e Kordena estão disponíveis para informações, mas ainda não para venda. "
-            "Qual deles você gostaria de conhecer?"
+            "A FM Tecnologia IA oferece quatro plataformas SaaS: "
+            "AtendeVendeIA para atendimento e vendas, Iron Fit Core para gestão de academias, "
+            "Kordena para gestão do setor alimentício e NFCore para inteligência fiscal. "
+            "Qual dessas soluções você gostaria de conhecer?"
         )
     terms = set(normalize(question).split())
     buying = bool(
