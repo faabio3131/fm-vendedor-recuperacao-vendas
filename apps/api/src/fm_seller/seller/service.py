@@ -545,6 +545,9 @@ class SellerService:
             rows = conn.execute(
                 "SELECT handoff_reason AS reason, count(*) AS c FROM conversations "
                 "WHERE handoff_reason IS NOT NULL AND last_message_at >= %s "
+                "AND NOT EXISTS (SELECT 1 FROM conversations private "
+                "WHERE private.tenant_id=conversations.tenant_id "
+                "AND private.contact_id=conversations.contact_id AND private.personal_contact) "
                 "GROUP BY handoff_reason",
                 (since,),
             ).fetchall()
@@ -568,20 +571,26 @@ class SellerService:
         self._guard(p)
         if status is not None and status not in STATUSES:
             raise bad_request("invalid_status", "Status inválido.")
+        if status == "personal" and p.role != "owner":
+            raise forbidden("Área pessoal exclusiva do proprietário.")
         with self._tx(p) as conn:
             rows = conn.execute(
                 "SELECT cv.id, cv.status, cv.handoff_reason, cv.last_inbound_at, "
-                "cv.last_message_at, cv.personal_contact, cv.manual_pause_until, "
+                "cv.last_message_at, EXISTS (SELECT 1 FROM conversations pv "
+                "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
+                "AND pv.personal_contact) AS personal_contact, cv.manual_pause_until, "
                 "cv.channel, ct.name, ct.phone, cc.external_id, "
                 "(SELECT body FROM messages m WHERE m.conversation_id = cv.id "
                 "ORDER BY m.created_at DESC LIMIT 1) AS preview "
                 "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
                 "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id "
                 "AND cc.channel = cv.channel "
-                "WHERE (%s::text IS NULL OR cv.status = %s OR "
-                "(%s='personal' AND cv.personal_contact)) "
+                "WHERE (%s::text IS NULL OR cv.status = %s OR %s='personal') "
+                "AND (%s = EXISTS (SELECT 1 FROM conversations private "
+                "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
+                "AND private.personal_contact)) "
                 "ORDER BY (cv.status = 'human') DESC, cv.last_message_at DESC LIMIT %s",
-                (status, status, status, max(1, min(limit, 100))),
+                (status, status, status, status == "personal", max(1, min(limit, 100))),
             ).fetchall()
             provider = connected_whatsapp_provider(conn, p.tenant_id)
         now = datetime.now(UTC)
@@ -609,13 +618,18 @@ class SellerService:
         self._guard(p)
         with self._tx(p) as conn:
             conv = conn.execute(
-                "SELECT cv.status, cv.channel, cv.last_inbound_at, cv.personal_contact, "
+                "SELECT cv.status, cv.channel, cv.last_inbound_at, "
+                "EXISTS (SELECT 1 FROM conversations pv WHERE pv.tenant_id=cv.tenant_id "
+                "AND pv.contact_id=cv.contact_id AND pv.personal_contact) AS personal_contact, "
                 "cv.manual_pause_until, ct.name, ct.phone, "
                 "cc.external_id FROM conversations cv "
                 "JOIN contacts ct ON ct.id = cv.contact_id "
                 "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id "
-                "AND cc.channel = cv.channel WHERE cv.id = %s",
-                (conv_id,),
+                "AND cc.channel = cv.channel WHERE cv.id = %s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM conversations private "
+                "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
+                "AND private.personal_contact)) FOR SHARE OF cv",
+                (conv_id, p.role == "owner"),
             ).fetchone()
             if conv is None:
                 raise not_found("Conversa não encontrada.")
@@ -681,8 +695,11 @@ class SellerService:
             raise bad_request("invalid_body", "A mensagem deve ter de 1 a 1000 caracteres.")
         with self._tx(p) as conn:
             conv = conn.execute(
-                "SELECT channel, last_inbound_at FROM conversations WHERE id = %s FOR UPDATE",
-                (conv_id,),
+                "SELECT channel, last_inbound_at FROM conversations cv WHERE id = %s "
+                "AND (%s OR NOT EXISTS (SELECT 1 FROM conversations private "
+                "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
+                "AND private.personal_contact)) FOR UPDATE",
+                (conv_id, p.role == "owner"),
             ).fetchone()
             if conv is None:
                 raise not_found("Conversa não encontrada.")
@@ -731,9 +748,12 @@ class SellerService:
             self._guard(p, edit=True)
         with self._tx(p) as conn:
             before = conn.execute(
-                "SELECT status, personal_contact, manual_pause_until, channel FROM conversations "
-                "WHERE id = %s FOR UPDATE",
-                (conv_id,),
+                "SELECT status, personal_contact, manual_pause_until, channel "
+                "FROM conversations cv "
+                "WHERE id = %s AND (%s OR NOT EXISTS (SELECT 1 FROM conversations private "
+                "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
+                "AND private.personal_contact)) FOR UPDATE",
+                (conv_id, p.role == "owner"),
             ).fetchone()
             if before is None:
                 raise not_found("Conversa não encontrada.")
@@ -745,7 +765,13 @@ class SellerService:
                     "manual_pause_until=NULL, handoff_reason='contato_pessoal' WHERE id=%s",
                     (conv_id,),
                 )
-                discard_automation(conn, p.tenant_id, conv_id)
+                related = conn.execute(
+                    "SELECT id FROM conversations WHERE tenant_id=%s AND contact_id="
+                    "(SELECT contact_id FROM conversations WHERE id=%s) ORDER BY id",
+                    (p.tenant_id, conv_id),
+                ).fetchall()
+                for row in related:
+                    discard_automation(conn, p.tenant_id, row["id"])
                 audit(
                     conn,
                     tenant_id=p.tenant_id,
@@ -754,8 +780,16 @@ class SellerService:
                     target=str(conv_id),
                 )
                 return {"status": "human"}
-            if status == "bot" and before["personal_contact"] and p.role not in EDIT_ROLES:
-                raise forbidden("Só dono e administrador podem liberar um contato pessoal.")
+            if status == "bot" and before["personal_contact"]:
+                if p.role != "owner":
+                    raise not_found("Conversa não encontrada.")
+                audit(
+                    conn,
+                    tenant_id=p.tenant_id,
+                    actor=p.user_id,
+                    action="conversation.personal_removed",
+                    target=str(conv_id),
+                )
             fresh_evolution_resume = (
                 status == "bot"
                 and before["status"] == "human"

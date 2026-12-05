@@ -391,3 +391,35 @@ def test_parse_period_defaults_and_limits() -> None:
     assert reports.parse_period("UTC", date(2025, 10, 4), date(2026, 10, 4), today)[0] == date(
         2025, 10, 4
     )
+
+
+def test_personal_contact_excluded_from_reports_and_csv(env: Env, client: TestClient) -> None:
+    d = Data(env, client)
+    hidden = d.contact("5511900000001")
+    visible = d.contact("5511900000002")
+    d.case(hidden, "open", "2026-09-10", product="Produto reservado")
+    d.case(visible, "open", "2026-09-10", product="Produto comercial")
+    d.say(hidden, "in", at("2026-09-10"))
+    d.say(visible, "in", at("2026-09-10"))
+    env.sql(
+        "UPDATE conversations SET personal_contact=true,status='human' WHERE contact_id=%s",
+        (hidden,),
+    )
+    d.login()
+    for role in ("owner", "admin", "agent"):
+        if role != "owner":
+            email = unique_email(role)
+            env.invite(d.tid, email, role)
+            client.post("/v1/auth/logout")
+            assert login(client, email).status_code == 200
+        report = d.get(group_by="product")
+        assert report["total"]["cases"] == 1
+        assert report["channels"][0]["inbound"] == 1
+        assert "Produto reservado" not in str(report)
+        response = client.get(
+            "/v1/reports/recovery.csv",
+            params={"from": START, "to": END, "group_by": "product"},
+        )
+        assert response.status_code == 200
+        assert "Produto reservado" not in response.text
+        assert "Produto comercial" in response.text

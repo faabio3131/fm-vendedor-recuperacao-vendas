@@ -52,8 +52,9 @@ def record_inbound(
     )
     resume_if_due(conn, tenant_id, conv_id)
     conversation = conn.execute(
-        "SELECT personal_contact, manual_pause_until FROM conversations "
-        "WHERE tenant_id=%s AND id=%s",
+        "SELECT EXISTS (SELECT 1 FROM conversations pv WHERE pv.tenant_id=cv.tenant_id "
+        "AND pv.contact_id=cv.contact_id AND pv.personal_contact) AS personal_contact, "
+        "manual_pause_until FROM conversations cv WHERE tenant_id=%s AND id=%s",
         (tenant_id, conv_id),
     ).fetchone()
     paused = bool(
@@ -83,7 +84,15 @@ def record_inbound(
         "SELECT 1 FROM suppressions WHERE tenant_id = %s AND identity = %s", (tenant_id, identity)
     ).fetchone()
     if optout:
-        apply_opt_out(conn, tenant_id, conv_id, identity)
+        if conversation and conversation["personal_contact"]:
+            suppress_identity(conn, tenant_id, identity, "opt_out")
+            conn.execute(
+                "UPDATE conversations SET status='closed',last_inbound_at=now(), "
+                "last_message_at=now() WHERE id=%s",
+                (conv_id,),
+            )
+        else:
+            apply_opt_out(conn, tenant_id, conv_id, identity)
         counts["opt_outs"] += 1
         return
     stop_cold_cases(conn, tenant_id, contact_id, datetime.now(UTC))

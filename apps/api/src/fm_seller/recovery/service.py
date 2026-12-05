@@ -61,16 +61,26 @@ class RecoveryService:
         with self._tx(p) as conn:
             cases = conn.execute(
                 "SELECT status, count(*) AS c, coalesce(sum(recovered_amount_cents), 0) AS cents "
-                "FROM recovery_cases WHERE opened_at >= %s GROUP BY status",
+                "FROM recovery_cases c WHERE opened_at >= %s AND NOT EXISTS "
+                "(SELECT 1 FROM conversations cv WHERE cv.tenant_id=c.tenant_id "
+                "AND cv.contact_id=c.contact_id AND cv.personal_contact) GROUP BY status",
                 (since,),
             ).fetchall()
             sent = conn.execute(
-                "SELECT count(*) AS c FROM recovery_steps WHERE status = 'sent' AND sent_at >= %s",
+                "SELECT count(*) AS c FROM recovery_steps s JOIN recovery_cases rc "
+                "ON rc.id=s.case_id AND rc.tenant_id=s.tenant_id "
+                "WHERE s.status='sent' AND s.sent_at >= %s AND NOT EXISTS "
+                "(SELECT 1 FROM conversations cv WHERE cv.tenant_id=rc.tenant_id "
+                "AND cv.contact_id=rc.contact_id AND cv.personal_contact)",
                 (since,),
             ).fetchone()
             skipped = conn.execute(
-                "SELECT detail, count(*) AS c FROM recovery_steps WHERE status = 'skipped' "
-                "AND scheduled_at >= %s GROUP BY detail ORDER BY c DESC LIMIT 5",
+                "SELECT s.detail, count(*) AS c FROM recovery_steps s JOIN recovery_cases rc "
+                "ON rc.id=s.case_id AND rc.tenant_id=s.tenant_id "
+                "WHERE s.status='skipped' AND s.scheduled_at >= %s AND NOT EXISTS "
+                "(SELECT 1 FROM conversations cv WHERE cv.tenant_id=rc.tenant_id "
+                "AND cv.contact_id=rc.contact_id AND cv.personal_contact) "
+                "GROUP BY s.detail ORDER BY c DESC LIMIT 5",
                 (since,),
             ).fetchall()
             conns = conn.execute("SELECT provider, status FROM connections").fetchall()
@@ -78,7 +88,11 @@ class RecoveryService:
                 "SELECT count(*) AS c FROM message_templates WHERE meta_status = 'approved'"
             ).fetchone()
             pending = conn.execute(
-                "SELECT count(*) AS c FROM recovery_followups WHERE status='pending'"
+                "SELECT count(*) AS c FROM recovery_followups f JOIN recovery_cases rc "
+                "ON rc.id=f.case_id AND rc.tenant_id=f.tenant_id "
+                "WHERE f.status='pending' AND NOT EXISTS (SELECT 1 FROM conversations cv "
+                "WHERE cv.tenant_id=rc.tenant_id AND cv.contact_id=rc.contact_id "
+                "AND cv.personal_contact)"
             ).fetchone()
         assert sent is not None and approved is not None and pending is not None
         settings = self.get_settings(p, guard=False)
@@ -114,7 +128,10 @@ class RecoveryService:
                 "ct.email, (SELECT count(*) FROM recovery_steps s WHERE s.case_id = c.id "
                 "AND s.status = 'sent') AS sent_count "
                 "FROM recovery_cases c JOIN contacts ct ON ct.id = c.contact_id "
-                "WHERE (%s::text IS NULL OR c.status = %s) ORDER BY c.opened_at DESC LIMIT %s",
+                "WHERE (%s::text IS NULL OR c.status = %s) AND NOT EXISTS "
+                "(SELECT 1 FROM conversations cv WHERE cv.tenant_id=c.tenant_id "
+                "AND cv.contact_id=c.contact_id AND cv.personal_contact) "
+                "ORDER BY c.opened_at DESC LIMIT %s",
                 (status, status, max(1, min(limit, 100))),
             ).fetchall()
         return [
@@ -153,7 +170,9 @@ class RecoveryService:
                 "JOIN recovery_cases rc ON rc.id=f.case_id AND rc.tenant_id=f.tenant_id "
                 "JOIN contacts ct ON ct.id=rc.contact_id AND ct.tenant_id=f.tenant_id "
                 "JOIN recovery_steps s ON s.id=f.step_id AND s.tenant_id=f.tenant_id "
-                "WHERE f.status=%s AND NOT EXISTS "
+                "WHERE f.status=%s AND NOT EXISTS (SELECT 1 FROM conversations cv "
+                "WHERE cv.tenant_id=rc.tenant_id AND cv.contact_id=rc.contact_id "
+                "AND cv.personal_contact) AND NOT EXISTS "
                 "(SELECT 1 FROM suppressions sup WHERE sup.tenant_id=f.tenant_id "
                 "AND (sup.identity=ct.phone OR sup.identity=lower(ct.email))) "
                 "ORDER BY f.created_at DESC LIMIT %s",
@@ -191,7 +210,9 @@ class RecoveryService:
                 "ct.phone, ct.email FROM recovery_followups f "
                 "JOIN recovery_cases rc ON rc.id=f.case_id AND rc.tenant_id=f.tenant_id "
                 "JOIN contacts ct ON ct.id=rc.contact_id AND ct.tenant_id=f.tenant_id "
-                "WHERE f.id=%s FOR UPDATE OF f",
+                "WHERE f.id=%s AND NOT EXISTS (SELECT 1 FROM conversations cv "
+                "WHERE cv.tenant_id=rc.tenant_id AND cv.contact_id=rc.contact_id "
+                "AND cv.personal_contact) FOR UPDATE OF f",
                 (followup_id,),
             ).fetchone()
             if row is None:
@@ -485,7 +506,11 @@ class RecoveryService:
         self._guard(p)
         with self._tx(p) as conn:
             rows = conn.execute(
-                "SELECT id, identity, reason, created_at FROM suppressions "
+                "SELECT id, identity, reason, created_at FROM suppressions sp "
+                "WHERE NOT EXISTS (SELECT 1 FROM contacts ct JOIN conversations cv "
+                "ON cv.contact_id=ct.id AND cv.tenant_id=ct.tenant_id "
+                "WHERE ct.tenant_id=sp.tenant_id AND cv.personal_contact "
+                "AND (sp.identity=ct.phone OR sp.identity=lower(ct.email))) "
                 "ORDER BY created_at DESC LIMIT 500"
             ).fetchall()
         return [

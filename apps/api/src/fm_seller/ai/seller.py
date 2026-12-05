@@ -1050,7 +1050,9 @@ def _handle_conversation(
     box: SecretBox | None = None,
 ) -> str:
     locked = conn.execute(
-        "SELECT cv.status, cv.personal_contact, cv.contact_id, cv.channel, "
+        "SELECT cv.status, EXISTS (SELECT 1 FROM conversations pv "
+        "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
+        "AND pv.personal_contact) AS personal_contact, cv.contact_id, cv.channel, "
         "ct.name, ct.phone, cc.external_id "
         "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
         "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "

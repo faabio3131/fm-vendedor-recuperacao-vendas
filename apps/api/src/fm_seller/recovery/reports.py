@@ -45,6 +45,9 @@ WITH c AS (
          (rc.opened_at AT TIME ZONE %(tz)s)::date AS day
   FROM recovery_cases rc
   WHERE rc.tenant_id = %(tenant)s AND rc.opened_at >= %(start)s AND rc.opened_at < %(end)s
+    AND NOT EXISTS (SELECT 1 FROM conversations private
+      WHERE private.tenant_id=rc.tenant_id AND private.contact_id=rc.contact_id
+      AND private.personal_contact)
 ), st AS (
   SELECT s.case_id,
          count(*) FILTER (WHERE s.status = 'sent') AS sent,
@@ -141,7 +144,9 @@ def build(
         "count(*) FILTER (WHERE m.direction = 'out') AS outbound "
         "FROM conversations cv JOIN messages m ON m.conversation_id = cv.id "
         "WHERE cv.tenant_id = %s AND m.created_at >= %s AND m.created_at < %s "
-        "GROUP BY cv.channel ORDER BY cv.channel",
+        "AND NOT EXISTS (SELECT 1 FROM conversations private "
+        "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
+        "AND private.personal_contact) GROUP BY cv.channel ORDER BY cv.channel",
         (tenant_id, lo, hi),
     ).fetchall()
     return {

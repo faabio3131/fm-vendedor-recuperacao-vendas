@@ -353,9 +353,7 @@ def test_platform_purchases_are_captured_with_no_tenant_and_hidden_from_customer
     assert seen is not None and seen["n"] == 0  # cliente nunca vê captura da plataforma
 
 
-def test_each_customer_sees_only_its_own_captures_and_only_owner_or_admin(
-    on: TestClient, env: Env
-) -> None:
+def test_each_customer_sees_only_its_own_captures_and_only_owner(on: TestClient, env: Env) -> None:
     a_tid, a_pid = connect(on, env)
     on.post(f"/v1/webhooks/cakto/{a_pid}", json=cakto("evento_a"))
     cap_a = on.get("/v1/captures").json()["items"][0]["id"]
@@ -369,6 +367,11 @@ def test_each_customer_sees_only_its_own_captures_and_only_owner_or_admin(
     env.tenant("Loja Agente", agent_email, role="agent")
     assert login(on, agent_email).status_code == 200
     assert on.get("/v1/captures").status_code == 403
+    admin_email = unique_email("admin")
+    env.invite(b_tid, admin_email, "admin")
+    assert login(on, admin_email).status_code == 200
+    assert on.get("/v1/captures").status_code == 403
+    assert on.get(f"/v1/captures/{cap_a}").status_code == 403
 
 
 def test_capture_api_shows_masked_payload_and_the_comparison(on: TestClient, env: Env) -> None:

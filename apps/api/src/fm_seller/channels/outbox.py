@@ -155,7 +155,9 @@ def _send_one(
             return False
     with db.tx(tenant_id=tenant_id) as conn:
         ctx = conn.execute(
-            "SELECT cv.channel, cv.last_inbound_at, cv.personal_contact, cv.manual_pause_until, "
+            "SELECT cv.channel, cv.last_inbound_at, EXISTS (SELECT 1 FROM conversations pv "
+            "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
+            "AND pv.personal_contact) AS personal_contact, cv.manual_pause_until, "
             "ct.phone, cc.external_id, "
             "t.status AS tenant_status, tp.status AS plan_status FROM conversations cv "
             "JOIN contacts ct ON ct.id = cv.contact_id "
