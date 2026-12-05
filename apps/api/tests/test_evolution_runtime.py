@@ -727,3 +727,20 @@ def test_mobile_event_preserves_safety_handoff_and_known_bot_receipt(
     body["data"]["messageTimestamp"] = int(time.time())
     assert client.post(url, json=body, headers=headers).status_code == 200
     assert env.sql(query, (conv,)) == [("human", None, "pediu_atendente")]
+
+
+
+def test_evolution_null_push_name_does_not_become_literal_none(
+    client: TestClient, env: Env
+) -> None:
+    tenant, instance, key = _provision(client, env)
+    data = json.loads(_event(instance))
+    data["data"]["pushName"] = None
+    response = client.post(
+        f"/v1/webhooks/evolution/{instance}",
+        content=json.dumps(data).encode(),
+        headers={"x-fm-evolution-auth": key},
+    )
+    assert response.status_code == 200
+    names = env.sql("SELECT name FROM contacts WHERE tenant_id = %s", (tenant,))
+    assert names == [("",)]

@@ -1230,6 +1230,28 @@ def _handle_conversation(
             inbound[-1]["body"], [h["body"] for h in previous_customer_rows]
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        if portfolio.contextual_av_intent(inbound[-1]["body"]) is not None:
+            previous_bot = conn.execute(
+                "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'out' "
+                "AND author = 'bot' AND status IN ('sent','delivered','read') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (conv_id,),
+            ).fetchone()
+            plans = conn.execute(
+                "SELECT key, display_name, price_monthly_cents AS price_cents, "
+                "limits->>'ai_replies_per_month' AS quota FROM plans "
+                "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
+            ).fetchall()
+            contextual = portfolio.contextual_av_reply(
+                inbound[-1]["body"], product,
+                previous_bot["body"] if previous_bot else "", offer_rows, plans,
+            )
+            if contextual is not None:
+                enqueue_text(conn, tenant_id, conv_id, "bot", contextual)
+                conn.execute(
+                    "UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,)
+                )
+                return "replied"
         selected_knowledge = portfolio.select_knowledge(portfolio_items, product)
         answer = portfolio.portfolio_reply(
             inbound[-1]["body"], product, offer_rows, selected_knowledge

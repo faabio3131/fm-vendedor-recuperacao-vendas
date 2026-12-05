@@ -194,8 +194,9 @@ def ingest_evolution(
             audio = _audio_message(msg)
             if (not isinstance(text, str) or not text.strip()) and audio is None:
                 return counts  # Unsupported media cannot fabricate a text reply.
+            push_name = data.get("pushName")
             contact_id, conv_id = upsert_conversation(
-                conn, tenant_id, phone, str(data.get("pushName", ""))[:200]
+                conn, tenant_id, phone, push_name.strip()[:200] if isinstance(push_name, str) else ""
             )
             audio_enabled = bool(
                 audio is not None
