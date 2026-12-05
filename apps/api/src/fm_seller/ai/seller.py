@@ -1633,6 +1633,21 @@ def _handle_conversation(
         enqueue_text(conn, tenant_id, conv_id, "bot", DEMO_SAFE_FALLBACK)
         conn.execute("UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,))
         return "replied"
+    # The locked conversation is bot-owned. A stale model ownership claim
+    # cannot override that fact; explicit current human requests were handled above.
+    if (
+        fm_portfolio
+        and proposal.kind == "handoff"
+        and normalize(proposal.reason or "") == "atendimento humano em curso"
+    ):
+        enqueue_text(
+            conn,
+            tenant_id,
+            conv_id,
+            "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?",
+        )
+        conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+        return "replied"
     if proposal.kind == "handoff":
         _handoff(conn, tenant_id, conv_id, proposal.reason or "modelo_pediu", notify=True)
         return "handoffs"

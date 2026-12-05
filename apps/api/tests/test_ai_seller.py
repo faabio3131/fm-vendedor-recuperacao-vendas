@@ -427,9 +427,7 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
 
 
 @pytest.mark.parametrize("greeting", ["Olá boa noite", "Nós noite", "Boa tarde"])
-def test_fm_portfolio_greeting_after_human_history(
-    s: Setup, db: Database, greeting: str
-) -> None:
+def test_fm_portfolio_greeting_after_human_history(s: Setup, db: Database, greeting: str) -> None:
     for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
         s.env.sql(
             "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
@@ -455,3 +453,26 @@ def test_fm_portfolio_greeting_after_human_history(
     assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
     assert s.conv_state() == ("human", "pediu_atendente")
     assert not model.calls
+
+
+def test_fm_portfolio_rejects_stale_model_ownership_but_not_real_handoff(
+    s: Setup, db: Database
+) -> None:
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | O que faz?", "Conhecimento sintetico"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    model = SimulatedAiModel(
+        forced=AiReply("", handoff=True, handoff_reason="atendimento humano em curso")
+    )
+    s.say("Tenho uma dúvida sobre meu negócio")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert len(model.calls) == 1
+    assert s.conv_state() == ("bot", None)
+    assert "Estou aqui para ajudar" in s.outbound()[-1][1]
+    model.forced = AiReply("", handoff=True, handoff_reason="reclamacao")
+    s.say("Estou insatisfeito com o serviço")
+    assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
+    assert s.conv_state() == ("human", "reclamacao")

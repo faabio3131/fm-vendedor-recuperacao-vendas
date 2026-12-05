@@ -94,10 +94,7 @@ def greeting_reply(messages: Sequence[str]) -> str | None:
             for period in ("bom dia", "boa tarde", "boa noite")
         }:
             return None
-    return (
-        "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. "
-        "Como posso ajudar você?"
-    )
+    return "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. Como posso ajudar você?"
 
 
 def portfolio_question(question: str) -> bool:
