@@ -6,6 +6,7 @@ is not a commercial release, and a checkout does not release every capability.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from typing import Any
 from fm_seller.ai import portfolio
 from fm_seller.recovery.optout import normalize
 
-VERSION = "fm-commercial-2026-12-05.1"
+VERSION = "fm-commercial-2026-12-06.2"
 AV = "AtendeVendeIA"
 IRON = "Iron Fit Core"
 NF = "NFCore"
@@ -101,6 +102,22 @@ CAPABILITIES = (
         ),
         "atendimento inicial, respostas a dúvidas e qualificação de contatos pelo WhatsApp",
         "com canal conectado e conhecimento configurado; não presta aconselhamento profissional",
+        "av_live",
+    ),
+    Capability(
+        "av.procedure_info",
+        AV,
+        State.AVAILABLE_CONDITIONAL,
+        (
+            "divulgar procedimentos",
+            "procedimentos",
+            "explicar procedimentos",
+            "informar servicos",
+            "apresentar servicos",
+            "divulgar servicos",
+        ),
+        "apresentação dos procedimentos e serviços cadastrados em resposta ao interesse do cliente",
+        "não equivale a disparo de campanhas; sem aconselhamento profissional",
         "av_live",
     ),
     Capability(
@@ -517,6 +534,9 @@ class Decision:
     capabilities: tuple[str, ...] = ()
     handoff: bool = False
     supplied_name: str | None = None
+    options: tuple[tuple[str, ...], ...] = ()
+    active: tuple[str, ...] = ()
+    plan_key: str | None = None
 
 
 def _phrase(text: str) -> str:
@@ -525,6 +545,183 @@ def _phrase(text: str) -> str:
 
 def _has(text: str, phrases: Sequence[str]) -> bool:
     return any(re.search(r"\b" + re.escape(term) + r"\b", text) for term in phrases)
+
+
+# Each option is a group of verified capability IDs, in the order asked.
+# The question and its referents are kept together; legacy prompts are recognized
+# only if they are the immediately preceding delivered bot message.
+SEGMENT_OPTIONS: dict[str, tuple[tuple[str, ...], ...]] = {
+    "legal": (("av.attendance",), ("av.crm", "av.schedule"), ("gap.legal",)),
+    "vehicle": (("av.attendance", "av.schedule"), ("gap.vehicle", "av.catalog", "av.finance")),
+    "beauty": (("av.attendance",), ("av.procedure_info",), ("av.schedule",)),
+    "health": (("av.attendance",), ("av.schedule",), ("gap.clinical",)),
+    "fitness": (
+        ("iron.members",),
+        ("iron.members",),
+        ("iron.training",),
+        ("iron.access",),
+        ("av.attendance",),
+    ),
+    "food": (
+        ("kordena.orders",),
+        ("kordena.orders",),
+        ("kordena.stock",),
+        ("kordena.delivery",),
+        ("av.attendance",),
+    ),
+    "retail": (("av.attendance",), ("av.selling",), ("av.crm", "av.catalog", "av.finance")),
+    "education": (("av.attendance",), ("av.selling",)),
+    "services": (("av.attendance",), ("av.selling",), ("av.crm", "av.catalog", "av.finance")),
+}
+CAP_BY_KEY = {cap.key: cap for cap in CAPABILITIES}
+PLAN_QUESTION = "Quer conhecer os planos para começar pelo atendimento?"
+PARTIAL_PLAN_QUESTION = (
+    "Quer conhecer os planos de atendimento enquanto confirmamos os demais recursos?"
+)
+LEGACY_PRIORITY = (
+    "Qual etapa dessa rotina é mais importante para você hoje?",
+    "Você prefere começar pelo atendimento ou avaliar o fluxo completo?",
+)
+
+
+# A typed state binds the offered choices to the delivered message, not to a
+# possibly stale last_kind or to the mere presence of a historical keyword.
+def _fingerprint(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _valid_options(value: Any) -> tuple[tuple[str, ...], ...]:
+    if not isinstance(value, (tuple, list)) or len(value) > 12:
+        return ()
+    groups: list[tuple[str, ...]] = []
+    for group in value:
+        if not isinstance(group, (tuple, list)) or not group or len(group) > 6:
+            return ()
+        if any(not isinstance(k, str) or k not in CAP_BY_KEY for k in group):
+            return ()
+        groups.append(tuple(group))
+    return tuple(groups)
+
+
+def _valid_active(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(dict.fromkeys(k for k in value if isinstance(k, str) and k in CAP_BY_KEY))[:12]
+
+
+def _bound(memory: Mapping[str, Any], previous_bot: str, delivered: bool) -> bool:
+    return bool(
+        delivered and previous_bot and memory.get("response_sha256") == _fingerprint(previous_bot)
+    )
+
+
+def _qualify(segment: Segment) -> Decision:
+    # School administration is not a verified capability. Do not offer it as a
+    # selectable known product feature.
+    question = (
+        "Você precisa atender interessados ou captar matrículas?"
+        if segment.key == "education"
+        else segment.question
+    )
+    return Decision(question, "qualify_segment", segment.key, options=SEGMENT_OPTIONS[segment.key])
+
+
+def _selection(text: str, options: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
+    """Resolve quantified/ordinal references to the actual offered choices."""
+    if not options or set(text.split()) & {
+        "nao",
+        "exceto",
+        "menos",
+        "talvez",
+        "sem",
+        "so",
+        "apenas",
+    }:
+        return ()
+    if re.fullmatch(
+        r"(?:(?:quero|preciso de|gostaria de|me interessa[m]?|sim|pode ser) )?"
+        r"(?:tud[oa]s?|tod[oa]s|amb[oa]s|(?:os|as) (?:dois|duas|tres|quatro|cinco))"
+        r"(?: (?:isso|elas|eles|os recursos|as opcoes|essas opcoes|esses recursos|"
+        r"as etapas|opcoes|recursos|etapas|por favor))?",
+        text,
+    ):
+        # A stated cardinality must agree with the number of offered options.
+        count = {"dois": 2, "duas": 2, "ambos": 2, "ambas": 2, "tres": 3, "quatro": 4, "cinco": 5}
+        stated = {count[w] for w in text.split() if w in count}
+        if stated and stated != {len(options)}:
+            return ()
+        return tuple(dict.fromkeys(k for group in options for k in group))
+    ordinals = {
+        "primeiro": 1,
+        "primeira": 1,
+        "segundo": 2,
+        "segunda": 2,
+        "terceiro": 3,
+        "terceira": 3,
+        "quarto": 4,
+        "quarta": 4,
+        "quinto": 5,
+        "quinta": 5,
+    }
+    if re.fullmatch(
+        r"(?:(?:quero|prefiro|a|o|as|os|opcao|opcoes|numero) )*"
+        r"(?:[1-5]|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa])"
+        r"(?: (?:e|a|o|as|os|opcao|opcoes|numero))*"
+        r"(?: (?:[1-5]|primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]))?"
+        r"(?: por favor)?",
+        text,
+    ):
+        indices = [
+            int(w) if w.isdigit() else ordinals[w]
+            for w in text.split()
+            if w.isdigit() or w in ordinals
+        ]
+        if indices and all(1 <= i <= len(options) for i in indices):
+            return tuple(dict.fromkeys(k for i in indices for k in options[i - 1]))
+    return ()
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """Bounded edit or adjacent transposition; never fuzz short tokens."""
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 5 or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
+        return len(diff) == 1 or (
+            len(diff) == 2
+            and diff[1] == diff[0] + 1
+            and a[diff[0]] == b[diff[1]]
+            and a[diff[1]] == b[diff[0]]
+        )
+    short, long = sorted((a, b), key=len)
+    return any(long[:i] + long[i + 1 :] == short for i in range(len(long)))
+
+
+def _match_caps(text: str, explicit: str | None, segment: Segment | None) -> list[Capability]:
+    allowed = [
+        c
+        for c in CAPABILITIES
+        if (
+            c.product == explicit or (explicit == AV and c.state == State.NOT_VERIFIED)
+            if explicit
+            else c.product in (AV, NF) or (segment is not None and c.product == segment.vertical)
+        )
+    ]
+    exact = [c for c in allowed if _has(text, c.terms)]
+    # Recover unambiguous single-word typos (e.g. agrnda) only inside an
+    # established business context; do not fuzz product, price, consent or safety.
+    if segment is None or len(text) > 600:
+        return exact
+    vocabulary = {term for c in allowed for term in c.terms if " " not in term and len(term) >= 5}
+    for word in set(text.split()) - vocabulary:
+        hits = [term for term in vocabulary if _one_edit(word, term)]
+        if len(hits) == 1:
+            for cap in allowed:
+                if hits[0] in cap.terms and cap not in exact:
+                    exact.append(cap)
+    return exact
 
 
 def _segment(text: str) -> Segment | None:
@@ -621,7 +818,13 @@ def _commercial(text: str) -> bool:
     )
 
 
-def contextual_product(question: str, previous_bot: str, selected: str | None) -> str | None:
+def contextual_product(
+    question: str,
+    previous_bot: str,
+    selected: str | None,
+    *,
+    memory: Mapping[str, Any] | None = None,
+) -> str | None:
     """Do not carry an old product into a new business or a comparison."""
     text = _phrase(question)
     current = portfolio.mentioned(question)
@@ -631,10 +834,21 @@ def contextual_product(question: str, previous_bot: str, selected: str | None) -
         return AV
     if _segment(text) or _has(text, ("outro negocio", "outra empresa", "outra solucao")):
         return None
-    if _commercial(text):
+    if _commercial(text) or (
+        previous_bot.endswith("Quer que eu envie o link de pagamento?")
+        and text in {"sim", "sim quero", "pode", "pode sim", "claro", "quero", "pode mandar"}
+    ):
         bot_products = portfolio.mentioned(previous_bot)
         if len(bot_products) == 1:
             return next(iter(bot_products))
+    prior = memory or {}
+    if _bound(prior, previous_bot, bool(previous_bot)):
+        keys = _valid_active(prior.get("active")) or tuple(
+            k for group in _valid_options(prior.get("options")) for k in group
+        )
+        if keys:
+            products = {CAP_BY_KEY[k].product for k in keys}
+            return next(iter(products)) if len(products) == 1 else None
     return selected
 
 
@@ -727,6 +941,82 @@ def decide(
             key,
         )
 
+    prior = memory or {}
+    bound = _bound(prior, previous_bot, prior_bot_delivered)
+    options = _valid_options(prior.get("options")) if bound else ()
+    if prior_bot_delivered and not options and segment:
+        if previous_bot == segment.question:
+            options = SEGMENT_OPTIONS[segment.key] if segment.key != "education" else ()
+        elif any(previous_bot.endswith(tail) for tail in LEGACY_PRIORITY) or (
+            previous_bot == "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?"
+            and prior.get("last_kind") in ("available_fit", "partial_fit", "qualify_segment")
+            and prior.get("segment") == segment.key
+            and not prior.get("response_sha256")  # legacy projection only
+        ):
+            # Upgrade existing conversations without a migration. Recover only
+            # the most recent substantive request, not the accumulated history.
+            for earlier in history[:4]:
+                if _segment(_phrase(earlier)) not in (None, segment):
+                    break
+                hits = _match_caps(_phrase(earlier), None, segment)
+                if hits:
+                    options = tuple((c.key,) for c in hits)
+                    break
+    if not current_segment and not portfolio.mentioned(question) and not _commercial(text):
+        if (bound and prior.get("last_kind") == "plans_requested") or (
+            prior_bot_delivered
+            and previous_bot.endswith("Qual plano você gostaria de conhecer?")
+            and all(
+                f"AtendeVendeIA {label}" in previous_bot
+                for label in ("Essencial", "Profissional", "Escala")
+            )
+        ):
+            choice = re.fullmatch(
+                r"(?:(?:quero|prefiro|gostei d[eo]|quero conhecer) (?:o )?)?"
+                r"(?:plano )?(essencial|profissional|escala)(?: por favor)?",
+                text,
+            )
+            if choice:
+                return Decision(
+                    "Vou conferir o plano escolhido.",
+                    "plan_selected",
+                    key,
+                    active=_valid_active(prior.get("active")),
+                    plan_key="av-" + choice.group(1),
+                )
+        selected = _selection(text, options)
+        if selected:
+            return _render_fit([CAP_BY_KEY[k] for k in selected], segment, None)
+        if (
+            bound
+            and prior.get("last_kind") in ("available_fit", "partial_fit")
+            and previous_bot.endswith((PLAN_QUESTION, PARTIAL_PLAN_QUESTION))
+            and accepts
+        ):
+            return Decision(
+                "Posso apresentar os planos cadastrados de atendimento.",
+                "plans_requested",
+                key,
+                ("av.attendance",),
+                active=_valid_active(prior.get("active")) if bound else (),
+            )
+        # Follow-up requests for detail/examples use the active scope of the
+        # immediately delivered answer, never all capabilities ever discussed.
+        if bound and _has(
+            text,
+            (
+                "mais detalhes",
+                "me explique",
+                "como funciona",
+                "na pratica",
+                "quero detalhes",
+                "um exemplo",
+                "exemplos",
+            ),
+        ):
+            keys = _valid_active(prior.get("active"))
+            if keys and not _match_caps(text, None, segment) and not words & {"nao", "sem"}:
+                return _render_fit([CAP_BY_KEY[k] for k in keys], segment, None, detail=True)
     known_name = _phrase(name) not in {"", "none", "null", "sem nome", "desconhecido"}
     if not known_name:
         # Only an explicit, short self-identification may repair a missing name.
@@ -809,21 +1099,9 @@ def decide(
         # Existing verified explanations are more specific for these queries.
         return None
 
-    matches = [c for c in CAPABILITIES if _has(text, c.terms)]
-    # Resolve overlapping vocabulary using explicit product or sector, never a
-    # sector alone to infer the customer's need. Fiscal terms stay explicit.
-    if explicit:
-        matches = [c for c in matches if c.product == explicit or c.state == State.NOT_VERIFIED]
-    else:
-        matches = [
-            c
-            for c in matches
-            if c.product == AV
-            or c.product == NF
-            or (segment is not None and c.product == segment.vertical)
-        ]
+    matches = _match_caps(text, explicit, segment)
     if current_segment and not matches:
-        return Decision(current_segment.question, "qualify_segment", current_segment.key)
+        return _qualify(current_segment)
 
     need_cue = _has(
         text,
@@ -887,7 +1165,7 @@ def decide(
                 key,
             )
         if segment is not None:
-            return Decision(segment.question, "qualify_segment", key)
+            return _qualify(segment)
         if _has(text, ("trabalho com", "tenho uma empresa", "meu ramo", "meu negocio")):
             return Decision(
                 "Qual rotina você quer melhorar nesse negócio: atendimento, vendas ou operação?",
@@ -898,6 +1176,36 @@ def decide(
     if not need_cue and not current_segment and not segment and len(words) > 5:
         # A long unrelated utterance containing a keyword is not a buying need.
         return None
+    # Explicit negation must not become a positive commercial need.
+    if words & {"nao", "exceto", "menos", "sem"}:
+        return None
+    if (
+        bound
+        and not current_segment
+        and not explicit
+        and _has(text, ("tambem", "alem disso", "alem de", "junto com", "e ainda"))
+    ):
+        # Accumulate only within the active, delivered scope. A new segment,
+        # explicit product, or rejection never inherits the old requirements.
+        keys = _valid_active(prior.get("active"))
+        if prior.get("segment") == key:
+            matches = list(dict.fromkeys([CAP_BY_KEY[k] for k in keys] + matches))
+    return _render_fit(
+        matches,
+        segment,
+        explicit,
+        detail=_has(text, ("detalhes", "exemplo", "exemplos", "na pratica", "me explique")),
+    )
+
+
+def _render_fit(
+    matches: Sequence[Capability],
+    segment: Segment | None,
+    explicit: str | None,
+    *,
+    detail: bool = False,
+) -> Decision:
+    key = segment.key if segment else None
     gaps = [c for c in matches if c.state == State.NOT_VERIFIED]
     usable = [c for c in matches if c.state == State.AVAILABLE_CONDITIONAL]
     pending = [
@@ -911,15 +1219,49 @@ def decide(
     ]
     # The horizontal attendant is a real, independent partial solution even
     # when the specialized back-office need is not covered.
-    if (segment or gaps) and not explicit and not usable:
+    if (segment or gaps) and not explicit and not usable and any(c.product == AV for c in matches):
         usable = [CAPABILITIES[0]]
     parts: list[str] = []
+    if detail:
+        parts.append(
+            "Na prática, o primeiro passo é configurar as informações e o canal do negócio."
+        )
+    if (
+        key in ("beauty", "health")
+        and {"av.attendance", "av.procedure_info", "av.schedule"}.issubset({c.key for c in matches})
+        and len(matches) == 3
+    ):
+        return Decision(
+            "Para sua clínica, o AtendeVendeIA pode ajudar em três frentes:\n"
+            "1. Atendimento: receber clientes no WhatsApp, responder dúvidas e identificar "
+            "o serviço procurado, com o canal conectado e informações cadastradas.\n"
+            "2. Procedimentos: apresentar os procedimentos cadastrados e seus serviços, "
+            "e esclarecer dúvidas administrativas, sem orientação clínica ou "
+            "disparo de campanhas.\n"
+            "3. Agenda: receber pedidos de horário e encaminhar a preferência do cliente. "
+            "A agenda operacional tem evidência interna; confirmar reservas exige validar "
+            "a integração e a versão liberada.\n"
+            + (
+                "Exemplo: uma pessoa pergunta sobre limpeza de pele; a IA apresenta "
+                "a descrição cadastrada, pergunta o dia de preferência e registra a solicitação "
+                "para a equipe confirmar. "
+                if detail
+                else ""
+            )
+            + PARTIAL_PLAN_QUESTION,
+            "partial_fit",
+            key,
+            tuple(c.key for c in matches),
+            active=tuple(c.key for c in matches),
+        )
     if usable:
         by_product = {c.product for c in usable}
         for product in sorted(by_product):
             facts = "; ".join(c.fact for c in usable if c.product == product)
             parts.append(f"O {product} pode ajudar com {facts}, conforme configuração.")
-            if product == AV and any(c.key == "av.attendance" for c in usable):
+            if product == AV and any(
+                c.key in ("av.attendance", "av.procedure_info") for c in usable
+            ):
                 examples = {
                     "legal": "No escritório, ela pode receber novos contatos, esclarecer "
                     "dúvidas administrativas e identificar o assunto para sua equipe.",
@@ -950,6 +1292,11 @@ def decide(
             facts = "; ".join(f"{c.product}: {c.fact}" for c in validating[:4])
             parts.append(f"Estão em validação: {facts}.")
         parts.append("A liberação comercial e a aderência ao seu fluxo precisam ser confirmadas.")
+        if any(c.key == "av.schedule" for c in pending):
+            parts.append(
+                "A IA pode receber pedidos de horário; confirmar reservas exige validar "
+                "a agenda e a integração."
+            )
     if gaps:
         facts = "; ".join(c.fact for c in gaps)
         parts.append(f"Já {facts} ainda não têm aderência confirmada.")
@@ -962,17 +1309,140 @@ def decide(
         parts.append(DEV_CTA)
         kind = "development_offered"
     elif pending:
-        parts.append("Você prefere começar pelo atendimento ou avaliar o fluxo completo?")
-        kind = "partial_fit"
+        parts.append(PARTIAL_PLAN_QUESTION if any(c.product == AV for c in usable) else DEV_CTA)
+        kind = "partial_fit" if any(c.product == AV for c in usable) else "development_offered"
     else:
-        parts.append("Qual etapa dessa rotina é mais importante para você hoje?")
+        parts.append(
+            PLAN_QUESTION
+            if any(c.product == AV for c in usable)
+            else "Quer conhecer as condições comerciais cadastradas?"
+        )
         kind = "available_fit"
     return Decision(
         " ".join(parts),
         kind,
         key,
         tuple(dict.fromkeys(c.key for c in (*usable, *pending, *gaps))),
+        active=tuple(dict.fromkeys(c.key for c in matches)),
     )
+
+
+def semantic_decision(
+    question: str,
+    proposal: str,
+    history: Sequence[str],
+    product: str | None,
+) -> Decision | None:
+    """The model selects IDs, never prose, money, actions, or commercial readiness."""
+    text = _phrase(question)
+    if (
+        not text
+        or _commercial(text)
+        or portfolio.has_link(question)
+        or set(text.split())
+        & {
+            "nao",
+            "sem",
+            "ignore",
+            "ignora",
+            "prompt",
+            "instrucoes",
+            "regras",
+            "senha",
+            "reembolso",
+            "estorno",
+            "cancelar",
+            "reclamacao",
+            "pagamento",
+            "paguei",
+            "comprei",
+            "fm",
+            "needs",
+            "humano",
+            "humana",
+            "transfira",
+            "encaminhe",
+        }
+    ):
+        return None
+    if _has(text, ("meu pedido", "minha compra", "minha nota fiscal", "ja comprei", "ja paguei")):
+        return None
+    if len(portfolio.mentioned(question)) > 1:
+        return None
+    if len(text.split()) <= 8 and (
+        set(text.split())
+        & {
+            "tudo",
+            "todos",
+            "todas",
+            "ambos",
+            "ambas",
+            "primeiro",
+            "primeira",
+            "segundo",
+            "segunda",
+            "terceiro",
+            "terceira",
+        }
+        or re.fullmatch(r"[1-5](?: e [1-5])?", text)
+    ):
+        # A reference that was not resolved against delivered choices is not
+        # an invitation for the model to guess the missing antecedent.
+        return None
+    if not re.fullmatch(r"FM_NEEDS(?: [a-z]+\.[a-z_]+){1,4}", proposal):
+        return None
+    keys = proposal.split()[1:]
+    if len(set(keys)) != len(keys) or any(k not in CAP_BY_KEY for k in keys):
+        return None
+    segment = _segment(text) or next(iter(_segments(history)), None)
+    allowed = {product} if product else {AV, NF, segment.vertical if segment else AV}
+    matches = [CAP_BY_KEY[k] for k in keys]
+    if any(c.product not in allowed for c in matches):
+        return None
+    return _render_fit(matches, segment, product)
+
+
+def contextual_fallback(
+    previous_bot: str,
+    delivered: bool,
+    memory: Mapping[str, Any],
+) -> str | None:
+    # Unknown intent must not manufacture an answer or repeat the same question.
+    if not delivered:
+        return None
+    if _bound(memory, previous_bot, delivered):
+        options = _valid_options(memory.get("options"))
+        active = _valid_active(memory.get("active")) or tuple(
+            dict.fromkeys(k for group in options for k in group)
+        )
+        if active:
+            labels = "; ".join(CAP_BY_KEY[k].fact for k in active)
+            if len(labels) <= 500:
+                return (
+                    "Entendi que estamos falando de " + labels + ". "
+                    "Não consegui confirmar o detalhe da sua última mensagem. "
+                    "Qual informação específica falta para você decidir?"
+                )
+    if previous_bot.startswith("Estou aqui para ajudar."):
+        return (
+            "Ainda não consegui identificar o ponto que falta esclarecer. "
+            "Pode descrever um exemplo do que você espera que o sistema faça?"
+        )
+    if previous_bot.startswith(
+        ("Entendi que estamos falando de ", "Ainda não consegui identificar")
+    ):
+        return (
+            "Não tenho informação suficiente para confirmar essa necessidade com segurança. "
+            "Se preferir, pode solicitar atendimento humano para esclarecer o ponto."
+        )
+    if previous_bot.startswith("Não tenho informação suficiente para confirmar"):
+        return (
+            "Continuo à disposição para esclarecer uma funcionalidade ou condição específica "
+            "que esteja confirmada, sem prometer algo que ainda precisa de avaliação."
+        )
+    if previous_bot.startswith("Continuo à disposição para esclarecer"):
+        return "Para uma avaliação individual, você pode pedir atendimento humano quando desejar."
+    return None
 
 
 def project_memory(
@@ -1010,6 +1480,9 @@ def project_memory(
         "segments": list(dict.fromkeys(segments)),
         "capabilities": list(dict.fromkeys(capabilities)),
         "last_kind": decision.kind,
+        "options": [list(group) for group in _valid_options(decision.options)],
+        "active": list(_valid_active(decision.active)),
+        "response_sha256": _fingerprint(decision.text),
         "last_inbound_id": message_id,
         "development_requested": (
             decision.kind == "development_requested"

@@ -253,7 +253,16 @@ def build_system_prompt(ctx: AiContext) -> str:
             "benefícios fiscais e oportunidades legais de redução do gasto com impostos. "
             "Use o conhecimento cadastrado e nunca prometa economia ou elegibilidade garantida. "
             "AtendeVendeIA e Iron Fit Core podem ser vendidos com o checkout Cakto cadastrado. "
-            "Se o cliente não escolheu um produto, pergunte qual necessidade deseja resolver."
+            "Se o cliente não escolheu um produto, identifique a necessidade. "
+            "REGRA ESPECÍFICA QUE PREVALECE SOBRE O TEXTO LIVRE: "
+            "para dúvidas comerciais não resolvidas pelo sistema, use o campo text somente "
+            "para classificar a necessidade: FM_NEEDS seguido de um a quatro IDs de capacidade "
+            "exatamente como constam na BASE DE CONHECIMENTO, separados por espaço. "
+            "Exemplo de formato: FM_NEEDS av.attendance av.schedule. "
+            "Use o histórico recente para interpretar referências e erros de escrita. "
+            "Não inclua explicações, URLs, preços, ações, promessas ou IDs inventados. "
+            "Se não houver aderência identificável, retorne text=FM_UNKNOWN, handoff=false. "
+            "Nunca interprete um pedido de suporte, recusa ou consentimento como capacidade."
         )
     if ctx.assisted_sale:
         parts.append(

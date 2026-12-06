@@ -15,7 +15,7 @@ import logging
 import re
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1232,6 +1232,10 @@ def _handle_conversation(
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
     product = None
+    previous_customer: list[str] = []
+    fm_delivered_bot = ""
+    delivered = False
+    memory: Mapping[str, Any] = {}
     if fm_portfolio:
         greeting = portfolio.greeting_reply([row["body"] for row in inbound])
         if greeting is not None:
@@ -1261,11 +1265,13 @@ def _handle_conversation(
             and previous_out["status"] in ("sent", "delivered", "read")
         )
         previous_bot_text = str(previous_out["body"]) if delivered and previous_out else ""
+        fm_delivered_bot = previous_bot_text
         memory = locked["fm_commercial_context"]
         product = commercial.contextual_product(
             inbound[-1]["body"],
             previous_bot_text,
             portfolio.select_product(inbound[-1]["body"], previous_customer),
+            memory=memory,
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
         decision = commercial.decide(
@@ -1283,6 +1289,22 @@ def _handle_conversation(
             ),
         )
         if decision is not None:
+            if decision.kind in ("plans_requested", "plan_selected"):
+                plans = conn.execute(
+                    "SELECT key, display_name, price_monthly_cents AS price_cents, "
+                    "limits->>'ai_replies_per_month' AS quota FROM plans "
+                    "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
+                ).fetchall()
+                listing = (
+                    portfolio.av_plan_choice_reply(decision.plan_key, offer_rows, plans)
+                    if decision.plan_key is not None
+                    else portfolio.contextual_av_reply(
+                        "cotação dos planos", commercial.AV, previous_bot_text, offer_rows, plans
+                    )
+                )
+                decision = replace(
+                    decision, text=listing or "Preciso confirmar os dados dos planos."
+                )
             projection = commercial.project_memory(memory, decision, str(inbound[-1]["id"]))
             conn.execute(
                 "UPDATE conversations SET fm_commercial_context=%s, last_message_at=now() "
@@ -1625,7 +1647,9 @@ def _handle_conversation(
             (conv_id,),
         ).fetchone()
         strict_iron = fm_portfolio and product == "Iron Fit Core"
-        previous_bot_text = last_out["body"] if last_out else ""
+        previous_bot_text = (
+            fm_delivered_bot if fm_portfolio else (last_out["body"] if last_out else "")
+        )
         closing_generic = (
             None
             if strict_iron
@@ -1674,7 +1698,8 @@ def _handle_conversation(
     # remain governed by outbound/trial metering in the canonical outbox.
     if not model.available:
         if fm_portfolio:
-            enqueue_text(conn, tenant_id, conv_id, "bot", FM_TECHNICAL_FALLBACK)
+            fallback = commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
+            enqueue_text(conn, tenant_id, conv_id, "bot", fallback or FM_TECHNICAL_FALLBACK)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
         _handoff(conn, tenant_id, conv_id, "ia_indisponivel", notify=False)
@@ -1725,7 +1750,8 @@ def _handle_conversation(
     if proposal.failed:
         usage.record(conn, tenant_id, tz, ok=False)
         if fm_portfolio:
-            enqueue_text(conn, tenant_id, conv_id, "bot", FM_TECHNICAL_FALLBACK)
+            fallback = commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
+            enqueue_text(conn, tenant_id, conv_id, "bot", fallback or FM_TECHNICAL_FALLBACK)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
         # Falha técnica não é motivo para tirar a conversa da automação: avisa o cliente e
@@ -1759,7 +1785,10 @@ def _handle_conversation(
             _handoff(conn, tenant_id, conv_id, verified_reason, notify=True)
             return "handoffs"
         fallback = (
-            FM_TECHNICAL_FALLBACK if proposal.reason == "resposta_invalida" else FM_CLARIFY_FALLBACK
+            FM_TECHNICAL_FALLBACK
+            if proposal.reason == "resposta_invalida"
+            else commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
+            or FM_CLARIFY_FALLBACK
         )
         enqueue_text(conn, tenant_id, conv_id, "bot", fallback)
         conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
@@ -1771,7 +1800,24 @@ def _handle_conversation(
     # commercial condition. FM product facts and offers must have passed the
     # deterministic paths above. The model may propose a verified service handoff
     # (handled above); otherwise use a neutral qualification question.
-    text = FM_CLARIFY_FALLBACK if fm_portfolio else proposal.text
+    if fm_portfolio:
+        interpreted = commercial.semantic_decision(
+            inbound[-1]["body"], proposal.text, previous_customer, product
+        )
+        if interpreted is not None:
+            projection = commercial.project_memory(memory, interpreted, str(inbound[-1]["id"]))
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context=%s WHERE id=%s AND tenant_id=%s",
+                (Jsonb(projection), conv_id, tenant_id),
+            )
+            text = interpreted.text
+        else:
+            text = (
+                commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
+                or FM_CLARIFY_FALLBACK
+            )
+    else:
+        text = proposal.text
     enqueue_text(conn, tenant_id, conv_id, "bot", text)
     conn.execute("UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,))
     return "replied"

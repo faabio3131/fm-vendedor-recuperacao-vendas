@@ -41,3 +41,28 @@ demo ou outros SaaS. Nenhum acesso em runtime aos repositórios de origem.
 
 A construção e a CI não provam publicação ou envio real. A migration e o deploy
 de produção exigem autorização específica do Diretor conforme AGENTS.md.
+
+
+## Continuidade contextual V1.1 (PR-2)
+
+A projeção JSONB existente passa a separar capacidades históricas, necessidades
+ativas e opções realmente apresentadas, vinculadas pelo SHA-256 da resposta
+entregue. Quantificadores e ordinais resolvem os grupos da pergunta anterior;
+uma resposta não entregue, troca de contexto ou recusa não autoriza seleção.
+Conversas legadas são reconciliadas apenas a partir da pergunta anterior e
+necessidades explícitas recentes. Correção de digitação é limitada a vocabulário
+de capacidades inequívoco, sem flexibilizar preço, consentimento ou checkout.
+
+O modelo já existente pode classificar necessidades em IDs da autoridade
+versionada, sem publicar texto livre. O sistema valida IDs e escopo e renderiza
+somente fatos com os respectivos limites. A classificação não autoriza ações,
+preço, link, transferência ou liberação comercial. A chamada usa a mesma
+contabilização e as mesmas travas; a seleção contextual funciona sem modelo.
+A confirmação de interesse nos planos leva ao catálogo canônico, com preços e
+franquias reconciliados; nenhuma cobrança é criada. Agenda operacional continua
+condicionada à validação, distinta de receber pedidos de horário.
+
+Sem migration nova: reutiliza a projeção limitada existente, RLS e outbox.
+Preservados os limites de resposta, opt-out, handoff, isolamento e política de
+venda (AtendeVendeIA/Iron Fit; NFCore/Kordena informativos). Testes sintéticos
+não equivalem a aceite real do WhatsApp após publicação.

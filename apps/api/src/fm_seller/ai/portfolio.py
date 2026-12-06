@@ -374,10 +374,38 @@ def contextual_av_reply(
         product = "AtendeVendeIA"
     if product != "AtendeVendeIA":
         return None
+    verified = _verified_av_plans(offers, plans)
+    if verified is None:
+        return "Preciso confirmar os dados dos planos antes de informar a cotação."
+    if intent == "quote":
+        lines = []
+        for name, cents, quota in verified:
+            pretty_quota = f"{quota:,}".replace(",", ".")
+            lines.append(f"{name}: {format_brl(cents)}/mês — {pretty_quota} respostas de IA/mês.")
+        return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"
+    numbers = set(re.findall(r"\b\d+\b", normalize(question)))
+    chosen = [(name, quota) for name, _, quota in verified if str(quota) in numbers]
+    if len(chosen) != 1:
+        return "Qual franquia mensal você quer que eu exemplifique?"
+    name, quota = chosen[0]
+    pretty = f"{quota:,}".replace(",", ".")
+    return (
+        f"No {name}, a franquia mensal é de {pretty} respostas de IA. "
+        "Por exemplo, em uma clínica: Cliente: Quais horários estão disponíveis? "
+        "IA: Posso verificar os horários. Qual dia você prefere? "
+        "Essa é uma resposta gerada pela IA; a pergunta do cliente não é uma resposta da IA. "
+        "Quer ver outro exemplo de atendimento?"
+    )
+
+
+def _verified_av_plans(
+    offers: Sequence[Mapping[str, Any]],
+    plans: Sequence[Mapping[str, Any]],
+) -> list[tuple[str, int, int]] | None:
     by_key = {str(p.get("key")): p for p in plans}
     expected = ("av-essencial", "av-profissional", "av-escala")
     if len(plans) != 3 or set(by_key) != set(expected):
-        return "Preciso confirmar os dados dos planos antes de informar a cotação."
+        return None
     verified: list[tuple[str, int, int]] = []
     for key in expected:
         plan = by_key[key]
@@ -397,24 +425,25 @@ def contextual_av_reply(
             or len(matches) != 1
             or matches[0].get("price_cents") != cents
         ):
-            return "Preciso confirmar os dados dos planos antes de informar a cotação."
+            return None
         verified.append((name, cents, int(quota_text)))
-    if intent == "quote":
-        lines = []
-        for name, cents, quota in verified:
-            pretty_quota = f"{quota:,}".replace(",", ".")
-            lines.append(f"{name}: {format_brl(cents)}/mês — {pretty_quota} respostas de IA/mês.")
-        return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"
-    numbers = set(re.findall(r"\b\d+\b", normalize(question)))
-    chosen = [(name, quota) for name, _, quota in verified if str(quota) in numbers]
-    if len(chosen) != 1:
-        return "Qual franquia mensal você quer que eu exemplifique?"
-    name, quota = chosen[0]
-    pretty = f"{quota:,}".replace(",", ".")
+    return verified
+
+
+def av_plan_choice_reply(
+    plan_key: str,
+    offers: Sequence[Mapping[str, Any]],
+    plans: Sequence[Mapping[str, Any]],
+) -> str:
+    """A selected plan is an explanation, not authorization to send checkout."""
+    keys = ("av-essencial", "av-profissional", "av-escala")
+    verified = _verified_av_plans(offers, plans)
+    if verified is None or plan_key not in keys:
+        return "Preciso confirmar os dados desse plano antes de informar as condições."
+    name, cents, quota = verified[keys.index(plan_key)]
+    pretty_quota = f"{quota:,}".replace(",", ".")
     return (
-        f"No {name}, a franquia mensal é de {pretty} respostas de IA. "
-        "Por exemplo, em uma clínica: Cliente: Quais horários estão disponíveis? "
-        "IA: Posso verificar os horários. Qual dia você prefere? "
-        "Essa é uma resposta gerada pela IA; a pergunta do cliente não é uma resposta da IA. "
-        "Quer ver outro exemplo de atendimento?"
+        f"O {name} custa {format_brl(cents)}/mês, com {pretty_quota} respostas de IA mensais. "
+        "A franquia conta respostas geradas pela IA, não clientes. "
+        "Quer que eu envie o link de pagamento?"
     )
