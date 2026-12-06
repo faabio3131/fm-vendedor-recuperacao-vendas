@@ -21,6 +21,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fm_seller.channels.whatsapp import upsert_conversation
+from fm_seller.contact_names import clean_name, first_name
 from fm_seller.db import Conn, Database
 from fm_seller.events import normalize as n
 from fm_seller.events.normalize import CheckoutEvent
@@ -112,6 +113,7 @@ def _is_suppressed(conn: Conn, tenant_id: uuid.UUID, phone: str | None, email: s
 def _upsert_contact(
     conn: Conn, tenant_id: uuid.UUID, name: str, phone: str | None, email: str | None
 ) -> uuid.UUID:
+    name = clean_name(name)
     found = conn.execute(
         "SELECT id FROM contacts WHERE tenant_id = %s AND "
         "(phone = %s OR (%s::text IS NOT NULL AND lower(email) = %s))",
@@ -130,10 +132,11 @@ def _upsert_contact(
         ).fetchone()
     assert found is not None
     contact_id: uuid.UUID = found["id"]
-    if name:
-        conn.execute(
-            "UPDATE contacts SET name = %s WHERE id = %s AND name = ''", (name[:200], contact_id)
-        )
+    conn.execute(
+        "UPDATE contacts SET name = %s WHERE id = %s "
+        "AND (name IS NULL OR lower(trim(name)) IN ('','none','null','undefined','sem nome'))",
+        (name[:200], contact_id),
+    )
     return contact_id
 
 
@@ -316,7 +319,7 @@ _VAR = re.compile(r"\{(nome|produto|valor|link)\}")
 
 def _values(name: str, product: str, cents: int, link: str | None) -> dict[str, str]:
     return {
-        "nome": (name.split()[:1] or ["cliente"])[0].title(),
+        "nome": first_name(name).title(),
         "produto": product or "sua compra",
         "valor": format_brl(cents),
         "link": link or "",
@@ -325,6 +328,9 @@ def _values(name: str, product: str, cents: int, link: str | None) -> dict[str, 
 
 def render(body: str, *, name: str, product: str, cents: int, link: str | None) -> str:
     values = _values(name, product, cents, link)
+    if not values["nome"]:
+        # Remove the optional name and its greeting separator, not the greeting.
+        body = re.sub(r",?[ \t]*\{nome\}", "", body)
     return _VAR.sub(lambda m: values[m.group(1)], body).strip()
 
 
@@ -677,15 +683,18 @@ def _check(conn: Conn, box: SecretBox, step: _Step, now: datetime) -> _Decision 
         return ("skipped", "skipped", "credencial_ilegivel", None)
     config["__provider"] = provider
 
+    # Approved Meta templates require nonempty positional parameters. Preserve
+    # the approved text with a neutral salutation, never a fabricated name.
+    name = clean_name(ctx["name"]) or ("cliente" if provider == "whatsapp_cloud" else "")
     body = render(
         tpl["body"],
-        name=ctx["name"],
+        name=name,
         product=ctx["product_name"],
         cents=ctx["amount_cents"],
         link=ctx["payment_url"],
     )
     _, names = to_meta(tpl["body"])
-    values = _values(ctx["name"], ctx["product_name"], ctx["amount_cents"], ctx["payment_url"])
+    values = _values(name, ctx["product_name"], ctx["amount_cents"], ctx["payment_url"])
     message = OutboundMessage(
         step.tenant_id,
         ctx["phone"],

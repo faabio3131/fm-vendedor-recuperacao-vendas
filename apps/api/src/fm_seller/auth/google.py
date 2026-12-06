@@ -12,6 +12,7 @@ from typing import Any, Protocol
 
 import jwt
 
+from fm_seller.contact_names import clean_name
 from fm_seller.errors import AppError, unauthorized
 
 GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
@@ -70,7 +71,7 @@ class JwksGoogleVerifier:
             sub=str(claims["sub"]),
             email=email,
             email_verified=bool(claims.get("email_verified", False)),
-            name=str(claims.get("name", "")),
+            name=clean_name(claims.get("name")),
         )
 
 
@@ -82,7 +83,7 @@ class SimulatedGoogleVerifier:
         if len(parts) != 5 or parts[0] != "sim":
             raise unauthorized("Token de login simulado inválido.")
         return GoogleIdentity(
-            sub=parts[1], email=parts[2], name=parts[3], email_verified=parts[4] == "1"
+            sub=parts[1], email=parts[2], name=clean_name(parts[3]), email_verified=parts[4] == "1"
         )
 
 

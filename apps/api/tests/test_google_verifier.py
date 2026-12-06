@@ -65,3 +65,9 @@ def test_invalid_tokens_are_rejected(token: str) -> None:
 def test_client_id_is_required() -> None:
     with pytest.raises(ValueError):
         JwksGoogleVerifier("")
+
+
+def test_google_missing_name_is_not_stringified() -> None:
+    for value in (None, 123, " None ", "NULL", "undefined", "Sem Nome", ""):
+        assert _verifier().verify(_token(name=value)).name == ""
+    assert _verifier().verify(_token(name=" Pessoa Teste ")).name == "Pessoa Teste"

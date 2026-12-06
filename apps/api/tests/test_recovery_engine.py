@@ -427,3 +427,20 @@ def test_single_contact_pilot_recovery_never_claims_other_contacts(ctx: Ctx) -> 
         "scheduled",
         "scheduled",
     ]
+
+
+def test_recovery_contact_and_greeting_discard_missing_names(ctx: Ctx) -> None:
+    from fm_seller.recovery.engine import _upsert_contact, render
+
+    with ctx.db.tx(tenant_id=ctx.tid) as conn:
+        contact_id = _upsert_contact(conn, ctx.tid, " None ", PHONE, None)
+        row = conn.execute("SELECT name FROM contacts WHERE id=%s", (contact_id,)).fetchone()
+        assert row is not None and row["name"] == ""
+        conn.execute("UPDATE contacts SET name='undefined' WHERE id=%s", (contact_id,))
+        assert _upsert_contact(conn, ctx.tid, "Pessoa Teste", PHONE, None) == contact_id
+        row = conn.execute("SELECT name FROM contacts WHERE id=%s", (contact_id,)).fetchone()
+        assert row is not None and row["name"] == "Pessoa Teste"
+    for name in ("None", " NULL ", "undefined", "sem nome", ""):
+        assert render("Olá, {nome}! Tudo bem?", name=name, product="", cents=0, link=None) == (
+            "Olá! Tudo bem?"
+        )

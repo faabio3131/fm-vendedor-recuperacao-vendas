@@ -308,3 +308,11 @@ def test_thinking_tokens_count_as_output_for_the_cost_limit() -> None:
     }
     reply = Fake(httpx.Response(200, json=data)).model().reply(ctx(("customer", "oi")))
     assert (reply.tokens_in, reply.tokens_out) == (10, 45)
+
+
+def test_prompt_does_not_interpolate_placeholder_contact_name() -> None:
+    for name in ("None", " NULL ", "undefined", "sem nome", ""):
+        prompt = build_system_prompt(AiContext("", name, (OFFER,), (("customer", "oi"),)))
+        assert "Nome do cliente:" not in prompt
+        assert "Cumprimente sem nome" in prompt
+    assert "Nome do cliente: Ana" in build_system_prompt(ctx())

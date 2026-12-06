@@ -7,6 +7,7 @@ import { RecoveryFollowups } from "@/components/RecoveryFollowups";
 import {
   api,
   brl,
+  displayName,
   type ImportResult,
   type RecoveryCase,
   type RecoverySequence,
@@ -673,7 +674,7 @@ function Cases({ version, onChange }: { version: number; onChange: () => void })
               {cases.map((c) => (
                 <tr key={c.id}>
                   <td>
-                    {c.contact.name || "—"} {c.contact.phone}
+                    {displayName(c.contact.name, c.contact.phone)} {displayName(c.contact.name, c.contact.phone) !== displayName("", c.contact.phone) && c.contact.phone}
                   </td>
                   <td>{c.product || "—"}</td>
                   <td title={TRIGGERS[c.trigger] ?? c.trigger}>{SOURCE[c.source] ?? c.source}</td>

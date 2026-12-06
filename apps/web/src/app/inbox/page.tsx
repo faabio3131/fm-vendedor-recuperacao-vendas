@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Shell, useMe } from "@/components/Shell";
-import { api, type Channel, type ConversationDetail, type ConversationRow } from "@/lib/api";
+import { api, displayName, type Channel, type ConversationDetail, type ConversationRow } from "@/lib/api";
 
 const CHANNEL: Record<Channel, string> = { whatsapp: "WhatsApp", messenger: "Messenger", instagram: "Instagram" };
 
@@ -105,7 +105,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
     <div className="card">
       <div className="top" style={{ marginBottom: 8 }}>
         <div>
-          <strong>{d.name || "Sem nome"}</strong> <span className="muted">{d.phone}</span>{" "}
+          <strong>{displayName(d.name, d.phone)}</strong> {displayName(d.name, d.phone) !== displayName("", d.phone) && <span className="muted">{d.phone}</span>}{" "}
           <span className="badge">{CHANNEL[d.channel]}</span>
         </div>
         <span className={`badge ${d.status === "human" ? "pending" : ""}`}>{STATUS[d.status]}</span>
@@ -232,7 +232,7 @@ function Inbox() {
               aria-expanded={open === r.id}
               onClick={() => setOpen(open === r.id ? null : r.id)}
             >
-              <strong>{r.name || r.phone}</strong> <span className="badge">{CHANNEL[r.channel]}</span>{" "}
+              <strong>{displayName(r.name, r.phone)}</strong> <span className="badge">{CHANNEL[r.channel]}</span>{" "}
               <span className={`badge ${r.status === "human" ? "pending" : ""}`}>{r.personal_contact ? "Contato pessoal" : STATUS[r.status]}</span>
               <div className="muted">
                 {r.handoff_reason && r.status === "human" ? `${REASON[r.handoff_reason] ?? r.handoff_reason} · ` : ""}

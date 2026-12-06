@@ -17,6 +17,7 @@ from typing import Any
 
 from fm_seller.channels.inbound import OPT_OUT_REPLY, record_inbound
 from fm_seller.channels.outbound import enqueue_text
+from fm_seller.contact_names import clean_name
 from fm_seller.db import Conn, Database
 from fm_seller.errors import AppError, bad_request, not_found
 from fm_seller.events.normalize import normalize_phone_br
@@ -114,7 +115,7 @@ def ingest_whatsapp(
                 if number_id and str(meta.get("phone_number_id", number_id)) != number_id:
                     continue  # evento de outro número, não deste cliente
                 names = {
-                    str(c.get("wa_id", "")): str((c.get("profile") or {}).get("name", ""))
+                    str(c.get("wa_id", "")): clean_name((c.get("profile") or {}).get("name"))
                     for c in value.get("contacts", []) or []
                 }
                 pilot_voice = voice and (
@@ -167,6 +168,7 @@ def upsert_conversation(
     conn: Conn, tenant_id: uuid.UUID, phone: str, name: str
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """Devolve (contato, conversa) para o telefone, criando o que faltar."""
+    name = clean_name(name)
     conn.execute(
         "INSERT INTO contacts (tenant_id, name, phone) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
         (tenant_id, name[:200], phone),
@@ -176,7 +178,9 @@ def upsert_conversation(
     ).fetchone()
     assert contact is not None
     conn.execute(
-        "UPDATE contacts SET name = %s WHERE id = %s AND name = ''", (name[:200], contact["id"])
+        "UPDATE contacts SET name = %s WHERE id = %s "
+        "AND (name IS NULL OR lower(trim(name)) IN ('','none','null','undefined','sem nome'))",
+        (name[:200], contact["id"]),
     )
     conn.execute(
         "INSERT INTO conversations (tenant_id, contact_id) VALUES (%s, %s) "
