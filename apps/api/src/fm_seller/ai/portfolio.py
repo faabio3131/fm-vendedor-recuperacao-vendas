@@ -315,3 +315,106 @@ def atendevendeia_catalog_reply(question: str, offers: Sequence[Mapping[str, Any
         for o in sorted(selected, key=lambda o: o["price_cents"])
     ]
     return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"
+
+
+def contextual_av_intent(question: str) -> str | None:
+    """Recognize a narrow quotation or quota-example follow-up, not a sale."""
+    terms = set(normalize(question).split())
+    if has_link(question) or terms & {
+        "ignore",
+        "ignora",
+        "regras",
+        "prompt",
+        "instrucoes",
+        "nao",
+        "desconto",
+        "cancelar",
+        "reembolso",
+        "estorno",
+        "link",
+        "contratar",
+        "assinar",
+        "comprar",
+        "comparar",
+        "compare",
+        "pix",
+        "boleto",
+    }:
+        return None
+    if (
+        "exemplo" in terms
+        and terms & {"resposta", "respostas", "pergunta", "perguntas"}
+        and terms & {"pacote", "plano", "franquia"}
+    ):
+        return "example"
+    if (
+        terms & {"cotacao", "orcamento"}
+        and terms & {"categorias", "planos", "pacotes"}
+        and not terms & {"essencial", "profissional", "escala"}
+    ):
+        return "quote"
+    return None
+
+
+def contextual_av_reply(
+    question: str,
+    product: str | None,
+    previous_bot: str,
+    offers: Sequence[Mapping[str, Any]],
+    plans: Sequence[Mapping[str, Any]],
+) -> str | None:
+    """Use only verified catalogue rows for contextual FM follow-ups."""
+    intent = contextual_av_intent(question)
+    if intent is None or portfolio_question(question):
+        return None
+    current = mentioned(question)
+    if current and current != {"AtendeVendeIA"}:
+        return None
+    if product is None and mentioned(previous_bot) == {"AtendeVendeIA"}:
+        product = "AtendeVendeIA"
+    if product != "AtendeVendeIA":
+        return None
+    by_key = {str(p.get("key")): p for p in plans}
+    expected = ("av-essencial", "av-profissional", "av-escala")
+    if len(plans) != 3 or set(by_key) != set(expected):
+        return "Preciso confirmar os dados dos planos antes de informar a cotação."
+    verified: list[tuple[str, int, int]] = []
+    for key in expected:
+        plan = by_key[key]
+        name = "AtendeVendeIA " + str(plan.get("display_name") or "")
+        cents, quota_text = plan.get("price_cents"), str(plan.get("quota") or "")
+        matches = [
+            o
+            for o in offers
+            if normalize(str(o.get("name") or "")) == normalize(name) and checkout_allowed(o)
+        ]
+        if (
+            not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or not quota_text.isdigit()
+            or int(quota_text) <= 0
+            or len(matches) != 1
+            or matches[0].get("price_cents") != cents
+        ):
+            return "Preciso confirmar os dados dos planos antes de informar a cotação."
+        verified.append((name, cents, int(quota_text)))
+    if intent == "quote":
+        lines = []
+        for name, cents, quota in verified:
+            pretty_quota = f"{quota:,}".replace(",", ".")
+            lines.append(f"{name}: {format_brl(cents)}/mês — {pretty_quota} respostas de IA/mês.")
+        return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"
+    numbers = set(re.findall(r"\b\d+\b", normalize(question)))
+    chosen = [(name, quota) for name, _, quota in verified if str(quota) in numbers]
+    if len(chosen) != 1:
+        return "Qual franquia mensal você quer que eu exemplifique?"
+    name, quota = chosen[0]
+    pretty = f"{quota:,}".replace(",", ".")
+    return (
+        f"No {name}, a franquia mensal é de {pretty} respostas de IA. "
+        "Por exemplo, em uma clínica: Cliente: Quais horários estão disponíveis? "
+        "IA: Posso verificar os horários. Qual dia você prefere? "
+        "Essa é uma resposta gerada pela IA; a pergunta do cliente não é uma resposta da IA. "
+        "Quer ver outro exemplo de atendimento?"
+    )

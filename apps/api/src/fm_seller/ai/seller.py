@@ -1120,6 +1120,26 @@ def _handle_conversation(
     if any(asks_for_human(r["body"]) for r in inbound):
         _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)
         return "handoffs"
+    fm_identity = bool(
+        not demo
+        and not pilot
+        and locked["channel"] == "whatsapp"
+        and pilot_settings is not None
+        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+    )
+    portfolio_items = (
+        tuple(
+            (k["question"], k["answer"])
+            for k in conn.execute(
+                "SELECT question, answer FROM knowledge_items "
+                "WHERE tenant_id = %s AND active ORDER BY created_at",
+                (tenant_id,),
+            ).fetchall()
+        )
+        if fm_identity
+        else ()
+    )
+    fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     recent = conn.execute(
         "SELECT count(*) AS c FROM messages WHERE conversation_id = %s AND direction = 'out' "
         "AND author = 'bot' AND status <> 'failed' AND created_at > %s",
@@ -1137,6 +1157,15 @@ def _handle_conversation(
         else MAX_BOT_REPLIES_PER_HOUR
     )
     if recent["c"] >= hourly_ceiling:
+        if fm_portfolio:
+            # Preserve only newly claimed messages until the rolling window reopens.
+            # Do not bypass the existing ceiling or reopen historical messages.
+            conn.execute(
+                "UPDATE messages SET handled=false WHERE tenant_id=%s AND conversation_id=%s "
+                "AND direction='in' AND id=ANY(%s)",
+                (tenant_id, conv_id, [row["id"] for row in inbound]),
+            )
+            return "ignored"
         _handoff(conn, tenant_id, conv_id, "limite_de_respostas", notify=False)
         return "handoffs"
 
@@ -1193,26 +1222,6 @@ def _handle_conversation(
             enqueue_text(conn, tenant_id, conv_id, "bot", listing)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
-    fm_identity = bool(
-        not demo
-        and not pilot
-        and locked["channel"] == "whatsapp"
-        and pilot_settings is not None
-        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
-    )
-    portfolio_items = (
-        tuple(
-            (k["question"], k["answer"])
-            for k in conn.execute(
-                "SELECT question, answer FROM knowledge_items "
-                "WHERE tenant_id = %s AND active ORDER BY created_at",
-                (tenant_id,),
-            ).fetchall()
-        )
-        if fm_identity
-        else ()
-    )
-    fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     product = None
     if fm_portfolio:
         greeting = portfolio.greeting_reply([row["body"] for row in inbound])
@@ -1230,6 +1239,31 @@ def _handle_conversation(
             inbound[-1]["body"], [h["body"] for h in previous_customer_rows]
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        if portfolio.contextual_av_intent(inbound[-1]["body"]) is not None:
+            previous_bot = conn.execute(
+                "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'out' "
+                "AND author = 'bot' AND status IN ('sent','delivered','read') "
+                "ORDER BY created_at DESC LIMIT 1",
+                (conv_id,),
+            ).fetchone()
+            plans = conn.execute(
+                "SELECT key, display_name, price_monthly_cents AS price_cents, "
+                "limits->>'ai_replies_per_month' AS quota FROM plans "
+                "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
+            ).fetchall()
+            contextual = portfolio.contextual_av_reply(
+                inbound[-1]["body"],
+                product,
+                previous_bot["body"] if previous_bot else "",
+                offer_rows,
+                plans,
+            )
+            if contextual is not None:
+                enqueue_text(conn, tenant_id, conv_id, "bot", contextual)
+                conn.execute(
+                    "UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,)
+                )
+                return "replied"
         selected_knowledge = portfolio.select_knowledge(portfolio_items, product)
         answer = portfolio.portfolio_reply(
             inbound[-1]["body"], product, offer_rows, selected_knowledge

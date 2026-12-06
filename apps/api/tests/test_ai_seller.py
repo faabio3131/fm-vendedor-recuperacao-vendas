@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -530,3 +530,43 @@ def test_fm_nfcore_intro_preserves_economic_differential_without_model(
     assert s.outbound()[-1][1].startswith(approved)
     assert not model.calls
     assert s.conv_state() == ("bot", None)
+
+
+def test_fm_portfolio_rate_limit_preserves_request(s: Setup, db: Database) -> None:
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | O que faz?", "Conhecimento sintetico"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    for name, cents in s.env.sql(
+        "SELECT display_name,price_monthly_cents FROM plans "
+        "WHERE key IN ('av-essencial','av-profissional','av-escala') AND active"
+    ):
+        s.env.sql(
+            "INSERT INTO offers (tenant_id,name,description,price_cents,payment_url) "
+            "VALUES (%s,%s,'Plano sintetico',%s,%s)",
+            (s.tid, f"AtendeVendeIA {name}", cents, f"https://pay.cakto.com.br/test-{name}"),
+        )
+    now = datetime.now(UTC)
+    for i in range(MAX_BOT_REPLIES_PER_HOUR):
+        s.env.sql(
+            "INSERT INTO messages (tenant_id,conversation_id,direction,author,body,status,"
+            "created_at) VALUES (%s,%s,'out','bot',%s,'delivered',%s)",
+            (s.tid, s.conv, f"AtendeVendeIA: resposta {i}", now - timedelta(minutes=5)),
+        )
+    s.say("Eu quero um exemplo de pergunta, de respostas, nesse pacote de 500.")
+    pending = (
+        "SELECT handled FROM messages WHERE tenant_id=%s AND conversation_id=%s AND direction='in'"
+    )
+    model = UnavailableAiModel()
+    assert run_ai_replies(db, model, now=now, pilot_settings=settings).replied == 0
+    assert s.conv_state() == ("bot", None)
+    assert s.env.sql(pending, (s.tid, s.conv)) == [(False,)]
+    assert len(s.outbound()) == MAX_BOT_REPLIES_PER_HOUR
+    later = now + timedelta(hours=1)
+    assert run_ai_replies(db, model, now=later, pilot_settings=settings).replied == 1
+    assert s.env.sql(pending, (s.tid, s.conv)) == [(True,)]
+    assert "500 respostas de IA" in s.outbound()[-1][1]
+    assert run_ai_replies(db, model, now=later, pilot_settings=settings).replied == 0
+    assert len(s.outbound()) == MAX_BOT_REPLIES_PER_HOUR + 1
