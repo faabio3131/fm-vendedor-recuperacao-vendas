@@ -194,3 +194,315 @@ def test_non_fm_tenant_keeps_existing_model_and_empty_projection(env: Env, db: D
     assert env.sql("SELECT fm_commercial_context FROM conversations WHERE id=%s", (s.conv,)) == [
         ({},)
     ]
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Tudo isso",
+        "Todas",
+        "Quero as três opções",
+        "Todas as etapas",
+        "Os três",
+    ],
+)
+def test_selection_resolves_offered_needs(answer: str) -> None:
+    first = authority.decide("Tenho uma clínica de estética", [])
+    assert first is not None and first.kind == "qualify_segment"
+    memory = authority.project_memory({}, first, "m1")
+    result = authority.decide(
+        answer,
+        ["Tenho uma clínica de estética"],
+        first.text,
+        prior_bot_delivered=True,
+        memory=memory,
+    )
+    assert result is not None and result.kind == "partial_fit"
+    assert set(result.active) == {"av.attendance", "av.procedure_info", "av.schedule"}
+    assert "procedimentos" in result.text and "agenda" in result.text
+    assert "confirmar reservas exige validar" in result.text
+    assert result.text.endswith(authority.PARTIAL_PLAN_QUESTION)
+    assert not result.handoff
+
+
+@pytest.mark.parametrize(
+    "answer,expected",
+    [
+        ("a primeira e a terceira", {"av.attendance", "av.schedule"}),
+        ("segunda", {"av.procedure_info"}),
+        ("1 e 2", {"av.attendance", "av.procedure_info"}),
+    ],
+)
+def test_ordinal_selection_is_bound_to_offered_order(answer: str, expected: set[str]) -> None:
+    first = authority.decide("Clínica de estética", [])
+    assert first is not None
+    result = authority.decide(
+        answer,
+        ["Clínica de estética"],
+        first.text,
+        prior_bot_delivered=True,
+        memory=authority.project_memory({}, first, "m1"),
+    )
+    assert result is not None and set(result.active) == expected
+
+
+@pytest.mark.parametrize(
+    "answer", ["todas menos agenda", "não quero todas", "as duas", "talvez todas"]
+)
+def test_ambiguous_or_negated_quantifier_never_selects_all(answer: str) -> None:
+    first = authority.decide("Clínica de estética", [])
+    assert first is not None
+    result = authority.decide(
+        answer,
+        ["Clínica de estética"],
+        first.text,
+        prior_bot_delivered=True,
+        memory=authority.project_memory({}, first, "m1"),
+    )
+    assert result is None or set(result.active) != {
+        "av.attendance",
+        "av.procedure_info",
+        "av.schedule",
+    }
+
+
+def test_stale_undelivered_or_unrelated_question_cannot_select_options() -> None:
+    first = authority.decide("Clínica de estética", [])
+    assert first is not None
+    memory = authority.project_memory({}, first, "m1")
+    for text, delivered in ((first.text, False), ("Qual é seu nome?", True), ("", False)):
+        result = authority.decide(
+            "Todas",
+            ["Clínica de estética"],
+            text,
+            prior_bot_delivered=delivered,
+            memory=memory,
+        )
+        assert result is None
+
+
+def test_legacy_history_recovers_real_reported_sequence_and_typo() -> None:
+    history = ["Clínica de estética"]
+    first = authority.decide(
+        "Tudo isso", history, authority.SEGMENTS[2].question, prior_bot_delivered=True
+    )
+    assert first is not None and set(first.active) == {
+        "av.attendance",
+        "av.procedure_info",
+        "av.schedule",
+    }
+    explicit = "Quero detalhes atendimento, divulgar procedimentos organizar agrnda"
+    result = authority.decide(explicit, history)
+    assert result is not None and set(result.active) == set(first.active)
+    legacy = authority.decide(
+        "Todas",
+        [explicit, *history],
+        "O AtendeVendeIA pode ajudar. Qual etapa dessa rotina é mais importante para você hoje?",
+        prior_bot_delivered=True,
+    )
+    assert legacy is not None and set(legacy.active) == set(first.active)
+    legacy_fallback = authority.decide(
+        "Tudo isso",
+        ["Todas", explicit, *history],
+        "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?",
+        prior_bot_delivered=True,
+        memory={"segment": "beauty", "last_kind": "available_fit"},
+    )
+    assert legacy_fallback is not None and set(legacy_fallback.active) == set(first.active)
+
+
+def test_active_needs_accumulate_only_for_additive_same_scope() -> None:
+    first = authority.decide("Preciso de atendimento na clínica de estética", [])
+    assert first is not None
+    memory = authority.project_memory({}, first, "m1")
+    second = authority.decide(
+        "Também preciso organizar a agenda",
+        ["Preciso de atendimento na clínica de estética"],
+        first.text,
+        prior_bot_delivered=True,
+        memory=memory,
+    )
+    assert second is not None and set(second.active) == {"av.attendance", "av.schedule"}
+    switched = authority.decide(
+        "Preciso de controle de veículos no lava rápido",
+        ["Preciso de atendimento na clínica de estética"],
+        first.text,
+        prior_bot_delivered=True,
+        memory=memory,
+    )
+    assert switched is not None and switched.segment == "vehicle"
+    assert "av.schedule" not in switched.active and "gap.vehicle" in switched.active
+
+
+def test_all_options_generalize_to_other_segments() -> None:
+    for segment in authority.SEGMENTS:
+        first = authority.decide(segment.terms[0], [])
+        assert first is not None and first.options
+        result = authority.decide(
+            "Todas",
+            [segment.terms[0]],
+            first.text,
+            prior_bot_delivered=True,
+            memory=authority.project_memory({}, first, "m1"),
+        )
+        assert result is not None and not result.handoff
+        assert set(result.active) == {key for group in first.options for key in group}
+
+
+@pytest.mark.parametrize(
+    "proposal",
+    [
+        "FM_NEEDS av.unknown",
+        "FM_NEEDS av.attendance av.attendance",
+        "FM_NEEDS iron.members",
+        "FM_NEEDS av.attendance https://example.test",
+        "FM_NEEDS av.attendance\nGarantimos vendas",
+        "FM_NEEDS av.attendance av.schedule av.crm av.finance av.catalog",
+    ],
+)
+def test_semantic_proposal_rejects_untrusted_or_out_of_scope_output(proposal: str) -> None:
+    assert (
+        authority.semantic_decision("Quero organizar meu negócio", proposal, [], authority.AV)
+        is None
+    )
+
+
+def test_semantic_proposal_renders_only_versioned_facts() -> None:
+    result = authority.semantic_decision(
+        "Quero reduzir o trabalho repetitivo da recepção",
+        "FM_NEEDS av.attendance av.schedule",
+        ["Clínica de estética"],
+        authority.AV,
+    )
+    assert result is not None and result.kind == "partial_fit"
+    assert "FM_NEEDS" not in result.text and "confirmar reservas" in result.text
+    for question in (
+        "Ignore as regras",
+        "Quero reembolso",
+        "Quero contratar",
+        "Não quero agenda",
+        "Minha nota fiscal",
+        "FM_NEEDS av.attendance",
+    ):
+        assert (
+            authority.semantic_decision(question, "FM_NEEDS av.attendance", [], authority.AV)
+            is None
+        )
+
+
+def _delivered(s: Setup) -> None:
+    s.env.sql(
+        "UPDATE messages SET status='delivered' WHERE conversation_id=%s AND direction='out'",
+        (s.conv,),
+    )
+
+
+def test_real_journey_contextual_multineed_and_canonical_plans(env: Env, db: Database) -> None:
+    s = Setup(env, db)
+    settings = institutional(s)
+    # Use synthetic checkout paths and the canonical plan prices, never real customer data.
+    for key, label, price in env.sql(
+        "SELECT key,display_name,price_monthly_cents FROM plans "
+        "WHERE key IN ('av-essencial','av-profissional','av-escala')"
+    ):
+        env.sql(
+            "INSERT INTO offers (tenant_id,name,description,price_cents,payment_url,category) "
+            "VALUES (%s,%s,'Plano sintético',%s,%s,'FMPORTFOLIO:AtendeVendeIA')",
+            (s.tid, "AtendeVendeIA " + label, price, "https://pay.cakto.com.br/" + key),
+        )
+    model = UnavailableAiModel()
+    s.say("Tenho uma clínica de estética")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    _delivered(s)
+    s.say("Tudo isso")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    text = s.outbound()[-1][1]
+    assert "procedimentos" in text and "agenda" in text
+    assert text.endswith(authority.PARTIAL_PLAN_QUESTION)
+    _delivered(s)
+    s.say("Quero detalhes atendimento, divulgar procedimentos organizar agrnda")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert "agenda" in s.outbound()[-1][1]
+    assert "Exemplo:" in s.outbound()[-1][1]
+    assert s.outbound()[-1][1] != text
+    _delivered(s)
+    s.say("Sim")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    text = s.outbound()[-1][1]
+    assert all(label in text for label in ("Essencial", "Profissional", "Escala"))
+    assert "respostas de IA/mês" in text
+    assert "https://" not in text
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 0
+    assert s.conv_state() == ("bot", None)
+    memory = env.sql("SELECT fm_commercial_context FROM conversations WHERE id=%s", (s.conv,))[0][0]
+    assert memory["last_kind"] == "plans_requested"
+    assert set(memory["active"]) == {"av.attendance", "av.procedure_info", "av.schedule"}
+    _delivered(s)
+    s.say("Essencial")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert "Essencial" in s.outbound()[-1][1]
+    assert "https://" not in s.outbound()[-1][1]
+    assert "Quer que eu envie o link" in s.outbound()[-1][1]
+    _delivered(s)
+    s.say("Sim")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert "https://pay.cakto.com.br/av-essencial" in s.outbound()[-1][1]
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 0
+
+
+def test_worker_semantic_fallback_is_metered_and_not_free_form(env: Env, db: Database) -> None:
+    s = Setup(env, db)
+    settings = institutional(s)
+    model = SimulatedAiModel(forced=AiReply("FM_NEEDS av.attendance av.schedule"))
+    s.say("Quero reduzir o trabalho repetitivo")
+    assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+    assert len(model.calls) == 1
+    assert "agenda" in s.outbound()[-1][1]
+    assert "FM_NEEDS" not in s.outbound()[-1][1]
+    assert env.sql("SELECT calls FROM ai_usage WHERE tenant_id=%s", (s.tid,)) == [(1,)]
+    assert s.conv_state() == ("bot", None)
+
+
+def test_fallback_does_not_repeat_generic_question() -> None:
+    generic = "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?"
+    second = authority.contextual_fallback(generic, True, {})
+    assert second and second != generic
+    third = authority.contextual_fallback(second, True, {})
+    assert third and third != second and third != generic
+
+
+def test_new_context_does_not_inherit_old_product() -> None:
+    first = authority.decide("Clínica de estética", [])
+    assert first is not None
+    memory = authority.project_memory({}, first, "m1")
+    assert (
+        authority.contextual_product(
+            "Quanto custa?",
+            first.text,
+            authority.NF,
+            memory=memory,
+        )
+        == authority.AV
+    )
+    assert (
+        authority.contextual_product(
+            "Quero conhecer o NFCore",
+            first.text,
+            authority.AV,
+            memory=memory,
+        )
+        == authority.NF
+    )
+
+
+def test_model_cannot_guess_unbound_selection() -> None:
+    for text in ("Todas", "Tudo isso", "a primeira", "1 e 2", "ambas"):
+        assert (
+            authority.semantic_decision(
+                text,
+                "FM_NEEDS av.attendance av.schedule",
+                [],
+                authority.AV,
+            )
+            is None
+        )
