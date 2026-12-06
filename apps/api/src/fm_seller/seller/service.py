@@ -34,6 +34,10 @@ SANDBOX_CHARS = 500
 # Motivo de transferência -> (como mostrar, o que o cliente pode fazer). Motivo que não está aqui
 # (a IA pode escrever o próprio) vira "outro": o texto livre do modelo nunca é mostrado.
 HANDOFF_REASONS: dict[str, tuple[str, str]] = {
+    "consulta_desenvolvimento": (
+        "Consulta de desenvolvimento solicitada",
+        "Leia o histórico e encaminhe à equipe de desenvolvimento para avaliação de viabilidade.",
+    ),
     "pediu_atendente": (
         "Cliente pediu uma pessoa",
         "Normal. Responda rápido para não perder a venda.",
