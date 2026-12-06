@@ -13,6 +13,7 @@ const STATUS: Record<ConversationRow["status"], string> = {
   closed: "Encerrada",
 };
 const REASON: Record<string, string> = {
+  consulta_desenvolvimento: "Consulta de desenvolvimento solicitada",
   ia_desligada: "Vendedor IA desligado",
   ia_indisponivel: "Modelo de IA indisponível",
   pediu_atendente: "Cliente pediu uma pessoa",

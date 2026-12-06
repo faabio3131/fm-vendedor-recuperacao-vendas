@@ -19,6 +19,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from psycopg.types.json import Jsonb
+
+from fm_seller.ai import commercial_authority as commercial
 from fm_seller.ai import portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
@@ -44,6 +47,7 @@ from fm_seller.provisioning.lifecycle import blocks_service
 from fm_seller.recovery.optout import normalize
 from fm_seller.security.crypto import SecretBox
 from fm_seller.seller.photos import photo_reply
+from fm_seller.services import audit
 
 log = logging.getLogger("fm_seller.seller")
 MAX_BOT_REPLIES_PER_HOUR = 10
@@ -1053,7 +1057,7 @@ def _handle_conversation(
         "SELECT cv.status, EXISTS (SELECT 1 FROM conversations pv "
         "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
         "AND pv.personal_contact) AS personal_contact, cv.contact_id, cv.channel, "
-        "ct.name, ct.phone, cc.external_id "
+        "ct.name, ct.phone, cc.external_id, cv.fm_commercial_context "
         "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
         "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "
         "WHERE cv.id = %s FOR UPDATE OF cv SKIP LOCKED",
@@ -1117,9 +1121,6 @@ def _handle_conversation(
     if settings is None or (not settings["ai_enabled"] and not pilot):
         _handoff(conn, tenant_id, conv_id, "ia_desligada", notify=False)
         return "handoffs"
-    if any(asks_for_human(r["body"]) for r in inbound):
-        _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)
-        return "handoffs"
     fm_identity = bool(
         not demo
         and not pilot
@@ -1140,6 +1141,13 @@ def _handle_conversation(
         else ()
     )
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
+    if any(
+        asks_for_human(r["body"])
+        and not (fm_portfolio and commercial.product_staffing_request(r["body"]))
+        for r in inbound
+    ):
+        _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)
+        return "handoffs"
     recent = conn.execute(
         "SELECT count(*) AS c FROM messages WHERE conversation_id = %s AND direction = 'out' "
         "AND author = 'bot' AND status <> 'failed' AND created_at > %s",
@@ -1211,7 +1219,7 @@ def _handle_conversation(
             "WHERE tenant_id = %s AND active ORDER BY created_at LIMIT 80",
             (tenant_id,),
         ).fetchall()
-    if not offer_rows and not pilot:
+    if not offer_rows and not pilot and not fm_portfolio:
         _handoff(conn, tenant_id, conv_id, "sem_ofertas", notify=True)
         return "handoffs"
     # A multi-plan price table cannot be safely expressed using the model's
@@ -1226,26 +1234,80 @@ def _handle_conversation(
     if fm_portfolio:
         greeting = portfolio.greeting_reply([row["body"] for row in inbound])
         if greeting is not None:
+            if normalize(locked["name"] or "") in ("", "none", "null", "sem nome"):
+                greeting = (
+                    "Olá! Sou a AnaClara, consultora virtual da FM Tecnologia IA. "
+                    "Como posso chamar você?"
+                )
             enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
     if fm_portfolio:
         previous_customer_rows = conn.execute(
-            "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
-            "AND id <> %s ORDER BY created_at DESC LIMIT 8",
+            "SELECT id, body FROM messages WHERE conversation_id = %s AND direction = 'in' "
+            "AND id <> %s ORDER BY created_at DESC, id DESC LIMIT 16",
             (conv_id, inbound[-1]["id"]),
         ).fetchall()
-        product = portfolio.select_product(
-            inbound[-1]["body"], [h["body"] for h in previous_customer_rows]
+        previous_customer = [h["body"] for h in previous_customer_rows]
+        previous_out = conn.execute(
+            "SELECT body, author, status FROM messages WHERE conversation_id=%s "
+            "AND direction='out' ORDER BY created_at DESC, id DESC LIMIT 1",
+            (conv_id,),
+        ).fetchone()
+        delivered = bool(
+            previous_out
+            and previous_out["author"] == "bot"
+            and previous_out["status"] in ("sent", "delivered", "read")
+        )
+        previous_bot_text = str(previous_out["body"]) if delivered and previous_out else ""
+        memory = locked["fm_commercial_context"]
+        product = commercial.contextual_product(
+            inbound[-1]["body"],
+            previous_bot_text,
+            portfolio.select_product(inbound[-1]["body"], previous_customer),
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        decision = commercial.decide(
+            inbound[-1]["body"],
+            previous_customer,
+            previous_bot_text,
+            name=locked["name"] or "",
+            prior_bot_delivered=delivered,
+            memory=memory,
+            prior_consent_offer=bool(
+                len(inbound) == 1
+                and previous_customer_rows
+                and memory.get("last_kind") == "development_offered"
+                and memory.get("last_inbound_id") == str(previous_customer_rows[0]["id"])
+            ),
+        )
+        if decision is not None:
+            projection = commercial.project_memory(memory, decision, str(inbound[-1]["id"]))
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context=%s, last_message_at=now() "
+                "WHERE id=%s AND tenant_id=%s",
+                (Jsonb(projection), conv_id, tenant_id),
+            )
+            if decision.supplied_name is not None:
+                conn.execute(
+                    "UPDATE contacts SET name=%s WHERE id=%s AND tenant_id=%s "
+                    "AND (name IS NULL OR lower(trim(name)) IN ('','none','null','sem nome'))",
+                    (decision.supplied_name, locked["contact_id"], tenant_id),
+                )
+            enqueue_text(conn, tenant_id, conv_id, "bot", decision.text)
+            if decision.handoff:
+                _handoff(conn, tenant_id, conv_id, commercial.DEV_REASON, notify=False)
+                audit(
+                    conn,
+                    tenant_id=tenant_id,
+                    actor=None,
+                    action="fm.commercial.development_requested",
+                    target=str(conv_id),
+                    detail={"authority": commercial.VERSION, "segment": decision.segment},
+                )
+                return "handoffs"
+            return "replied"
         if portfolio.contextual_av_intent(inbound[-1]["body"]) is not None:
-            previous_bot = conn.execute(
-                "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'out' "
-                "AND author = 'bot' AND status IN ('sent','delivered','read') "
-                "ORDER BY created_at DESC LIMIT 1",
-                (conv_id,),
-            ).fetchone()
             plans = conn.execute(
                 "SELECT key, display_name, price_monthly_cents AS price_cents, "
                 "limits->>'ai_replies_per_month' AS quota FROM plans "
@@ -1254,7 +1316,7 @@ def _handle_conversation(
             contextual = portfolio.contextual_av_reply(
                 inbound[-1]["body"],
                 product,
-                previous_bot["body"] if previous_bot else "",
+                previous_bot_text,
                 offer_rows,
                 plans,
             )
@@ -1591,7 +1653,11 @@ def _handle_conversation(
         )
     )
     if fm_portfolio:
-        knowledge = portfolio.select_knowledge(portfolio_items, product)
+        # Versioned capability facts precede imported informational FAQs.
+        # Unrecognized model prose is not a commercial authority.
+        knowledge = commercial.knowledge_for(product) + portfolio.select_knowledge(
+            portfolio_items, product
+        )
     if knowledge and not needs_contextual_answer(inbound[-1]["body"]):
         known = knowledge_reply(inbound[-1]["body"], knowledge)
         if known is not None and not fm_portfolio:
@@ -1698,7 +1764,11 @@ def _handle_conversation(
     if proposal.kind == "handoff":
         _handoff(conn, tenant_id, conv_id, proposal.reason or "modelo_pediu", notify=True)
         return "handoffs"
-    text = proposal.text
+    # A free-form answer cannot certify a feature, a custom project, or a
+    # commercial condition. FM product facts and offers must have passed the
+    # deterministic paths above. The model may propose a verified service handoff
+    # (handled above); otherwise use a neutral qualification question.
+    text = FM_CLARIFY_FALLBACK if fm_portfolio else proposal.text
     enqueue_text(conn, tenant_id, conv_id, "bot", text)
     conn.execute("UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,))
     return "replied"
