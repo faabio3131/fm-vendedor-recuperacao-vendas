@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { api, brl, type RecoveryFollowup } from "@/lib/api";
+import { api, brl, displayName, type RecoveryFollowup } from "@/lib/api";
 
 const REASONS: Record<RecoveryFollowup["reason"], string> = {
   evolution_outside_window:
@@ -72,8 +72,8 @@ export function RecoveryFollowups({
               {tasks.map((task) => (
                 <tr key={task.id}>
                   <td>
-                    <strong>{task.contact.name || "Cliente"}</strong>
-                    <div className="muted">{task.contact.phone}</div>
+                    <strong>{displayName(task.contact.name, task.contact.phone)}</strong>
+                    {displayName(task.contact.name, task.contact.phone) !== displayName("", task.contact.phone) && <div className="muted">{task.contact.phone}</div>}
                     {task.contact.email && <div className="muted">{task.contact.email}</div>}
                   </td>
                   <td>

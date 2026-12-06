@@ -258,3 +258,21 @@ def test_outbox_never_sends_with_unavailable_sender_or_twice(
     flush_outbox(db, env.box, sender)
     flush_outbox(db, env.box, sender)
     assert [t for _, t in sender.texts].count("uma vez só") == 1
+
+
+def test_missing_profile_name_is_empty_and_repairs_legacy_contact(
+    wa: tuple[TestClient, str, str, str], env: Env
+) -> None:
+    c, tid, pid, _ = wa
+    for i, value in enumerate((None, "  NoNe ", "NULL", "undefined", "Sem Nome", 123)):
+        data = json.loads(payload([text(f"wamid.missing-name-{i}", "Oi")]))
+        data["entry"][0]["changes"][0]["value"]["contacts"][0]["profile"]["name"] = value
+        raw = json.dumps(data).encode()
+        if i:
+            env.sql("UPDATE contacts SET name=' None ' WHERE tenant_id=%s", (tid,))
+        assert post(c, pid, raw).status_code == 200
+        assert env.sql("SELECT name FROM contacts WHERE tenant_id=%s", (tid,)) == [("",)]
+    env.sql("UPDATE contacts SET name='Contato Teste' WHERE tenant_id=%s", (tid,))
+    data["entry"][0]["changes"][0]["value"]["messages"][0]["id"] = "wamid.preserve-name"
+    assert post(c, pid, json.dumps(data).encode()).status_code == 200
+    assert env.sql("SELECT name FROM contacts WHERE tenant_id=%s", (tid,)) == [("Contato Teste",)]

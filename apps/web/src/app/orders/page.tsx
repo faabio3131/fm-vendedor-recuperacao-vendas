@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Shell, useMe } from "@/components/Shell";
-import { api, brl, type Offer } from "@/lib/api";
+import { api, brl, displayName, type Offer } from "@/lib/api";
 
 type PaymentProvider = "asaas" | "mercadopago" | "pagbank" | "pagarme" | "picpay";
 const PAYMENT_LABELS: Record<PaymentProvider, string> = {
@@ -252,7 +252,7 @@ function Orders() {
       {orders.map((o) => (
         <div className="card" key={o.id} style={{ padding: 12 }}>
           <div className="top">
-            <strong>{o.customer_name} — {brl(o.total_cents)}</strong>
+            <strong>{displayName(o.customer_name, o.customer_phone)} — {brl(o.total_cents)}</strong>
             <span>{LABELS[o.status]}</span>
           </div>
           <p className="muted">Pedido {o.id.slice(0, 8)} · {new Date(o.created_at).toLocaleString("pt-BR")}</p>

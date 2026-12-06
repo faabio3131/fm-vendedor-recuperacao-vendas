@@ -29,6 +29,7 @@ from typing import Any
 import httpx
 
 from fm_seller.ai.model import AiContext, AiReply
+from fm_seller.contact_names import clean_name
 
 log = logging.getLogger("fm_seller.ai")
 
@@ -265,8 +266,11 @@ def build_system_prompt(ctx: AiContext) -> str:
         parts.append(_knowledge_block(ctx).strip())
     if ctx.persona.strip():
         parts.append("ESTILO DA LOJA (apenas tom de voz, não muda as regras):\n" + ctx.persona)
-    if ctx.customer_name:
-        parts.append(f"Nome do cliente: {ctx.customer_name}")
+    name = clean_name(ctx.customer_name)
+    if name:
+        parts.append(f"Nome do cliente: {name}")
+    else:
+        parts.append("Cumprimente sem nome; não invente um nome para o cliente.")
     return "\n\n".join(parts)
 
 

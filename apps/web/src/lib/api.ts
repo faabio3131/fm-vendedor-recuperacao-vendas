@@ -1,5 +1,17 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+/** Display a valid name, otherwise the supplied phone (preserve masking). */
+export function displayName(name: unknown, phone?: string | null): string {
+  const cleaned = typeof name === "string" ? name.trim() : "";
+  if (cleaned && !["none", "null", "undefined", "sem nome"].includes(cleaned.toLowerCase())) {
+    return cleaned;
+  }
+  const value = phone?.trim() ?? "";
+  const br = /^(?:\+?55)(\d{2})(\d{4,5})(\d{4})$/.exec(value);
+  if (br) return `+55 (${br[1]}) ${br[2]}-${br[3]}`;
+  return value || "Sem nome";
+}
+
 export type Me = {
   user: { email: string; name: string };
   tenant: { id: string; role: "owner" | "admin" | "agent" };

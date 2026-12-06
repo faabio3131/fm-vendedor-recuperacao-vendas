@@ -39,6 +39,7 @@ from fm_seller.channels.pilot_greeting import (
 )
 from fm_seller.channels.social import identity_of
 from fm_seller.config import Settings
+from fm_seller.contact_names import clean_name, first_name
 from fm_seller.db import Conn, Database
 from fm_seller.merchant.chat import handle_cart
 from fm_seller.money import format_brl
@@ -1271,7 +1272,7 @@ def _handle_conversation(
             inbound[-1]["body"],
             previous_customer,
             previous_bot_text,
-            name=locked["name"] or "",
+            name=clean_name(locked["name"]),
             prior_bot_delivered=delivered,
             memory=memory,
             prior_consent_offer=bool(
@@ -1288,11 +1289,13 @@ def _handle_conversation(
                 "WHERE id=%s AND tenant_id=%s",
                 (Jsonb(projection), conv_id, tenant_id),
             )
-            if decision.supplied_name is not None:
+            supplied_name = clean_name(decision.supplied_name)
+            if supplied_name:
                 conn.execute(
                     "UPDATE contacts SET name=%s WHERE id=%s AND tenant_id=%s "
-                    "AND (name IS NULL OR lower(trim(name)) IN ('','none','null','sem nome'))",
-                    (decision.supplied_name, locked["contact_id"], tenant_id),
+                    "AND (name IS NULL OR lower(trim(name)) IN "
+                    "('','none','null','undefined','sem nome'))",
+                    (supplied_name, locked["contact_id"], tenant_id),
                 )
             enqueue_text(conn, tenant_id, conv_id, "bot", decision.text)
             if decision.handoff:
@@ -1693,7 +1696,7 @@ def _handle_conversation(
     ).fetchall()
     ctx = AiContext(
         persona=settings["ai_persona"],
-        customer_name=(locked["name"] or "").split(" ")[0],
+        customer_name=first_name(locked["name"]),
         offers=tuple(
             OfferView(
                 str(o["id"]),
