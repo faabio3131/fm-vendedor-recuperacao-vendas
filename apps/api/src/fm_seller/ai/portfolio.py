@@ -321,17 +321,38 @@ def contextual_av_intent(question: str) -> str | None:
     """Recognize a narrow quotation or quota-example follow-up, not a sale."""
     terms = set(normalize(question).split())
     if has_link(question) or terms & {
-        "ignore", "ignora", "regras", "prompt", "instrucoes", "nao",
-        "desconto", "cancelar", "reembolso", "estorno", "link", "contratar",
-        "assinar", "comprar", "comparar", "compare", "pix", "boleto",
+        "ignore",
+        "ignora",
+        "regras",
+        "prompt",
+        "instrucoes",
+        "nao",
+        "desconto",
+        "cancelar",
+        "reembolso",
+        "estorno",
+        "link",
+        "contratar",
+        "assinar",
+        "comprar",
+        "comparar",
+        "compare",
+        "pix",
+        "boleto",
     }:
         return None
-    if "exemplo" in terms and terms & {"resposta", "respostas", "pergunta", "perguntas"}:
-        if terms & {"pacote", "plano", "franquia"}:
-            return "example"
-    if terms & {"cotacao", "orcamento"} and terms & {"categorias", "planos", "pacotes"}:
-        if not terms & {"essencial", "profissional", "escala"}:
-            return "quote"
+    if (
+        "exemplo" in terms
+        and terms & {"resposta", "respostas", "pergunta", "perguntas"}
+        and terms & {"pacote", "plano", "franquia"}
+    ):
+        return "example"
+    if (
+        terms & {"cotacao", "orcamento"}
+        and terms & {"categorias", "planos", "pacotes"}
+        and not terms & {"essencial", "profissional", "escala"}
+    ):
+        return "quote"
     return None
 
 
@@ -363,29 +384,30 @@ def contextual_av_reply(
         name = "AtendeVendeIA " + str(plan.get("display_name") or "")
         cents, quota = plan.get("price_cents"), str(plan.get("quota") or "")
         matches = [
-            o for o in offers
+            o
+            for o in offers
             if normalize(str(o.get("name") or "")) == normalize(name)
             and checkout_allowed(o)
         ]
         if (
-            not isinstance(cents, int) or isinstance(cents, bool) or cents <= 0
-            or not quota.isdigit() or int(quota) <= 0 or len(matches) != 1
+            not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or not quota.isdigit()
+            or int(quota) <= 0
+            or len(matches) != 1
             or matches[0].get("price_cents") != cents
         ):
             return "Preciso confirmar os dados dos planos antes de informar a cotação."
         verified.append((name, cents, int(quota)))
     if intent == "quote":
-        lines = [
-            f"{name}: {format_brl(cents)}/mês — {quota:,} respostas de IA/mês.".replace(
-                f"{quota:,} respostas", f"{quota:,}".replace(",", ".") + " respostas"
-            )
-            for name, cents, quota in verified
-        ]
+        lines = []
+        for name, cents, quota in verified:
+            pretty_quota = f"{quota:,}".replace(",", ".")
+            lines.append(f"{name}: {format_brl(cents)}/mês — {pretty_quota} respostas de IA/mês.")
         return "\n".join(lines) + "\nQual plano você gostaria de conhecer?"
     numbers = set(re.findall(r"\b\d+\b", normalize(question)))
-    chosen = [
-        (name, quota) for name, _, quota in verified if str(quota) in numbers
-    ]
+    chosen = [(name, quota) for name, _, quota in verified if str(quota) in numbers]
     if len(chosen) != 1:
         return "Qual franquia mensal você quer que eu exemplifique?"
     name, quota = chosen[0]

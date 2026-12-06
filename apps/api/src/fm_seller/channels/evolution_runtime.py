@@ -195,9 +195,8 @@ def ingest_evolution(
             if (not isinstance(text, str) or not text.strip()) and audio is None:
                 return counts  # Unsupported media cannot fabricate a text reply.
             push_name = data.get("pushName")
-            contact_id, conv_id = upsert_conversation(
-                conn, tenant_id, phone, push_name.strip()[:200] if isinstance(push_name, str) else ""
-            )
+            contact_name = push_name.strip()[:200] if isinstance(push_name, str) else ""
+            contact_id, conv_id = upsert_conversation(conn, tenant_id, phone, contact_name)
             audio_enabled = bool(
                 audio is not None
                 and settings.voice_transcription

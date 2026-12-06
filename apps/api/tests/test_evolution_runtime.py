@@ -729,10 +729,7 @@ def test_mobile_event_preserves_safety_handoff_and_known_bot_receipt(
     assert env.sql(query, (conv,)) == [("human", None, "pediu_atendente")]
 
 
-
-def test_evolution_null_push_name_does_not_become_literal_none(
-    client: TestClient, env: Env
-) -> None:
+def test_evolution_null_push_name_does_not_become_literal_none(client: TestClient, env: Env) -> None:
     tenant, instance, key = _provision(client, env)
     data = json.loads(_event(instance))
     data["data"]["pushName"] = None

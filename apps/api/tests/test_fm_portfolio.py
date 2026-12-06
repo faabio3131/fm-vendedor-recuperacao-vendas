@@ -211,21 +211,31 @@ def test_contextual_av_quote_and_example_are_bound_to_catalogue() -> None:
     plans = [
         {"key": f"av-{name.lower()}", "display_name": name, "price_cents": cents, "quota": quota}
         for name, cents, quota in (
-            ("Essencial", 12990, 500), ("Profissional", 19990, 1000), ("Escala", 39990, 3000)
+            ("Essencial", 12990, 500),
+            ("Profissional", 19990, 1000),
+            ("Escala", 39990, 3000),
         )
     ]
-    question = "Aliás, me passa a a cotação das categorias que você tem, para que eu possa analisar?"
+    question = (
+        "Aliás, me passa a a cotação das categorias que você tem, para que eu possa analisar?"
+    )
     answer = contextual_av_reply(question, None, "Conheça o AtendeVendeIA", offers, plans)
     assert answer is not None
     assert all(price in answer for price in ("R$ 129,90", "R$ 199,90", "R$ 399,90"))
     assert all(q in answer for q in ("500 respostas", "1.000 respostas", "3.000 respostas"))
     example = contextual_av_reply(
         "Eu quero um exemplo de pergunta, de respostas, nesse pacote de 500.",
-        None, answer, offers, plans,
+        None,
+        answer,
+        offers,
+        plans,
     )
     assert example is not None and "Essencial" in example and "500 respostas" in example
     assert contextual_av_reply(question, "NFCore", answer, offers, plans) is None
-    assert contextual_av_reply(question, None, "Conheça NFCore e AtendeVendeIA", offers, plans) is None
+    assert (
+        contextual_av_reply(question, None, "Conheça NFCore e AtendeVendeIA", offers, plans)
+        is None
+    )
     assert contextual_av_reply(question, None, "", offers, plans) is None
     invalid = [{**offers[0], "price_cents": 19990}, *offers[1:]]
     safe = contextual_av_reply(question, "AtendeVendeIA", "", invalid, plans)

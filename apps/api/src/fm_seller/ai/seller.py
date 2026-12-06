@@ -1243,8 +1243,11 @@ def _handle_conversation(
                 "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
             ).fetchall()
             contextual = portfolio.contextual_av_reply(
-                inbound[-1]["body"], product,
-                previous_bot["body"] if previous_bot else "", offer_rows, plans,
+                inbound[-1]["body"],
+                product,
+                previous_bot["body"] if previous_bot else "",
+                offer_rows,
+                plans,
             )
             if contextual is not None:
                 enqueue_text(conn, tenant_id, conv_id, "bot", contextual)
