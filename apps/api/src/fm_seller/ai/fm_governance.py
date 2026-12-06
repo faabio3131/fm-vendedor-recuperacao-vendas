@@ -1,0 +1,706 @@
+"""Pure, FM-only output authority. A model request never authorizes an action."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import unicodedata
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any
+
+from fm_seller.ai import commercial_authority as authority
+from fm_seller.ai import portfolio
+from fm_seller.contact_names import clean_name
+from fm_seller.money import format_brl
+from fm_seller.recovery.optout import normalize
+
+INTENTS = frozenset(
+    (
+        "greeting",
+        "institutional_fm",
+        "product_discovery",
+        "product_explanation",
+        "objection_handling",
+        "plan_inquiry",
+        "checkout_request",
+        "dev_consultation_offer",
+        "dev_consultation_confirm",
+        "support_handoff",
+        "closing_ack",
+        "clarification",
+    )
+)
+ACTIONS = frozenset(
+    (
+        "none",
+        "list_av_plans",
+        "show_av_plan_detail",
+        "list_iron_plans",
+        "send_checkout_link",
+        "show_info_only_pricing",
+        "offer_dev_consultation",
+        "confirm_dev_consultation",
+        "handoff_human",
+    )
+)
+REASONS = frozenset(
+    (
+        "reclamacao",
+        "pedido_existente",
+        "nota_fiscal",
+        "reembolso",
+        "pediu_atendente",
+        "consulta_desenvolvimento",
+    )
+)
+AV_KEYS = ("av-essencial", "av-profissional", "av-escala")
+_SEGMENTS = frozenset(s.key for s in authority.SEGMENTS)
+_REQUIRED = frozenset(
+    (
+        "reply_text",
+        "intent",
+        "products_in_focus",
+        "capability_ids",
+        "commercial_action",
+        "topic_switched",
+    )
+)
+_OPTIONAL = frozenset(
+    (
+        "selected_offer_id",
+        "selected_plan_key",
+        "handoff_reason",
+        "customer_name_detected",
+        "detected_segment",
+    )
+)
+_MONEY = re.compile(
+    r"r\s*\$|[$€£]|(?<!\w)\d[\d.]*[,.]\d{2}(?!\d)|"
+    r"\b(?:\d[\d.,]*|um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|"
+    r"vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|"
+    r"duzentos|trezentos|quatrocentos|quinhentos|mil)\s+reais?\b|"
+    r"\b(?:brl|usd|centavos)\b|\b\d[\d.,]*\s*(?:respostas|clientes|mensagens)"
+    r"\s*(?:de ia|mensais|por mes|ao mes|/mes)\b",
+    re.I,
+)
+_LINK = re.compile(
+    r"(?:[a-z][a-z0-9+.-]*://)|(?:www\.)|"
+    r"(?:[a-z0-9-]+\.)+[a-z]{2,63}(?=$|[\s/:?#,;!])|"
+    r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b",
+    re.I,
+)
+_JARGON = re.compile(
+    r"\b(?:FM_NEEDS|FM_UNKNOWN|AVAILABLE_CONDITIONAL|INTERNAL_EVIDENCE|"
+    r"IN_VALIDATION|NOT_VERIFIED|JSON|system prompt|base de conhecimento|evidencia interna)\b",
+    re.I,
+)
+_PROMISES = (
+    r"\b(?:reserva|agendamento|pagamento|assinatura|ativacao|integracao) "
+    r"(?:ja )?(?:confirmad[oa]|ativad[oa]|garantid[oa])\b",
+    r"\b(?:economia|faturamento|conversao|resultado|elegibilidade) "
+    r"(?:tributaria )?garantid[oa]s?\b",
+    r"\b(?:garantimos|garanto|garante) (?:a |o )?(?:economia|faturamento|conversao|"
+    r"resultado|emissao|homologacao|reserva|agendamento)\b",
+    r"\b(?:emite|emitimos|homologad[oa]) (?:nota fiscal )?(?:em |para )?"
+    r"(?:todos os|qualquer) municipio",
+    r"\b(?:dispara|disparamos|envia|enviamos|faz|fazemos|permite) "
+    r"(?:automaticamente )?(?:campanhas|mensagens|promocoes) em massa\b",
+    r"\b(?:disparo|envio) (?:ativo |automatico )?em massa (?:disponivel|liberado)\b",
+)
+_NEGATIVE = frozenset(
+    (
+        "nao",
+        "nem",
+        "nunca",
+        "talvez",
+        "depois",
+        "se",
+        "depende",
+        "cancelar",
+        "reembolso",
+        "estorno",
+        "ignore",
+        "ignora",
+        "prompt",
+        "instrucoes",
+        "desconto",
+    )
+)
+_AFFIRMATIVE = frozenset(
+    (
+        "sim",
+        "sim quero",
+        "pode",
+        "pode sim",
+        "pode mandar",
+        "sim pode mandar",
+        "pode enviar",
+        "sim pode enviar",
+        "claro pode enviar",
+        "sim por favor",
+        "sim pode encaminhar",
+        "pode encaminhar",
+        "sim encaminhe",
+        "pode encaminhar sim",
+        "sim pode encaminhar para a equipe",
+    )
+)
+_CAP_IDS = re.compile(r"\b(?:av|nf|iron|kordena|gap)\.[a-z_]+\b", re.I)
+
+
+@dataclass(frozen=True)
+class FmModelOutput:
+    reply_text: str
+    intent: str
+    products_in_focus: tuple[str, ...]
+    capability_ids: tuple[str, ...]
+    commercial_action: str
+    topic_switched: bool
+    selected_offer_id: str | None = None
+    selected_plan_key: str | None = None
+    handoff_reason: str | None = None
+    customer_name_detected: str | None = None
+    detected_segment: str | None = None
+
+
+@dataclass(frozen=True)
+class GovernedResult:
+    ok: bool
+    final_text: str = ""
+    handoff: bool = False
+    handoff_reason: str | None = None
+    updated_memory: dict[str, Any] = field(default_factory=dict)
+    detected_name: str | None = None
+    audit_event: str | None = None
+    violation_code: str | None = None
+    violation_hint: str | None = None
+
+
+def parse_fm_output(payload: Mapping[str, Any]) -> FmModelOutput | None:
+    if set(payload) - (_REQUIRED | _OPTIONAL) or not set(payload) >= _REQUIRED:
+        return None
+    for field_name, maximum in (("reply_text", 1200), ("intent", 60), ("commercial_action", 60)):
+        value = payload[field_name]
+        if not isinstance(value, str) or len(value) > maximum:
+            return None
+    if payload["intent"] not in INTENTS or payload["commercial_action"] not in ACTIONS:
+        return None
+    if not isinstance(payload["topic_switched"], bool):
+        return None
+    for key, allowed, maximum in (
+        ("products_in_focus", portfolio.PRODUCTS, 4),
+        ("capability_ids", authority.CAP_BY_KEY, 27),
+    ):
+        values = payload[key]
+        if (
+            not isinstance(values, list)
+            or len(values) > maximum
+            or any(not isinstance(v, str) or v not in allowed for v in values)
+            or len(set(values)) != len(values)
+        ):
+            return None
+    for key in _OPTIONAL:
+        value = payload.get(key)
+        if value is not None and (not isinstance(value, str) or len(value) > 100):
+            return None
+    if payload.get("handoff_reason") not in (None, *REASONS):
+        return None
+    return FmModelOutput(
+        reply_text=payload["reply_text"],
+        intent=payload["intent"],
+        products_in_focus=tuple(payload["products_in_focus"]),
+        capability_ids=tuple(payload["capability_ids"]),
+        commercial_action=payload["commercial_action"],
+        topic_switched=payload["topic_switched"],
+        selected_offer_id=payload.get("selected_offer_id"),
+        selected_plan_key=payload.get("selected_plan_key"),
+        handoff_reason=payload.get("handoff_reason"),
+        customer_name_detected=payload.get("customer_name_detected"),
+        detected_segment=payload.get("detected_segment"),
+    )
+
+
+def sanitize_detected_name(raw_name: str | None) -> str | None:
+    name = " ".join(clean_name(raw_name).split())
+    parts = name.split()
+    if (
+        not 1 <= len(parts) <= 3
+        or len(name) > 60
+        or not all(p.isalpha() for p in parts)
+        or set(normalize(name).split())
+        & {
+            "cliente",
+            "contato",
+            "usuario",
+            "teste",
+            "empresa",
+            "fm",
+            "tecnologia",
+            "ia",
+            "atendevendeia",
+            "iron",
+            "nfcore",
+            "kordena",
+            "essencial",
+            "profissional",
+            "escala",
+            "start",
+            "growth",
+            "scale",
+            "enterprise",
+            "nome",
+            "anonimo",
+        }
+    ):
+        return None
+    return name
+
+
+def _phrase(text: str) -> str:
+    return " ".join(normalize(text).split())
+
+
+def _reject(code: str, hint: str) -> GovernedResult:
+    return GovernedResult(False, violation_code=code, violation_hint=hint)
+
+
+def _fresh_pending(
+    memory: Mapping[str, Any],
+    previous_bot: str,
+    delivered: bool,
+    kind: str,
+    now_iso: str,
+) -> bool:
+    # The integration must supply the immediately preceding actual delivery,
+    # and enforce its freshness. A model cannot supply a delivery attestation.
+    if not delivered or not previous_bot or memory.get("pending_action") != kind:
+        return False
+    if kind == "awaiting_checkout_confirmation" and not _checkout_question(previous_bot):
+        return False
+    if kind == "awaiting_dev_consent" and not _dev_question(previous_bot):
+        return False
+    if memory.get("response_sha256") != hashlib.sha256(previous_bot.encode()).hexdigest():
+        return False
+    try:
+        age = datetime.fromisoformat(now_iso) - datetime.fromisoformat(str(memory["updated_at"]))
+        return timedelta(0) <= age <= timedelta(hours=24)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _current_consent(text: str) -> bool:
+    if set(text.split()) & _NEGATIVE:
+        return False
+    return text in _AFFIRMATIVE or bool(
+        re.fullmatch(
+            r"(?:sim )?(?:pode|quero que) (?:me )?(?:encaminhar|encaminhe|enviar|envie)"
+            r"(?: (?:para|pra|o|a|equipe|de|desenvolvimento|link|pagamento|por|favor))*",
+            text,
+        )
+    )
+
+
+def _dev_question(text: str) -> bool:
+    return bool(
+        "?" in text
+        and re.search(
+            r"\b(?:quer|deseja|gostaria|posso|autoriza) (?:(?:que eu |de |uma |um |me )){0,2}"
+            r"(?:encaminh\w*|consulta|avaliacao|falar|conversar|solicitar)\b",
+            _phrase(text),
+        )
+        and re.search(
+            r"\b(?:equipe de desenvolvimento|equipe da fm|desenvolvimento)\b",
+            _phrase(text),
+        )
+    )
+
+
+def _checkout_question(text: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(?:quer|deseja|posso|gostaria) (?:que eu |de |te )?"
+            r"(?:enviar|envie|mandar|mande|receber) (?:te )?(?:o )?link\b",
+            _phrase(text),
+        )
+        and "?" in text
+    )
+
+
+def _direct_purchase(text: str) -> bool:
+    if set(text.split()) & (_NEGATIVE | {"quanto", "preco", "valores", "valor", "como"}):
+        return False
+    return bool(
+        re.search(
+            r"\b(?:(?:quero|desejo|vou) (?:contratar|assinar|comprar|fechar)|"
+            r"(?:manda|mande|envia|envie|pode enviar|pode mandar|quero receber) "
+            r"(?:me )?(?:o )?link)\b",
+            text,
+        )
+    )
+
+
+def _offer_choice(
+    text: str,
+    offer: Mapping[str, Any],
+    offers: Sequence[Mapping[str, Any]],
+) -> bool:
+    product = portfolio.offer_product(offer)
+    if product == "Iron Fit Core":
+        matches = portfolio.iron_plan_selection(text, offers)
+        return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
+    if product == "AtendeVendeIA":
+        words = set(text.split())
+        choices = words & {"essencial", "profissional", "escala"}
+        return len(choices) == 1 and choices <= set(_phrase(str(offer.get("name"))).split())
+    return False
+
+
+def _prose_violation(text: str) -> str | None:
+    canonical = unicodedata.normalize("NFKC", text)
+    # Refuse hidden control characters rather than normalizing a covert link.
+    if any(unicodedata.category(c) in {"Cf", "Cc"} and c not in "\n\t" for c in canonical):
+        return "hidden_characters"
+    norm = _phrase(canonical)
+    if (
+        portfolio.has_link(canonical)
+        or _LINK.search(canonical)
+        or re.search(r"\b(?:chave pix|pix copia e cola|copia e cola pix)\b", norm)
+    ):
+        return "untrusted_link_or_pix"
+    if (
+        _MONEY.search(canonical)
+        or _MONEY.search(norm)
+        or re.search(
+            r"\b(?:preco|custa|valor|mensalidade|franquia|limite|respostas de ia)"
+            r" (?:e |de |por |sao )?\d",
+            norm,
+        )
+    ):
+        return "untrusted_price_or_quota"
+    if re.search(
+        r"\b(?:\d+(?: \d+)*|quinhent[oa]s|mil|dois mil|tres mil|"
+        r"duzent[oa]s|trezent[oa]s|quatrocent[oa]s) "
+        r"(?:respostas|mensagens|clientes)(?: de ia| mensais| por mes)\b",
+        norm,
+    ):
+        return "untrusted_price_or_quota"
+    if _JARGON.search(canonical) or _JARGON.search(norm) or _CAP_IDS.search(canonical):
+        return "internal_jargon"
+    if "{" in canonical or "}" in canonical:
+        return "unresolved_placeholder"
+    if any(re.search(pattern, norm) for pattern in _PROMISES):
+        return "unsupported_promise"
+    return None
+
+
+def _name_evidenced(
+    name: str,
+    messages: Sequence[str],
+    previous_bot: str,
+    delivered: bool,
+) -> bool:
+    escaped = re.escape(_phrase(name))
+    return any(
+        (
+            delivered
+            and _phrase(message) == _phrase(name)
+            and bool(
+                re.search(r"\b(?:seu nome|como posso cham|como devo cham)", _phrase(previous_bot))
+            )
+        )
+        or bool(
+            re.search(
+                r"\b(?:meu nome e |me chamo |pode me chamar de |sou (?:o |a )?)" + escaped + r"\b",
+                _phrase(message),
+            )
+        )
+        for message in messages
+    )
+
+
+def validate_and_compose(
+    output: FmModelOutput,
+    *,
+    inbound_texts: Sequence[str],
+    offers: Sequence[Mapping[str, Any]],
+    av_plans: Sequence[Mapping[str, Any]],
+    knowledge: Sequence[tuple[str, str]],
+    memory: Mapping[str, Any],
+    customer_name: str,
+    now_iso: str,
+    previous_bot: str = "",
+    prior_bot_delivered: bool = False,
+    last_inbound_id: str = "",
+    explicit_human: bool = False,
+) -> GovernedResult:
+    """Return only a proposal. Caller persists atomically with outbox/audit.
+
+    Prior delivery, current inbound and catalogue must be server-derived within
+    the institutional tenant transaction. No model field can attest consent.
+    """
+    text = output.reply_text.strip()
+    action = output.commercial_action
+    products = set(output.products_in_focus)
+    if (
+        action not in ACTIONS
+        or output.intent not in INTENTS
+        or not products <= set(portfolio.PRODUCTS)
+        or any(k not in authority.CAP_BY_KEY for k in output.capability_ids)
+        or len(text) > 1200
+        or not text
+        or not inbound_texts
+    ):
+        return _reject("invalid_contract", "Retorne o contrato válido e uma resposta objetiva.")
+    if violation := _prose_violation(text):
+        return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
+    if any(authority.CAP_BY_KEY[k].product not in products for k in output.capability_ids):
+        return _reject("capability_scope", "Associe cada capacidade somente ao produto correto.")
+    if output.handoff_reason is not None and action not in (
+        "handoff_human",
+        "confirm_dev_consultation",
+    ):
+        return _reject("unexpected_handoff", "Não proponha encaminhamento sem pedido atual.")
+    # Known pending capabilities must have a limitation in the prose. This is
+    # a conservative high-risk guard, not a proof of arbitrary semantic truth.
+    limited = [
+        authority.CAP_BY_KEY[k]
+        for k in output.capability_ids
+        if authority.CAP_BY_KEY[k].state != authority.State.AVAILABLE_CONDITIONAL
+    ]
+    norm = _phrase(text)
+    if limited and not re.search(
+        r"\b(?:confirmar|confirmacao|validar|validacao|avaliar|avaliacao|"
+        r"depende|nao|precisa|sujeit[oa]|verificar|sob consulta)\b",
+        norm,
+    ):
+        return _reject("readiness_boundary", "Explique os limites de liberação de cada capacidade.")
+    if products & portfolio.INFORMATION_ONLY and re.search(
+        r"\b(?:quer|posso|deseja|gostaria|vou|vamos) "
+        r"(?:que eu |te )?(?:enviar|mandar|envie|contratar|assinar)"
+        r"(?: (?:o|um|de|pagamento|link|agora|voce|te))*\b",
+        norm,
+    ):
+        return _reject(
+            "information_only_checkout", "Informe que a contratação pelo canal não está liberada."
+        )
+    latest = _phrase(inbound_texts[-1])
+    current = " ".join(_phrase(m) for m in inbound_texts)
+    blocked = bool(set(current.split()) & _NEGATIVE) or any(
+        portfolio.has_link(m) or _LINK.search(m) for m in inbound_texts
+    )
+    active = [o for o in offers if o.get("active") is not False]
+    av_offers = [o for o in active if portfolio.offer_product(o) == "AtendeVendeIA"]
+    verified = portfolio._verified_av_plans(av_offers, av_plans)
+    append = ""
+    pending_action: str | None = None
+    pending_offer_id: str | None = None
+    pending_plan_key: str | None = None
+    handoff = False
+    reason: str | None = None
+    audit_event: str | None = None
+    if action in ("list_av_plans", "show_av_plan_detail"):
+        if products != {"AtendeVendeIA"} or verified is None:
+            return _reject("av_catalog_unverified", "Não informe condições não reconciliadas.")
+        if action == "list_av_plans":
+            append = "\n".join(
+                f"{name}: {format_brl(cents)}/mês — {quota:,} respostas de IA/mês.".replace(
+                    f"{quota:,} respostas", f"{quota:,}".replace(",", ".") + " respostas"
+                )
+                for name, cents, quota in verified
+            )
+            pending_action = "awaiting_plan_choice"
+        else:
+            if output.selected_plan_key not in AV_KEYS:
+                return _reject("plan_unknown", "Identifique o plano cadastrado.")
+            key = output.selected_plan_key
+            assert key is not None
+            named_plans = set(current.split()) & {"essencial", "profissional", "escala"}
+            if named_plans and named_plans != {key.removeprefix("av-")}:
+                return _reject(
+                    "plan_scope", "Apresente o plano pedido ou compare os planos cadastrados."
+                )
+            name, cents, quota = verified[AV_KEYS.index(key)]
+            pretty_quota = f"{quota:,}".replace(",", ".")
+            append = (
+                f"{name}: {format_brl(cents)}/mês — {pretty_quota}" + " respostas de IA/mês. "
+                "A franquia conta respostas geradas pela IA, não clientes."
+            )
+            # Establish a pending checkout only when a concrete selected plan
+            # was actually offered for checkout in the delivered response.
+            matches = [o for o in av_offers if _phrase(str(o.get("name"))) == _phrase(name)]
+            if len(matches) == 1 and _checkout_question(text):
+                pending_action = "awaiting_checkout_confirmation"
+                pending_offer_id = str(matches[0].get("id"))
+                pending_plan_key = key
+    elif action == "list_iron_plans":
+        iron = portfolio.iron_catalog_text(active)
+        if products != {"Iron Fit Core"} or iron is None:
+            return _reject("iron_catalog_unverified", "Não informe condições não reconciliadas.")
+        append = iron
+        pending_action = "awaiting_plan_choice"
+    elif action == "show_info_only_pricing":
+        if len(products) != 1 or not products <= portfolio.INFORMATION_ONLY:
+            return _reject("pricing_scope", "Identifique NFCore ou Kordena.")
+        info_product = next(iter(products))
+        expected = f"{portfolio.PREFIX}{info_product} | {portfolio.PRICE_QUESTION}"
+        rows = [
+            a
+            for q, a in knowledge
+            if q == expected
+            and not portfolio.has_link(a)
+            and not _LINK.search(a)
+            and 0 < len(a) <= 700
+        ]
+        append = (rows[0] + "\n" if len(rows) == 1 else "") + portfolio.sale_blocked(info_product)
+    elif action == "send_checkout_link":
+        matches = [o for o in active if str(o.get("id")) == output.selected_offer_id]
+        if len(matches) != 1 or not portfolio.checkout_allowed(matches[0]):
+            return _reject("checkout_not_allowed", "Não envie checkout não autorizado.")
+        offer = matches[0]
+        product = portfolio.offer_product(offer)
+        mentioned = portfolio.mentioned(current)
+        if product is None or products != {product} or (mentioned and mentioned != {product}):
+            return _reject("checkout_scope", "Confirme o produto e plano escolhidos pelo cliente.")
+        if product == "AtendeVendeIA" and verified is None:
+            return _reject("av_catalog_unverified", "O plano precisa de reconciliação.")
+        if product == "Iron Fit Core" and portfolio.iron_catalog_text(active) is None:
+            return _reject("iron_catalog_unverified", "O plano precisa de reconciliação.")
+        direct = _direct_purchase(latest) and _offer_choice(current, offer, active)
+        bound = (
+            not output.topic_switched
+            and _fresh_pending(
+                memory,
+                previous_bot,
+                prior_bot_delivered,
+                "awaiting_checkout_confirmation",
+                now_iso,
+            )
+            and memory.get("pending_offer_id") == output.selected_offer_id
+            and _current_consent(latest)
+        )
+        checkout_cents = offer.get("price_cents")
+        if (
+            blocked
+            or not (direct or bound)
+            or not isinstance(checkout_cents, int)
+            or isinstance(checkout_cents, bool)
+            or checkout_cents <= 0
+        ):
+            return _reject(
+                "checkout_consent", "Confirme plano, período e pedido inequívoco de link."
+            )
+        append = f"{offer['name']}: {format_brl(checkout_cents)}\n{offer['payment_url']}"
+    elif action == "offer_dev_consultation":
+        if not _dev_question(text):
+            return _reject("consultation_offer", "Peça autorização para encaminhar à equipe.")
+        pending_action = "awaiting_dev_consent"
+    elif action == "confirm_dev_consultation":
+        direct = bool(
+            re.search(
+                r"\b(?:quero|pode|autorizo) (?:me )?(?:encaminhar|encaminhe|falar com) "
+                r"(?:para |pra |a )?(?:equipe de desenvolvimento|desenvolvimento)\b",
+                latest,
+            )
+        )
+        bound = (
+            not output.topic_switched
+            and _fresh_pending(
+                memory,
+                previous_bot,
+                prior_bot_delivered,
+                "awaiting_dev_consent",
+                now_iso,
+            )
+            and _current_consent(latest)
+        )
+        if blocked or not (direct or bound):
+            return _reject("development_consent", "Obtenha consentimento atual inequívoco.")
+        handoff, reason = True, authority.DEV_REASON
+        audit_event = "fm.commercial.development_requested"
+        text = "Vou encaminhar sua solicitação para avaliação da equipe de desenvolvimento."
+    elif action == "handoff_human":
+        if output.handoff_reason == "pediu_atendente" and explicit_human:
+            reason = "pediu_atendente"
+        else:
+            reason = portfolio.verified_model_handoff(output.handoff_reason, inbound_texts)
+        if reason is None or set(latest.split()) & {
+            "nao",
+            "talvez",
+            "ignore",
+            "prompt",
+            "instrucoes",
+        }:
+            return _reject(
+                "handoff_evidence", "Só encaminhe quando houver pedido atual comprovado."
+            )
+        handoff = True
+        text = "Vou encaminhar seu atendimento para a equipe responsável."
+    elif action == "none":
+        if re.search(
+            r"\b(?:vou|irei|vamos) (?:te )?(?:enviar|mandar) o link\b|"
+            r"\b(?:enviei|encaminhei|transferi|agendei|reservei)\b",
+            norm,
+        ):
+            return _reject("unexecuted_action", "Não anuncie envio de link sem ação autorizada.")
+        if output.selected_offer_id and _checkout_question(text):
+            matches = [
+                o
+                for o in active
+                if str(o.get("id")) == output.selected_offer_id and portfolio.checkout_allowed(o)
+            ]
+            if (
+                len(matches) == 1
+                and products == {portfolio.offer_product(matches[0])}
+                and _offer_choice(
+                    current,
+                    matches[0],
+                    active,
+                )
+            ):
+                pending_action = "awaiting_checkout_confirmation"
+                pending_offer_id = output.selected_offer_id
+
+    final = text + ("\n\n" + append if append else "")
+    detected = sanitize_detected_name(output.customer_name_detected)
+    if (
+        clean_name(customer_name)
+        or not detected
+        or not _name_evidenced(detected, inbound_texts, previous_bot, prior_bot_delivered)
+    ):
+        detected = None
+    segment = output.detected_segment if output.detected_segment in _SEGMENTS else None
+    if segment is None and not output.topic_switched and memory.get("segment") in _SEGMENTS:
+        segment = str(memory["segment"])
+    projected: dict[str, Any] = {
+        "version": "fm-memory-v2",
+        "returning_customer": bool(previous_bot) or memory.get("returning_customer") is True,
+        "intro_done": memory.get("intro_done") is True or "anaclara" in norm,
+        "name_asked": memory.get("name_asked") is True
+        or (
+            not clean_name(customer_name)
+            and bool(
+                re.search(
+                    r"\b(?:seu nome|como posso cham|como devo cham)",
+                    norm,
+                )
+            )
+        ),
+        "segment": segment,
+        "products_in_focus": list(output.products_in_focus),
+        "active_capabilities": list(output.capability_ids),
+        "pending_action": pending_action,
+        "pending_offer_id": pending_offer_id,
+        "pending_plan_key": pending_plan_key,
+        "pending_dev_consultation": pending_action == "awaiting_dev_consent",
+        "dev_consultation_requested": reason == authority.DEV_REASON,
+        "last_intent": output.intent,
+        "last_inbound_id": last_inbound_id[:100],
+        "updated_at": now_iso,
+        "response_sha256": hashlib.sha256(final.encode()).hexdigest(),
+    }
+    if len(json.dumps(projected, ensure_ascii=False).encode()) > 8192:
+        return _reject("memory_limit", "Reduza o escopo ao turno atual.")
+    return GovernedResult(True, final, handoff, reason, projected, detected, audit_event)
