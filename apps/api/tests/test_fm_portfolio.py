@@ -233,8 +233,7 @@ def test_contextual_av_quote_and_example_are_bound_to_catalogue() -> None:
     assert example is not None and "Essencial" in example and "500 respostas" in example
     assert contextual_av_reply(question, "NFCore", answer, offers, plans) is None
     assert (
-        contextual_av_reply(question, None, "Conheça NFCore e AtendeVendeIA", offers, plans)
-        is None
+        contextual_av_reply(question, None, "Conheça NFCore e AtendeVendeIA", offers, plans) is None
     )
     assert contextual_av_reply(question, None, "", offers, plans) is None
     invalid = [{**offers[0], "price_cents": 19990}, *offers[1:]]

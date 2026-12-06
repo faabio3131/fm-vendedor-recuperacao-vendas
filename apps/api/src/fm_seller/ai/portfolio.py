@@ -382,24 +382,23 @@ def contextual_av_reply(
     for key in expected:
         plan = by_key[key]
         name = "AtendeVendeIA " + str(plan.get("display_name") or "")
-        cents, quota = plan.get("price_cents"), str(plan.get("quota") or "")
+        cents, quota_text = plan.get("price_cents"), str(plan.get("quota") or "")
         matches = [
             o
             for o in offers
-            if normalize(str(o.get("name") or "")) == normalize(name)
-            and checkout_allowed(o)
+            if normalize(str(o.get("name") or "")) == normalize(name) and checkout_allowed(o)
         ]
         if (
             not isinstance(cents, int)
             or isinstance(cents, bool)
             or cents <= 0
-            or not quota.isdigit()
-            or int(quota) <= 0
+            or not quota_text.isdigit()
+            or int(quota_text) <= 0
             or len(matches) != 1
             or matches[0].get("price_cents") != cents
         ):
             return "Preciso confirmar os dados dos planos antes de informar a cotação."
-        verified.append((name, cents, int(quota)))
+        verified.append((name, cents, int(quota_text)))
     if intent == "quote":
         lines = []
         for name, cents, quota in verified:
