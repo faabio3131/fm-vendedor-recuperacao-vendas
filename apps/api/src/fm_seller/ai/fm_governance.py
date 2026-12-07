@@ -912,24 +912,23 @@ def validate_and_compose(
             )
         handoff = True
         text = "Vou encaminhar seu atendimento para a equipe responsável."
-    elif action == "none":
-        if output.selected_offer_id and _checkout_question(text):
-            matches = [
-                o
-                for o in active
-                if str(o.get("id")) == output.selected_offer_id and portfolio.checkout_allowed(o)
-            ]
-            if (
-                len(matches) == 1
-                and products == {portfolio.offer_product(matches[0])}
-                and _offer_choice(
-                    current,
-                    matches[0],
-                    active,
-                )
-            ):
-                pending_action = "awaiting_checkout_confirmation"
-                pending_offer_id = output.selected_offer_id
+    elif action == "none" and output.selected_offer_id and _checkout_question(text):
+        matches = [
+            o
+            for o in active
+            if str(o.get("id")) == output.selected_offer_id and portfolio.checkout_allowed(o)
+        ]
+        if (
+            len(matches) == 1
+            and products == {portfolio.offer_product(matches[0])}
+            and _offer_choice(
+                current,
+                matches[0],
+                active,
+            )
+        ):
+            pending_action = "awaiting_checkout_confirmation"
+            pending_offer_id = output.selected_offer_id
 
     if action in ("show_av_plan_detail", "list_av_plans", "list_iron_plans"):
         intro, question = _terminal_question(text)
