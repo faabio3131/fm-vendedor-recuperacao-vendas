@@ -613,7 +613,6 @@ def test_web_concurrent_same_request_is_single_turn(s: Setup) -> None:
     assert len(server.requests) == 1 and s.used()["calls"] == 1
 
 
-
 def test_r2_late_web_receipt_does_not_restore_consent(s: Setup) -> None:
     server = Server(ok(DETAIL), ok(s.checkout()), ok())
     session = str(uuid.uuid4())

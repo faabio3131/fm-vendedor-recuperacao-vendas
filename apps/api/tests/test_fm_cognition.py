@@ -617,7 +617,6 @@ def test_consultative_name_detection_uses_actual_evidence() -> None:
     assert "Camila" not in invented.governed.final_text
 
 
-
 def test_r2_reserve_exception_preserves_reported_primary_usage() -> None:
     class Primary(SimulatedAiModel):
         def reply_fm(self, ctx: FmModelContext) -> FmProposal:

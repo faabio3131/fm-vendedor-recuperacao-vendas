@@ -206,8 +206,10 @@ def _institutional_chat(
             )
         # Idempotent retry, never create a second model/outbox/cost event. Do not
         # replay an old link after a subsequent turn, opt-out or operator takeover.
-        if allowed and body.ack_reply_id is not None and (
-            not human or _current_handoff(conn, tenant, conv, body.ack_reply_id)
+        if (
+            allowed
+            and body.ack_reply_id is not None
+            and (not human or _current_handoff(conn, tenant, conv, body.ack_reply_id))
         ):
             _acknowledge(conn, tenant, conv, body.ack_reply_id)
         prior = (
@@ -225,8 +227,10 @@ def _institutional_chat(
                 return WebChatOut(reply=text, handoff=human, reply_id=prior["id"])
         return WebChatOut(reply="", handoff=human)
 
-    if allowed and body.ack_reply_id is not None and (
-        not human or _current_handoff(conn, tenant, conv, body.ack_reply_id)
+    if (
+        allowed
+        and body.ack_reply_id is not None
+        and (not human or _current_handoff(conn, tenant, conv, body.ack_reply_id))
     ):
         _acknowledge(conn, tenant, conv, body.ack_reply_id)
     counts = {"messages": 0, "opt_outs": 0, "duplicates": 0}
