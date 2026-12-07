@@ -586,15 +586,17 @@ def test_audit_catalog_precedes_question(action: str) -> None:
         products_in_focus=("Iron Fit Core",) if is_iron else ("AtendeVendeIA",),
         capability_ids=() if is_iron else DEFAULT.capability_ids,
         selected_plan_key="av-essencial" if action == "show_av_plan_detail" else None,
-        reply_text="Confira as opções. " + question)
+        reply_text="Confira as opções. " + question,
+    )
     result = govern(
         output, ("Essencial",) if action == "show_av_plan_detail" else ("Quais planos?",)
     )
     assert result.ok and result.final_text.endswith(question)
     assert result.final_text.index("R$") < result.final_text.index(question)
-    assert result.updated_memory["response_sha256"] == hashlib.sha256(
-        result.final_text.encode()
-    ).hexdigest()
+    assert (
+        result.updated_memory["response_sha256"]
+        == hashlib.sha256(result.final_text.encode()).hexdigest()
+    )
 
 
 def test_audit_readiness_not_unrelated_negation() -> None:
@@ -611,10 +613,10 @@ def test_audit_readiness_not_unrelated_negation() -> None:
 
 def test_audit_iron_catalog_fail_closed_and_order() -> None:
     iron = [dict(o) for o in OFFERS if o["category"] == "FMPORTFOLIO:Iron Fit Core"]
-    assert portfolio.iron_catalog_text(iron + [dict(iron[0], active=False)]) == (
+    assert portfolio.iron_catalog_text([*iron, dict(iron[0], active=False)]) == (
         portfolio.iron_catalog_text(iron)
     )
-    assert portfolio.iron_catalog_text(iron + [iron[0]]) is None
+    assert portfolio.iron_catalog_text([*iron, iron[0]]) is None
     for change in (
         {"currency": "USD"},
         {"price_cents": True},

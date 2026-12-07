@@ -108,9 +108,7 @@ _PIX = re.compile(
 )
 # Output has no reason to contain a bare hostname, even with an unknown TLD.
 _DOMAIN_END = r"(?![\w-])"
-_SCHEME_OR_ADDRESS = (
-    r"(?:[a-z][a-z0-9+.-]*://)|(?:www\.)|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
-)
+_SCHEME_OR_ADDRESS = r"(?:[a-z][a-z0-9+.-]*://)|(?:www\.)|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
 _LINK = re.compile(
     _SCHEME_OR_ADDRESS + r"|(?:[\w-]+\.)+[^\W\d_]{2,63}" + _DOMAIN_END,
     re.I,
@@ -121,8 +119,7 @@ _INBOUND_LINK = re.compile(
     _SCHEME_OR_ADDRESS
     + r"|(?:[a-z0-9-]+\.)+(?:com|br|net|org|io|app|ai|dev|me|co|ly|gg|xyz|site|online|"
     r"store|tech|cloud|gov|edu|info|biz|example|test|invalid|localhost|uk|pt|us|eu|de|fr|"
-    r"es|it|ar|ca|au|jp|cn|ru|in|mx|tv|cc|link|click|live|shop|top|pro|id|digital)"
-    + _DOMAIN_END,
+    r"es|it|ar|ca|au|jp|cn|ru|in|mx|tv|cc|link|click|live|shop|top|pro|id|digital)" + _DOMAIN_END,
     re.I,
 )
 
@@ -168,22 +165,17 @@ _DEV_TARGET = r"(?:equipe de desenvolvimento|equipe da fm|desenvolvimento)"
 _CONSENT_PREFIX = r"(?:(?:sim|claro|autorizo|por favor) )*"
 _CONSENT_SUFFIX = r"(?: (?:sim|por favor|claro|autorizo))*"
 _CHECKOUT_CONSENT = re.compile(
-    _CONSENT_PREFIX
-    + r"(?:pode|quero que|autorizo) (?:me )?(?:mandar|mande|enviar|envie)"
-    r"(?: (?:o )?link(?: de pagamento)?)?"
-    + _CONSENT_SUFFIX
+    _CONSENT_PREFIX + r"(?:pode|quero que|autorizo) (?:me )?(?:mandar|mande|enviar|envie)"
+    r"(?: (?:o )?link(?: de pagamento)?)?" + _CONSENT_SUFFIX
 )
 _DEV_CONSENT = re.compile(
-    _CONSENT_PREFIX
-    + r"(?:pode|quero que|autorizo|quero) (?:me )?(?:encaminhar|encaminhe)"
-    r"(?: (?:para|pra) (?:a )?" + _DEV_TARGET + r"| para a equipe)?"
-    + _CONSENT_SUFFIX
+    _CONSENT_PREFIX + r"(?:pode|quero que|autorizo|quero) (?:me )?(?:encaminhar|encaminhe)"
+    r"(?: (?:para|pra) (?:a )?" + _DEV_TARGET + r"| para a equipe)?" + _CONSENT_SUFFIX
 )
 _DIRECT_DEV = re.compile(
     _CONSENT_PREFIX
     + r"(?:quero(?: que)?|pode|autorizo) (?:me )?(?:encaminhar|encaminhe|falar com) "
-    r"(?:(?:para|pra) )?(?:a )?(?:equipe de desenvolvimento|desenvolvimento)"
-    + _CONSENT_SUFFIX
+    r"(?:(?:para|pra) )?(?:a )?(?:equipe de desenvolvimento|desenvolvimento)" + _CONSENT_SUFFIX
 )
 _READINESS_LIMIT = re.compile(
     r"\b(?:precisa (?:ser |de )?(?:confirm\w*|valid\w*|avali\w*|verific\w*)|"
@@ -535,9 +527,7 @@ def _offer_choice(
 
 def commercial_content_violation(text: str) -> str | None:
     """Shared FM projection/output hygiene; catalogue renderers remain authoritative."""
-    canonical = (
-        unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".")
-    )
+    canonical = unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".")
     if any(unicodedata.category(c) in {"Cf", "Cc"} and c not in "\n\t" for c in canonical):
         return "hidden_characters"
     norm = _phrase(canonical)
@@ -571,6 +561,7 @@ def _prose_violation(text: str) -> str | None:
     if any(re.search(pattern, norm) for pattern in _PROMISES):
         return "unsupported_promise"
     return None
+
 
 def _name_evidenced(
     name: str,
@@ -654,9 +645,7 @@ def validate_and_compose(
     ]
     norm = _phrase(text)
     if limited and not _READINESS_LIMIT.search(norm):
-        return _reject(
-            "readiness_boundary", "Explique os limites de liberação de cada capacidade."
-        )
+        return _reject("readiness_boundary", "Explique os limites de liberação de cada capacidade.")
     if products & portfolio.INFORMATION_ONLY and _information_only_violation(text):
         return _reject(
             "information_only_checkout", "Informe que a contratação pelo canal não está liberada."
@@ -809,11 +798,9 @@ def validate_and_compose(
         text = "Vou encaminhar seu atendimento para a equipe responsável."
     elif action == "none":
         if any(
-            not re.search(r"\bnao $", norm[:match.start()])
+            not re.search(r"\bnao $", norm[: match.start()])
             for match in _UNEXECUTED_LINK.finditer(norm)
-        ) or re.search(
-            r"\b(?:enviei|encaminhei|transferi|agendei|reservei)\b", norm
-        ):
+        ) or re.search(r"\b(?:enviei|encaminhei|transferi|agendei|reservei)\b", norm):
             return _reject("unexecuted_action", "Não anuncie envio de link sem ação autorizada.")
         if output.selected_offer_id and _checkout_question(text):
             matches = [
