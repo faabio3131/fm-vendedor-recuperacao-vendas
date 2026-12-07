@@ -9,9 +9,10 @@ para uma pessoa em vez de a plataforma fingir que a IA respondeu.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
+from fm_seller.ai.fm_cognition import FmCognitiveModel, FmModelContext, FmProposal
 from fm_seller.config import Settings
 from fm_seller.recovery.optout import normalize
 
@@ -108,6 +109,28 @@ class FallbackAiModel:
                 "modelo principal falhou; usando reserva", extra={"ctx": {"erro": str(exc)[:120]}}
             )
             return self._fallback.reply(ctx)
+
+    def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+        # A malformed/unsafe proposal is a semantic rejection, not a reason to
+        # bypass the orchestrator's single corrective attempt via the reserve.
+        primary = self._primary
+        reserve = self._fallback
+        if not isinstance(primary, FmCognitiveModel) or not primary.available:
+            return FmProposal(problem="provider_error")
+        result = primary.reply_fm(ctx)
+        if (
+            result.problem != "provider_error"
+            or not isinstance(reserve, FmCognitiveModel)
+            or not reserve.available
+        ):
+            return result
+        log.warning("modelo institucional principal indisponível; usando reserva")
+        fallback = reserve.reply_fm(ctx)
+        return replace(
+            fallback,
+            tokens_in=result.tokens_in + fallback.tokens_in,
+            tokens_out=result.tokens_out + fallback.tokens_out,
+        )
 
     def __getattr__(self, name: str) -> Any:  # transcribe, model, with_limits...: segue o principal
         return getattr(self._primary, name)

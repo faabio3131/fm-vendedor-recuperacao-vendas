@@ -1,0 +1,617 @@
+"""Institutional v2 cognition: HTTP mock + real PR 1 authority, no external effects."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import replace
+from typing import Any
+
+import httpx
+import pytest
+
+from fm_seller.ai.fm_cognition import (
+    FM_RESPONSE_SCHEMA,
+    MAX_MODEL_ATTEMPTS,
+    FmModelContext,
+    FmProposal,
+    FmTurn,
+    parse_fm_provider_response,
+    run_fm_cognition,
+)
+from fm_seller.ai.gemini import RESPONSE_SCHEMA, GeminiModel
+from fm_seller.ai.model import AiContext, FallbackAiModel, OfferView, SimulatedAiModel
+from tests.test_fm_governance import NOW, OFFERS, PLANS
+
+GOOD: dict[str, Any] = {
+    "reply_text": "Posso explicar como o AtendeVendeIA apoia seu atendimento.",
+    "intent": "product_explanation",
+    "products_in_focus": ["AtendeVendeIA"],
+    "capability_ids": ["av.attendance"],
+    "commercial_action": "none",
+    "topic_switched": False,
+}
+KEY = "synthetic-provider-key-do-not-send-in-payload"
+
+
+def payload(obj: Any = None, *, finish: str = "STOP") -> dict[str, Any]:
+    raw = obj if isinstance(obj, str) else json.dumps(GOOD if obj is None else obj)
+    return {
+        "candidates": [
+            {
+                "finishReason": finish,
+                "content": {"parts": [{"text": raw}]},
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 11,
+            "candidatesTokenCount": 7,
+            "thoughtsTokenCount": 5,
+        },
+    }
+
+
+def ok(obj: Any = None) -> httpx.Response:
+    return httpx.Response(200, json=payload(obj))
+
+
+class Server:
+    def __init__(self, *responses: httpx.Response | Exception) -> None:
+        self.responses = list(responses)
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        result = self.responses.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    def model(self, **kwargs: Any) -> GeminiModel:
+        return GeminiModel(
+            KEY,
+            transport=httpx.MockTransport(self),
+            sleep=lambda _: None,
+            **kwargs,
+        )
+
+    def request(self, index: int = 0) -> dict[str, Any]:
+        data = json.loads(self.requests[index].content)
+        assert isinstance(data, dict)
+        return data
+
+    def projected(self, index: int = 0) -> dict[str, Any]:
+        data = json.loads(self.request(index)["contents"][0]["parts"][0]["text"])
+        assert isinstance(data, dict)
+        return data
+
+    def system(self, index: int = 0) -> str:
+        result = self.request(index)["systemInstruction"]["parts"][0]["text"]
+        assert isinstance(result, str)
+        return result
+
+
+def turn(*messages: str, **changes: Any) -> FmTurn:
+    fields: dict[str, Any] = {
+        "institutional_authorized": True,
+        "inbound_texts": messages or ("Como funciona o AtendeVendeIA?",),
+        "now_iso": NOW,
+        "offers": OFFERS,
+        "av_plans": PLANS,
+        "last_inbound_id": "synthetic-inbound",
+    }
+    fields.update(changes)
+    return FmTurn(**fields)
+
+
+def test_v2_request_natural_reply_and_usage() -> None:
+    server = Server(ok())
+    outcome = run_fm_cognition(server.model(), turn())
+    req = server.request()
+    assert req["generationConfig"]["responseSchema"] == FM_RESPONSE_SCHEMA
+    assert req["generationConfig"]["responseMimeType"] == "application/json"
+    assert req["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert "temperature" not in req["generationConfig"]
+    assert server.requests[0].headers["x-goog-api-key"] == KEY
+    assert KEY not in json.dumps(req)
+    assert "AnaClara" in server.system()
+    assert "DOSSIÊ INSTITUCIONAL" in server.system()
+    assert "av.schedule" in server.system()
+    assert "FM_NEEDS" not in server.system() and "FM_UNKNOWN" not in server.system()
+    assert outcome.governed.ok and outcome.governed.final_text == GOOD["reply_text"]
+    assert not outcome.fallback and not outcome.governed.handoff
+    assert outcome.attempts == 1 and outcome.tokens_in == 11 and outcome.tokens_out == 12
+
+
+def test_legacy_reply_schema_and_model_behavior_preserved() -> None:
+    legacy = {"text": "Posso ajudar com {oferta}?", "offer_id": "o-1", "handoff": False}
+    server = Server(ok(legacy))
+    ctx = AiContext(
+        "",
+        "Ana",
+        (OfferView("o-1", "Curso X", "Curso", "R$ 197,00"),),
+        (("customer", "Oi"),),
+    )
+    reply = server.model().reply(ctx)
+    assert reply.text == legacy["text"] and reply.offer_id == "o-1"
+    assert server.request()["generationConfig"]["responseSchema"] == RESPONSE_SCHEMA
+    assert "DOSSIÊ INSTITUCIONAL" not in server.system()
+
+
+@pytest.mark.parametrize(
+    "obj",
+    [
+        "not JSON",
+        "[]",
+        "{}",
+        '{"reply_text":"a","reply_text":"b"}',
+        {**GOOD, "extra": True},
+        {**GOOD, "reply_text": ""},
+        {**GOOD, "intent": "invented"},
+        {**GOOD, "products_in_focus": ["Unknown"]},
+        {**GOOD, "capability_ids": ["av.attendance", "av.attendance"]},
+        {**GOOD, "topic_switched": 1},
+        {**GOOD, "commercial_action": "execute_payment"},
+        {**GOOD, "selected_plan_key": "fake"},
+        {**GOOD, "detected_segment": "fake"},
+        {**GOOD, "handoff_reason": "fake"},
+        {**GOOD, "reply_text": "a" * 1201},
+        "x" * 17000,
+    ],
+)
+def test_strict_parser_invalid_contract_retains_cost(obj: Any) -> None:
+    result = parse_fm_provider_response(payload(obj))
+    assert result.output is None and result.problem == "invalid_model_contract"
+    assert result.tokens_in == 11 and result.tokens_out == 12
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"candidates": []},
+        {"candidates": [None]},
+        {"candidates": [{}, {}]},
+        {"promptFeedback": {"blockReason": "SAFETY"}},
+        {"candidates": [{"finishReason": "MAX_TOKENS"}]},
+        {"candidates": [{"finishReason": "STOP", "content": {"parts": [None]}}]},
+        {"candidates": [{"finishReason": "STOP", "content": {"parts": [{"functionCall": {}}]}}]},
+    ],
+)
+def test_malformed_provider_envelope_fails_closed(change: dict[str, Any]) -> None:
+    result = parse_fm_provider_response({**payload(), **change})
+    assert result.output is None and result.tokens_out == 12
+
+
+def test_thoughts_excluded_but_billed_and_fragmented_json_accepted() -> None:
+    data = payload()
+    raw = json.dumps(GOOD)
+    data["candidates"][0]["content"]["parts"] = [
+        {"text": "secret internal thought", "thought": True},
+        {"text": raw[:15]},
+        {"text": raw[15:]},
+    ]
+    p = parse_fm_provider_response(data)
+    assert p.output is not None and p.output.reply_text == GOOD["reply_text"]
+    assert p.tokens_out == 12
+    data["usageMetadata"] = {
+        "promptTokenCount": True,
+        "candidatesTokenCount": -1,
+        "thoughtsTokenCount": "10",
+    }
+    p = parse_fm_provider_response(data)
+    assert p.tokens_in == p.tokens_out == 0
+
+
+def test_projected_context_redacts_and_isolates_dynamic_authority() -> None:
+    knowledge = (
+        ("FMPORTFOLIO:FM | Quem somos?", "Desenvolvemos soluções com inteligência artificial."),
+        ("FMPORTFOLIO:NFCore | Planos e valores cadastrados", "R$ 100,00"),
+        ("FMPORTFOLIO:AtendeVendeIA | Site", "Acesse https://bad.example."),
+        ("TENANT_OTHER | Privado", "other-tenant-secret"),
+        ("FMPORTFOLIO:AtendeVendeIA | Atendimento", "Atendemos conforme configuração."),
+    )
+    previous = "Plano Essencial: R$ 129,90. Quer que eu envie o link?"
+    earlier = "https://pay.cakto.com.br/test-av-essencial"
+    mem = {
+        "version": "fm-memory-v2",
+        "response_sha256": hashlib.sha256(previous.encode()).hexdigest(),
+        "updated_at": NOW,
+        "products_in_focus": ["AtendeVendeIA", "unknown"],
+        "active_capabilities": ["av.attendance", "unknown"],
+        "segment": "unknown",
+        "pending_action": "awaiting_checkout_confirmation",
+        "pending_offer_id": "av-essencial",
+        "last_intent": "plan_inquiry",
+        "arbitrary_secret": "never-send-this",
+    }
+    server = Server(ok())
+    outcome = run_fm_cognition(
+        server.model(),
+        turn(
+            "E esse plano? token: synthetic-secret",
+            knowledge=knowledge,
+            memory=mem,
+            history=(
+                ("customer", "Sou dono de uma loja"),
+                ("assistant", earlier),
+                ("assistant", previous),
+            ),
+            previous_bot=previous,
+            prior_bot_delivered=True,
+        ),
+    )
+    assert outcome.governed.ok
+    body = server.projected()
+    encoded = json.dumps(body, ensure_ascii=False)
+    assert "https://" not in encoded and "R$ 129,90" not in encoded
+    assert "synthetic-secret" not in encoded and "never-send-this" not in encoded
+    assert "other-tenant-secret" not in encoded and "R$ 100,00" not in encoded
+    assert "response_sha256" not in body["memory"] and "updated_at" not in body["memory"]
+    assert body["memory"]["products_in_focus"] == ["AtendeVendeIA"]
+    assert body["memory"]["active_capabilities"] == ["av.attendance"]
+    assert body["memory"]["pending_offer_id"] == "av-essencial"
+    assert body["history"][0]["text"] == "Sou dono de uma loja"
+    assert "esse plano" in body["current_inbound"][0]
+    assert "AtendeVendeIA" in encoded
+    assert "synthetic-secret" not in server.system()
+    assert not any("payment_url" in row or "price_cents" in row for row in body["catalogue"])
+
+
+@pytest.mark.parametrize(
+    "delivery,sha,when",
+    [
+        (False, "correct", NOW),
+        (True, "wrong", NOW),
+        (True, "correct", "2026-12-04T20:00:00+00:00"),
+        (True, "correct", "2026-12-08T20:00:00+00:00"),
+        (True, "correct", "invalid"),
+    ],
+)
+def test_unbound_memory_is_not_projected(delivery: bool, sha: str, when: str) -> None:
+    previous = "Quer que eu envie o link?"
+    digest = hashlib.sha256(previous.encode()).hexdigest()
+    server = Server(ok())
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "Sim",
+            previous_bot=previous,
+            prior_bot_delivered=delivery,
+            memory={
+                "version": "fm-memory-v2",
+                "response_sha256": digest if sha == "correct" else sha,
+                "updated_at": when,
+                "pending_action": "awaiting_checkout_confirmation",
+                "pending_offer_id": "av-essencial",
+            },
+        ),
+    )
+    assert result.governed.ok and server.projected()["memory"] == {}
+    if not delivery:
+        assert server.projected()["last_delivered_assistant"] is None
+
+
+def test_multi_turn_context_natural_and_topic_switch() -> None:
+    first = {
+        **GOOD,
+        "reply_text": "Atendimento e apresentação de serviços podem ajudar sua clínica. "
+        "A integração de agenda precisa ser validada. Qual é sua prioridade?",
+        "capability_ids": ["av.attendance", "av.procedure_info", "av.schedule"],
+    }
+    second = {
+        **first,
+        "reply_text": "Entendi, você precisa das três frentes. "
+        "Podemos avaliar atendimento e serviços; a agenda precisa ser validada.",
+    }
+    third = {
+        **GOOD,
+        "reply_text": "O NFCore possui um motor fiscal próprio. A cobertura precisa ser validada.",
+        "products_in_focus": ["NFCore"],
+        "capability_ids": ["nf.engine"],
+        "topic_switched": True,
+    }
+    server = Server(ok(first), ok(second), ok(third))
+    model = server.model()
+    a = run_fm_cognition(model, turn("Tenho uma clínica, preciso atender, divulgar e agendar."))
+    assert a.governed.ok and not a.fallback
+    b = run_fm_cognition(
+        model,
+        turn(
+            "Todos.",
+            history=(("customer", "Tenho uma clínica"), ("assistant", a.governed.final_text)),
+            previous_bot=a.governed.final_text,
+            prior_bot_delivered=True,
+            memory=a.governed.updated_memory,
+        ),
+    )
+    assert b.governed.ok and not b.fallback
+    assert server.projected(1)["memory"]["active_capabilities"] == first["capability_ids"]
+    assert b.governed.final_text == second["reply_text"]
+    c = run_fm_cognition(
+        model,
+        turn(
+            "Agora quero conhecer o NFCore.",
+            previous_bot=b.governed.final_text,
+            prior_bot_delivered=True,
+            memory=b.governed.updated_memory,
+        ),
+    )
+    assert c.governed.ok and c.governed.updated_memory["products_in_focus"] == ["NFCore"]
+    assert c.governed.updated_memory["active_capabilities"] == ["nf.engine"]
+
+
+def test_backend_catalogue_and_checkout_consent_across_delivered_turns() -> None:
+    detail = {
+        **GOOD,
+        "reply_text": "O Essencial é uma opção. Quer que eu envie o link?",
+        "intent": "plan_inquiry",
+        "commercial_action": "show_av_plan_detail",
+        "selected_plan_key": "av-essencial",
+    }
+    checkout = {
+        **GOOD,
+        "reply_text": "Segue o link do plano.",
+        "intent": "checkout_request",
+        "commercial_action": "send_checkout_link",
+        "selected_offer_id": "av-essencial",
+    }
+    server = Server(ok(detail), ok(checkout))
+    model = server.model()
+    a = run_fm_cognition(model, turn("Quanto custa o Essencial?"))
+    assert a.governed.ok and not a.fallback
+    assert "R$" in a.governed.final_text and "https://" not in a.governed.final_text
+    assert a.governed.updated_memory["pending_offer_id"] == "av-essencial"
+    b = run_fm_cognition(
+        model,
+        turn(
+            "Sim",
+            memory=a.governed.updated_memory,
+            previous_bot=a.governed.final_text,
+            prior_bot_delivered=True,
+        ),
+    )
+    assert b.governed.ok and not b.fallback
+    assert b.governed.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
+    assert "https://" not in json.dumps(server.projected(1))
+    assert b.governed.updated_memory["pending_action"] is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {**GOOD, "reply_text": "Custa R$ 1,00."},
+        {**GOOD, "reply_text": "Acesse https://bad.example/"},
+        {**GOOD, "reply_text": "Já agendei sua reunião."},
+        {**GOOD, "reply_text": "Qual sua dúvida? Qual seu ramo?"},
+        {**GOOD, "capability_ids": ["iron.access"]},
+        {**GOOD, "capability_ids": ["av.schedule"]},
+        {**GOOD, "selected_offer_id": "invented"},
+        {**GOOD, "commercial_action": "handoff_human", "handoff_reason": "reembolso"},
+        {
+            **GOOD,
+            "commercial_action": "send_checkout_link",
+            "selected_offer_id": "av-essencial",
+        },
+        {
+            **GOOD,
+            "products_in_focus": ["NFCore"],
+            "capability_ids": [],
+            "reply_text": "Você pode contratar o NFCore agora.",
+        },
+        {
+            **GOOD,
+            "commercial_action": "confirm_dev_consultation",
+            "handoff_reason": "consulta_desenvolvimento",
+        },
+        {"text": "FM_NEEDS av.attendance", "handoff": False},
+    ],
+)
+def test_one_corrective_retry_uses_authority_and_preserves_cost(bad: dict[str, Any]) -> None:
+    server = Server(ok(bad), ok())
+    result = run_fm_cognition(server.model(), turn())
+    assert len(server.requests) == result.attempts == MAX_MODEL_ATTEMPTS
+    assert result.governed.ok and result.governed.final_text == GOOD["reply_text"]
+    assert not result.fallback and not result.governed.handoff
+    assert len(result.violations) == 1
+    assert result.tokens_in == 22 and result.tokens_out == 24
+    assert "CORREÇÃO DE UMA PROPOSTA" in server.system(1)
+    assert server.projected(0) == server.projected(1)
+    assert "bad.example" not in server.system(1)
+
+
+def test_repeated_invalid_output_falls_back_without_action_or_memory_poison() -> None:
+    bad = {
+        **GOOD,
+        "reply_text": "Clique em https://bad.example.",
+        "commercial_action": "send_checkout_link",
+        "selected_offer_id": "av-essencial",
+        "customer_name_detected": "Falso",
+    }
+    server = Server(ok(bad), ok(bad))
+    result = run_fm_cognition(server.model(), turn("Quero conhecer o AtendeVendeIA"))
+    assert result.fallback and result.governed.ok and not result.governed.handoff
+    assert result.attempts == 2 and result.tokens_in == 22 and result.tokens_out == 24
+    assert "bad.example" not in result.governed.final_text
+    assert result.governed.detected_name is None
+    assert result.governed.updated_memory["pending_action"] is None
+    assert "AtendeVendeIA" in result.governed.final_text
+    assert len(result.violations) == 2
+
+
+def test_transport_error_is_not_semantic_retry_and_reserve_can_help() -> None:
+    primary = Server(httpx.Response(503))
+    reserve = Server(ok())
+    result = run_fm_cognition(
+        FallbackAiModel(primary.model(retries=0), reserve.model(retries=0)), turn()
+    )
+    assert result.governed.ok and not result.fallback and result.attempts == 1
+    assert len(primary.requests) == len(reserve.requests) == 1
+    assert result.tokens_in == 11 and result.tokens_out == 12
+
+
+def test_reserve_does_not_bypass_semantic_retry() -> None:
+    primary = Server(ok("invalid"), ok())
+    reserve = Server(ok())
+    result = run_fm_cognition(
+        FallbackAiModel(primary.model(retries=0), reserve.model(retries=0)), turn()
+    )
+    assert result.governed.ok and not result.fallback
+    assert len(primary.requests) == 2 and not reserve.requests
+
+
+def test_transport_unavailable_and_context_limit_fail_safe() -> None:
+    server = Server(httpx.Response(401))
+    result = run_fm_cognition(server.model(retries=0), turn())
+    assert result.fallback and result.governed.ok and result.attempts == 1
+    assert result.violations == ("provider_error",) and not result.governed.handoff
+    again = Server(httpx.Response(401))
+    repeated = run_fm_cognition(
+        again.model(retries=0),
+        turn(
+            previous_bot=result.governed.final_text,
+            prior_bot_delivered=True,
+            memory=result.governed.updated_memory,
+        ),
+    )
+    assert repeated.fallback and repeated.governed.final_text != result.governed.final_text
+    oversize = Server(ok())
+    limited = run_fm_cognition(oversize.model(), turn("x" * 2001))
+    assert limited.fallback and limited.governed.ok and limited.attempts == 0
+    assert not oversize.requests
+
+
+class Unavailable:
+    available = False
+
+    def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+        raise AssertionError("must not call unavailable model")
+
+
+def test_unavailable_and_noninstitutional_scope() -> None:
+    result = run_fm_cognition(Unavailable(), turn())
+    assert result.fallback and result.governed.ok and result.attempts == 0
+    server = Server(ok())
+    with pytest.raises(ValueError, match="institutional FM scope"):
+        run_fm_cognition(server.model(), turn(institutional_authorized=False))
+    with pytest.raises(ValueError, match="current inbound"):
+        run_fm_cognition(server.model(), replace(turn(), inbound_texts=()))
+    assert not server.requests
+
+
+def test_informational_prices_from_raw_backend_not_model_projection() -> None:
+    proposal = {
+        **GOOD,
+        "products_in_focus": ["NFCore"],
+        "capability_ids": [],
+        "commercial_action": "show_info_only_pricing",
+        "reply_text": "Posso apresentar os valores cadastrados.",
+    }
+    server = Server(ok(proposal))
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "Quais os valores do NFCore?",
+            knowledge=(("FMPORTFOLIO:NFCore | Planos e valores cadastrados", "R$ 100,00"),),
+        ),
+    )
+    assert result.governed.ok and not result.fallback
+    assert "R$ 100,00" in result.governed.final_text
+    assert "R$ 100,00" not in json.dumps(server.projected())
+    assert "https://" not in result.governed.final_text
+
+
+def test_legacy_simulator_is_not_an_institutional_model() -> None:
+    simulator = SimulatedAiModel()
+    result = run_fm_cognition(simulator, turn())
+    assert result.fallback and result.governed.ok
+    assert result.violations == ("model_unavailable",) and not simulator.calls
+
+
+def test_pending_claim_without_actual_question_is_not_projected() -> None:
+    previous = "O link já foi apresentado."
+    server = Server(ok())
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "Sim",
+            previous_bot=previous,
+            prior_bot_delivered=True,
+            memory={
+                "version": "fm-memory-v2",
+                "response_sha256": hashlib.sha256(previous.encode()).hexdigest(),
+                "updated_at": NOW,
+                "pending_action": "awaiting_checkout_confirmation",
+                "pending_offer_id": "av-essencial",
+            },
+        ),
+    )
+    assert result.governed.ok
+    assert "pending_action" not in server.projected()["memory"]
+
+
+def test_context_redacts_unicode_and_unknown_domains() -> None:
+    server = Server(ok())
+    result = run_fm_cognition(
+        server.model(),
+        turn("Veja \uff45\uff56\uff49\uff4c\uff0e\uff46\uff4f\uff4f e bad.unknownsuffix"),
+    )
+    assert result.governed.ok
+    encoded = json.dumps(server.projected(), ensure_ascii=False)
+    assert "evil.foo" not in encoded and "bad.unknownsuffix" not in encoded
+
+
+def test_fallback_keeps_confirmed_capabilities_and_clears_pending_action() -> None:
+    previous = "A integração de agenda precisa ser validada."
+    memory = {
+        "version": "fm-memory-v2",
+        "response_sha256": hashlib.sha256(previous.encode()).hexdigest(),
+        "updated_at": NOW,
+        "products_in_focus": ["AtendeVendeIA"],
+        "active_capabilities": ["av.schedule"],
+        "pending_action": "awaiting_plan_choice",
+    }
+    result = run_fm_cognition(
+        Unavailable(),
+        turn("E isso?", previous_bot=previous, prior_bot_delivered=True, memory=memory),
+    )
+    assert result.fallback and result.governed.ok
+    assert result.governed.updated_memory["active_capabilities"] == ["av.schedule"]
+    assert result.governed.updated_memory["pending_action"] is None
+    switched = run_fm_cognition(
+        Unavailable(),
+        turn("E NFCore?", previous_bot=previous, prior_bot_delivered=True, memory=memory),
+    )
+    assert switched.governed.ok and switched.governed.updated_memory["active_capabilities"] == []
+    assert switched.governed.updated_memory["products_in_focus"] == ["NFCore"]
+
+
+def test_authorized_human_request_is_proposed_not_executed() -> None:
+    proposal = {
+        **GOOD,
+        "reply_text": "Entendi seu pedido de atendimento humano.",
+        "commercial_action": "handoff_human",
+        "handoff_reason": "pediu_atendente",
+        "intent": "support_handoff",
+    }
+    server = Server(ok(proposal))
+    result = run_fm_cognition(
+        server.model(), turn("Quero falar com um atendente", explicit_human=True)
+    )
+    assert result.governed.ok and result.governed.handoff
+    assert result.governed.handoff_reason == "pediu_atendente" and result.attempts == 1
+
+
+def test_consultative_name_detection_uses_actual_evidence() -> None:
+    proposal = {
+        **GOOD,
+        "customer_name_detected": "Camila",
+        "reply_text": "Camila, posso explicar como funciona o atendimento.",
+    }
+    server = Server(ok(proposal), ok(proposal), ok())
+    model = server.model()
+    confirmed = run_fm_cognition(model, turn("Meu nome é Camila"))
+    invented = run_fm_cognition(model, turn("Quero conhecer o sistema"))
+    assert confirmed.governed.ok and confirmed.governed.detected_name == "Camila"
+    assert invented.governed.ok and invented.governed.detected_name is None
+    assert invented.violations == ("name_unverified",)
+    assert "Camila" not in invented.governed.final_text

@@ -28,6 +28,13 @@ from typing import Any
 
 import httpx
 
+from fm_seller.ai.fm_cognition import (
+    FM_RESPONSE_SCHEMA,
+    FmModelContext,
+    FmProposal,
+    build_fm_system_prompt,
+    parse_fm_provider_response,
+)
 from fm_seller.ai.model import AiContext, AiReply
 from fm_seller.contact_names import clean_name
 
@@ -410,6 +417,39 @@ class GeminiModel:
             tokens_out=_count(usage.get("candidatesTokenCount"))
             + _count(usage.get("thoughtsTokenCount")),
         )
+
+    def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+        """Explicit institutional v2 port; the legacy reply path is unchanged."""
+        body: dict[str, Any] = {
+            "systemInstruction": {"parts": [{"text": build_fm_system_prompt(ctx)}]},
+            "contents": [{"role": "user", "parts": [{"text": ctx.data_json}]}],
+            "generationConfig": {
+                "responseMimeType": "application/json",
+                "responseSchema": FM_RESPONSE_SCHEMA,
+                "thinkingConfig": {"thinkingLevel": self._thinking_level},
+                "maxOutputTokens": MAX_OUTPUT_TOKENS,
+            },
+        }
+        started = time.monotonic()
+        try:
+            data = self._post(body)
+        except AiModelError:
+            # Transport errors contain no trustworthy provider usage.
+            return FmProposal(problem="provider_error")
+        proposal = parse_fm_provider_response(data)
+        log.info(
+            "gemini institutional v2",
+            extra={
+                "ctx": {
+                    "model": self.model,
+                    "ms": round((time.monotonic() - started) * 1000),
+                    "tokens_in": proposal.tokens_in,
+                    "tokens_out": proposal.tokens_out,
+                    "accepted_contract": proposal.output is not None,
+                }
+            },
+        )
+        return proposal
 
     def transcribe(self, audio: bytes, mime_type: str) -> tuple[str, int, int]:
         """Transcreve um áudio de cliente. Devolve (texto, tokens_in, tokens_out). O áudio vai só
