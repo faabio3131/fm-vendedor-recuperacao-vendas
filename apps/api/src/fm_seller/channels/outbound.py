@@ -12,12 +12,14 @@ HANDOFF_MESSAGE = "Certo! Vou chamar uma pessoa da equipe para continuar com voc
 
 def enqueue_text(
     conn: Conn, tenant_id: uuid.UUID, conversation_id: uuid.UUID, author: str, body: str
-) -> None:
-    conn.execute(
+) -> uuid.UUID:
+    row = conn.execute(
         "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status) "
-        "VALUES (%s, %s, 'out', %s, %s, 'queued')",
+        "VALUES (%s, %s, 'out', %s, %s, 'queued') RETURNING id",
         (tenant_id, conversation_id, author, body),
-    )
+    ).fetchone()
+    assert row is not None
+    return uuid.UUID(str(row["id"]))
 
 
 def enqueue_photo(

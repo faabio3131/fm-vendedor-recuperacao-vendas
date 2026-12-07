@@ -13,6 +13,7 @@ manda ID de rede social por um remetente de WhatsApp.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import uuid
@@ -21,11 +22,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from fm_seller.ai import portfolio
 from fm_seller.channels.outbound import HANDOFF_MESSAGE
 from fm_seller.channels.reply_policy import WINDOW as WINDOW
-from fm_seller.channels.reply_policy import human_reply_allowed, window_open
+from fm_seller.channels.reply_policy import (
+    connected_whatsapp_provider,
+    human_reply_allowed,
+    window_open,
+)
 from fm_seller.channels.social import BY_CHANNEL, identity_of
 from fm_seller.db import Database
+from fm_seller.money import format_brl
 from fm_seller.provisioning import trial
 from fm_seller.provisioning.lifecycle import blocks_service
 from fm_seller.recovery.senders import MessageSender, SendError
@@ -140,6 +147,91 @@ def _finish(
             log.exception("falha ao registrar acompanhamento do checkout confirmado")
 
 
+def _send_fm_text(
+    db: Database,
+    sender: MessageSender,
+    row: Mapping[str, Any],
+    config: dict[str, str],
+    recipient: str,
+    provider: str,
+) -> str:
+    """Fence governed v2 replies at the actual send boundary.
+
+    Hold the canonical conversation lock through the transport call so inbound,
+    manual takeover and the seller serialize against this decision. A provider
+    failure remains definitive/uncertain according to the existing outbox.
+    """
+    tenant, message_id = row["tenant_id"], row["id"]
+    with db.tx(tenant_id=tenant) as conn:
+        ctx = conn.execute(
+            "SELECT cv.status,cv.handoff_reason,cv.manual_pause_until,cv.last_inbound_at,"
+            "cv.fm_commercial_context,ct.phone,t.status AS tenant_status,"
+            "tp.status AS plan_status,COALESCE(s.ai_enabled,false) AS ai_enabled,"
+            "m.body,m.status AS message_status,clock_timestamp() AS stamp,"
+            "EXISTS(SELECT 1 FROM conversations pv WHERE pv.tenant_id=cv.tenant_id "
+            "AND pv.contact_id=cv.contact_id AND pv.personal_contact) AS private,"
+            "EXISTS(SELECT 1 FROM suppressions sp WHERE sp.tenant_id=cv.tenant_id "
+            "AND sp.identity=ct.phone) AS suppressed,"
+            "EXISTS(SELECT 1 FROM messages i WHERE i.tenant_id=cv.tenant_id "
+            "AND i.conversation_id=cv.id AND i.direction='in' "
+            "AND (NOT i.handled OR i.created_at>m.created_at)) AS newer_inbound "
+            "FROM conversations cv JOIN contacts ct ON ct.id=cv.contact_id "
+            "JOIN tenants t ON t.id=cv.tenant_id "
+            "LEFT JOIN tenant_plans tp ON tp.tenant_id=cv.tenant_id "
+            "LEFT JOIN tenant_settings s ON s.tenant_id=cv.tenant_id "
+            "JOIN messages m ON m.tenant_id=cv.tenant_id AND m.conversation_id=cv.id "
+            "WHERE cv.tenant_id=%s AND cv.id=%s AND cv.channel='whatsapp' "
+            "AND m.id=%s AND m.direction='out' AND m.author='bot' FOR UPDATE OF cv",
+            (tenant, row["conversation_id"], message_id),
+        ).fetchone()
+        if ctx is None:
+            raise SendError("fm_v2_resposta_sem_escopo")
+        memory = ctx["fm_commercial_context"]
+        handoff = memory.get("response_handoff_reason")
+        ownership = ctx["status"] == "bot" or (
+            ctx["status"] == "human" and bool(handoff) and ctx["handoff_reason"] == handoff
+        )
+        if (
+            provider != "evolution"
+            or connected_whatsapp_provider(conn, tenant) != "evolution"
+            or ctx["phone"] != recipient
+            or ctx["private"]
+            or ctx["suppressed"]
+            or ctx["newer_inbound"]
+            or ctx["manual_pause_until"] is not None
+            or ctx["tenant_status"] != "active"
+            or ctx["plan_status"] is None
+            or blocks_service(ctx["plan_status"])
+            or not ctx["ai_enabled"]
+            or not ownership
+            or ctx["message_status"] != "sending"
+            or ctx["body"] != row["body"]
+            or memory.get("version") != "fm-memory-v2"
+            or memory.get("response_message_id") != str(message_id)
+            or memory.get("response_sha256") != hashlib.sha256(row["body"].encode()).hexdigest()
+            or not window_open(ctx["last_inbound_at"], ctx["stamp"])
+        ):
+            raise SendError("fm_v2_resposta_superada_ou_bloqueada")
+        links = re.findall(r"https?://[^\s]+", row["body"], flags=re.I)
+        if links:
+            offers = conn.execute(
+                "SELECT name,category,price_cents,currency,payment_url FROM offers "
+                "WHERE tenant_id=%s AND active AND currency='BRL' AND price_cents>0",
+                (tenant,),
+            ).fetchall()
+            for link in links:
+                matches = [
+                    o for o in offers if o["payment_url"] == link and portfolio.checkout_allowed(o)
+                ]
+                if len(matches) != 1:
+                    raise SendError("fm_v2_checkout_revogado")
+                offer = matches[0]
+                expected = f"{offer['name']}: {format_brl(offer['price_cents'])}\n{link}"
+                if expected not in row["body"]:
+                    raise SendError("fm_v2_checkout_alterado")
+        return sender.send_text(config, recipient, row["body"])
+
+
 def _send_one(
     db: Database,
     box: SecretBox,
@@ -166,6 +258,13 @@ def _send_one(
             "LEFT JOIN tenant_plans tp ON tp.tenant_id = cv.tenant_id WHERE cv.id = %s",
             (row["conversation_id"],),
         ).fetchone()
+        fm_v2 = bool(
+            conn.execute(
+                "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+                "AND direction='in' AND fm_response_id=%s LIMIT 1",
+                (tenant_id, row["conversation_id"], message_id),
+            ).fetchone()
+        )
         reason: str | None = None
         config: dict[str, str] = {}
         provider = "whatsapp_cloud"
@@ -337,6 +436,10 @@ def _send_one(
             if not callable(send_image):
                 raise SendError("Este canal não suporta envio de imagem.")
             provider_id = send_image(config, recipient, row["body"], bytes(photo["bytes"]))
+        elif fm_v2:
+            provider_id = _send_fm_text(
+                db, senders[ctx["channel"]], row, config, recipient, provider
+            )
         else:
             provider_id = senders[ctx["channel"]].send_text(config, recipient, row["body"])
     except SendError as exc:

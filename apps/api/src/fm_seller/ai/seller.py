@@ -24,6 +24,7 @@ from psycopg.types.json import Jsonb
 from fm_seller.ai import commercial_authority as commercial
 from fm_seller.ai import portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
+from fm_seller.ai.fm_operational import handle_fm_turn, institutional_scope, institutional_tenant
 from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
 from fm_seller.channels.manual_attendance import resume_expired
@@ -997,13 +998,15 @@ def run_ai_replies(
     now = now or datetime.now(UTC)
     stats = SellerStats()
     resume_expired(db, now, limit)
+    canonical = institutional_tenant(pilot_settings)
     with db.tx(system=True) as conn:
         pending = conn.execute(
             "SELECT DISTINCT m.tenant_id, m.conversation_id FROM messages m "
             "JOIN conversations cv ON cv.id = m.conversation_id "
             "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' "
-            "AND NOT cv.personal_contact LIMIT %s",
-            (limit,),
+            "AND NOT cv.personal_contact "
+            "AND NOT (cv.channel='web' AND cv.tenant_id IS NOT DISTINCT FROM %s::uuid) LIMIT %s",
+            (canonical, limit),
         ).fetchall()
     for row in pending:
         try:
@@ -1044,6 +1047,17 @@ def handle_conversation_now(
         return _handle_conversation(conn, model, tenant_id, conv_id, now or datetime.now(UTC))
 
 
+def handle_institutional_web_now(
+    conn: Conn, model: AiModel, cfg: Settings, tenant_id: uuid.UUID, conv_id: uuid.UUID
+) -> str:
+    """Web owns its transaction; never race the async seller or return an old reply."""
+    if not institutional_scope(cfg, tenant_id, "web"):
+        raise ValueError("institutional web scope required")
+    return _handle_conversation(
+        conn, model, tenant_id, conv_id, datetime.now(UTC), pilot_settings=cfg
+    )
+
+
 def _handle_conversation(
     conn: Conn,
     model: AiModel,
@@ -1058,7 +1072,8 @@ def _handle_conversation(
         "SELECT cv.status, EXISTS (SELECT 1 FROM conversations pv "
         "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
         "AND pv.personal_contact) AS personal_contact, cv.contact_id, cv.channel, "
-        "ct.name, ct.phone, cc.external_id, cv.fm_commercial_context "
+        "ct.name, ct.phone, cc.external_id, cv.fm_commercial_context, "
+        "cv.last_inbound_at, cv.manual_pause_until "
         "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
         "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "
         "WHERE cv.id = %s FOR UPDATE OF cv SKIP LOCKED",
@@ -1081,6 +1096,7 @@ def _handle_conversation(
     inbound.sort(key=lambda row: (row["created_at"], str(row["id"])))
     if not inbound:
         return "ignored"
+    raw_inbound = tuple(dict(message) for message in inbound)
     # "vc", "msg", "q"...: as camadas sem modelo casam palavras exatas, então leem o texto com
     # as abreviações expandidas. A mensagem original segue guardada e é a que o modelo lê.
     for message in inbound:
@@ -1122,6 +1138,7 @@ def _handle_conversation(
     if settings is None or (not settings["ai_enabled"] and not pilot):
         _handoff(conn, tenant_id, conv_id, "ia_desligada", notify=False)
         return "handoffs"
+    v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
     fm_identity = bool(
         not demo
         and not pilot
@@ -1138,9 +1155,28 @@ def _handle_conversation(
                 (tenant_id,),
             ).fetchall()
         )
-        if fm_identity
+        if fm_identity or v2_scope
         else ()
     )
+    if v2_scope:
+        assert pilot_settings is not None
+        return handle_fm_turn(
+            conn,
+            model,
+            pilot_settings,
+            tenant_id,
+            conv_id,
+            locked,
+            raw_inbound,
+            portfolio_items,
+            now=now,
+            timezone=settings["timezone"],
+            explicit_human=any(
+                asks_for_human(row["body"]) and not commercial.product_staffing_request(row["body"])
+                for row in inbound
+            ),
+            hourly_limit=MAX_BOT_REPLIES_PER_HOUR,
+        )
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     if any(
         asks_for_human(r["body"])

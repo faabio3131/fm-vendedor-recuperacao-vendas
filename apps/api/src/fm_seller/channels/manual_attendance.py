@@ -12,6 +12,11 @@ from fm_seller.db import Conn, Database
 
 def discard_automation(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID) -> None:
     conn.execute(
+        "UPDATE conversations SET fm_commercial_context='{}'::jsonb "
+        "WHERE tenant_id=%s AND id=%s AND fm_commercial_context->>'version'='fm-memory-v2'",
+        (tenant_id, conv_id),
+    )
+    conn.execute(
         "UPDATE messages SET status='failed', error='atendimento_manual' "
         "WHERE tenant_id=%s AND conversation_id=%s AND direction='out' "
         "AND author IN ('bot','recovery') AND status='queued'",

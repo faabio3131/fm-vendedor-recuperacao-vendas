@@ -24,7 +24,8 @@ def apply_opt_out(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, identity
     suppress_identity(conn, tenant_id, identity, "opt_out")
     conn.execute(
         "UPDATE conversations SET status = 'closed', manual_pause_until=NULL, "
-        "last_inbound_at = now(), "
+        "fm_commercial_context=CASE WHEN fm_commercial_context->>'version'='fm-memory-v2' "
+        "THEN '{}'::jsonb ELSE fm_commercial_context END, last_inbound_at = now(), "
         "last_message_at = now() WHERE id = %s",
         (conv_id,),
     )
