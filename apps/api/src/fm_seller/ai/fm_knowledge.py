@@ -167,7 +167,7 @@ def select_relevant_knowledge(
         if label not in (*portfolio.PRODUCTS, "FM"):
             continue
         if (
-            commercial_content_violation(question)
+            commercial_content_violation(title, faq_question=True)
             or commercial_content_violation(answer)
             or title == portfolio.PRICE_QUESTION
         ):

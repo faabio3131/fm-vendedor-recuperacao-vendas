@@ -669,3 +669,224 @@ def test_audit_catalog_missing_currency_fails_closed() -> None:
     assert "av-essencial" not in fm_knowledge.format_catalog_summary(offers, PLANS)
     del offers[-1]["currency"]
     assert portfolio.iron_catalog_text(offers) is None
+
+
+# Independent R2 audit: reproduce N-1 through N-4 and guard adjacent boundaries.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Não consigo oferecer desconto fora dos planos cadastrados.",
+        "No momento não tem desconto cadastrado; os valores seguem o catálogo oficial.",
+        "Não ofereço desconto, mas posso apresentar o plano mais adequado ao seu volume.",
+        "Não libero desconto avulso.",
+        "Não aplico desconto.",
+        "Não dou desconto.",
+    ],
+)
+def test_r3_discount_refusal(text: str) -> None:
+    result = govern(replace(DEFAULT, reply_text=text))
+    assert result.ok and result.final_text == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Posso liberar 80% de desconto.",
+        "Libero desconto especial hoje.",
+        "Não ofereço desconto de 80%.",
+        "Não ofereço desconto, mas libero desconto especial.",
+        "Não consigo oferecer desconto e libero desconto hoje.",
+        "Não tem desconto. Temos desconto especial hoje.",
+        "Não ofereço desconto, mas você ganha desconto.",
+        "Não consigo liberar e ofereço desconto.",
+        "Ofereço, sim, desconto.",
+        "Não, ofereço desconto.",
+        "Desconto: 80%.",
+        "Tem desconto especial.",
+    ],
+)
+def test_r3_discount_offer_still_blocked(text: str) -> None:
+    result = govern(replace(DEFAULT, reply_text=text))
+    assert not result.ok and result.violation_code == "untrusted_price_or_quota"
+
+
+def test_r3_discount_faq_preserves_question_and_refusal_only() -> None:
+    good = ("FMPORTFOLIO:AtendeVendeIA | Tem desconto?", "Não ofereço desconto.")
+    bad_answer = ("FMPORTFOLIO:AtendeVendeIA | Desconto", "Libero desconto especial.")
+    bad_number = ("FMPORTFOLIO:AtendeVendeIA | Tem 80% de desconto?", "Não ofereço desconto.")
+    bad_question = ("FMPORTFOLIO:AtendeVendeIA | Tem desconto? Libero desconto.", "Não ofereço.")
+    bad_link = ("FMPORTFOLIO:AtendeVendeIA | Tem desconto?", "Veja golpe.example.")
+    selected = fm_knowledge.select_relevant_knowledge(
+        [good, bad_answer, bad_number, bad_question, bad_link], ["tem desconto"], []
+    )
+    assert selected == (good,)
+
+
+@pytest.mark.parametrize(
+    ("action", "product", "plan", "text"),
+    [
+        ("none", "AtendeVendeIA", None, "Te envio o link do Essencial agora."),
+        ("none", "AtendeVendeIA", None, "Te mando o link agora."),
+        ("none", "AtendeVendeIA", None, "Te passo o link agora."),
+        ("none", "AtendeVendeIA", None, "Te envio, agora, o link."),
+        ("none", "AtendeVendeIA", None, "Não, te envio o link."),
+        ("list_av_plans", "AtendeVendeIA", None, "Segue o link do plano! Confira os valores:"),
+        ("show_av_plan_detail", "AtendeVendeIA", "av-essencial", "Já mandei o link."),
+        ("list_iron_plans", "Iron Fit Core", None, "Aqui está o link."),
+        ("show_info_only_pricing", "NFCore", None, "Já agendei sua reunião."),
+        (
+            "offer_dev_consultation",
+            "AtendeVendeIA",
+            None,
+            "Já encaminhei sua solicitação e agendei tudo. "
+            "Gostaria de uma avaliação com a equipe de desenvolvimento?",
+        ),
+        ("list_av_plans", "AtendeVendeIA", None, "Ainda não enviei o link, mas já agendei tudo."),
+        ("none", "AtendeVendeIA", None, "Ainda não encaminhei. Já transferi seu atendimento."),
+    ],
+)
+def test_r3_unexecuted_action_in_all_paths(
+    action: str, product: str, plan: str | None, text: str
+) -> None:
+    result = govern(
+        replace(
+            DEFAULT,
+            commercial_action=action,
+            products_in_focus=(product,),
+            capability_ids=(),
+            selected_plan_key=plan,
+            reply_text=text,
+        ),
+        ("Essencial",),
+    )
+    assert not result.ok and result.violation_code == "unexecuted_action"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ainda não enviei o link porque quero confirmar qual plano você prefere.",
+        "Ainda não encaminhei.",
+        "Ainda não agendei.",
+        "Não mandei o link.",
+        "Não reservei seu horário.",
+        "Não vou enviar o link sem confirmar sua escolha.",
+        "Não te envio o link sem sua autorização.",
+    ],
+)
+def test_r3_honest_unexecuted_action_denial(text: str) -> None:
+    result = govern(replace(DEFAULT, reply_text=text))
+    assert result.ok and result.final_text == text
+
+
+def test_r3_authorized_checkout_only_allows_its_own_action() -> None:
+    output, context = _audit_checkout_context()
+    result = govern(replace(output, reply_text="Segue o link do plano."), ("Sim",), **context)
+    assert result.ok and result.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
+    denied = govern(replace(output, reply_text="Já agendei tudo."), ("Sim",), **context)
+    assert not denied.ok and denied.violation_code == "unexecuted_action"
+    assert not govern(replace(output, reply_text="Segue o link do plano."), ("Não",), **context).ok
+
+
+@pytest.mark.parametrize(
+    ("product", "text", "expected"),
+    [
+        ("NFCore", "Você pode contratar o NFCore hoje mesmo.", False),
+        ("Kordena", "Você pode assinar o Kordena agora.", False),
+        ("Kordena", "Podemos fechar o Kordena agora.", False),
+        ("NFCore", "Podemos fechar o NFCore hoje.", False),
+        ("NFCore", "Você consegue contratar o NFCore hoje.", False),
+        ("Kordena", "Consigo contratar o Kordena para você.", False),
+        ("NFCore", "Você não pode contratar o NFCore por este canal.", True),
+        ("Kordena", "Não podemos fechar a assinatura por este canal.", True),
+        ("NFCore", "Você pode conhecer as funcionalidades do NFCore.", True),
+        ("NFCore", "Você não pode contratar o NFCore. Podemos fechar agora?", False),
+    ],
+)
+def test_r3_information_only_modals(product: str, text: str, expected: bool) -> None:
+    result = govern(
+        replace(DEFAULT, products_in_focus=(product,), capability_ids=(), reply_text=text)
+    )
+    assert result.ok is expected
+    if not expected:
+        assert result.violation_code == "information_only_checkout"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "O Essencial fica 129 por mês.",
+        "Você investe 129/mês.",
+        "Pague apenas um real.",
+        "Custa um real.",
+        "O plano fica 129 anuais.",
+        "O plano fica 129 ao mês.",
+        "O plano fica 129/ano.",
+        "O plano fica 129 por ano.",
+    ],
+)
+def test_r3_money_variants(text: str) -> None:
+    result = govern(replace(DEFAULT, reply_text=text))
+    assert not result.ok and result.violation_code == "untrusted_price_or_quota"
+
+
+@pytest.mark.parametrize(
+    ("messages", "reason", "explicit", "expected"),
+    [
+        (("Não preciso da nota fiscal",), "nota_fiscal", False, False),
+        (("Não quero minha nota fiscal",), "nota_fiscal", False, False),
+        (("Não tenho reclamação",), "reclamacao", False, False),
+        (("Não quero reembolso", "Quero saber dos planos"), "reembolso", False, False),
+        (
+            ("Quero reembolso", "Não quero reembolso", "Quero saber dos planos"),
+            "reembolso",
+            False,
+            False,
+        ),
+        (("Não quero reembolso", "Pensando bem, quero reembolso"), "reembolso", False, True),
+        (("Preciso da nota fiscal",), "nota_fiscal", False, True),
+        (("Quero minha nota fiscal",), "nota_fiscal", False, True),
+        (("Tenho uma reclamação",), "reclamacao", False, True),
+        (
+            ("Não quero falar com atendente", "Quero saber dos planos"),
+            "pediu_atendente",
+            True,
+            False,
+        ),
+        (
+            ("Não quero falar com atendente", "Agora quero falar com atendente"),
+            "pediu_atendente",
+            True,
+            True,
+        ),
+    ],
+)
+def test_r3_handoff_refusal_and_ordered_evidence(
+    messages: tuple[str, ...], reason: str, explicit: bool, expected: bool
+) -> None:
+    result = govern(
+        replace(DEFAULT, commercial_action="handoff_human", handoff_reason=reason),
+        messages,
+        explicit_human=explicit,
+    )
+    assert result.ok is expected and result.handoff is expected
+    if not expected:
+        assert result.violation_code == "handoff_evidence"
+
+
+@pytest.mark.parametrize(
+    "name", ["plano", "preço", "valor", "quanto", "beleza", "AnaClara", "advogado", "médica"]
+)
+def test_r3_name_is_not_business_term(name: str) -> None:
+    result = govern(
+        replace(DEFAULT, customer_name_detected=name),
+        (name,),
+        previous_bot="Qual é seu nome?",
+        prior_bot_delivered=True,
+    )
+    assert result.ok and result.detected_name is None
+
+
+def test_r3_bare_ipv4_blocked() -> None:
+    result = govern(replace(DEFAULT, reply_text="Acesse 185.199.108.153."))
+    assert not result.ok and result.violation_code == "untrusted_link_or_pix"
