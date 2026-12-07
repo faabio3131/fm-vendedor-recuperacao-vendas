@@ -77,21 +77,55 @@ _OPTIONAL = frozenset(
         "detected_segment",
     )
 )
-_MONEY = re.compile(
-    r"r\s*\$|[$€£]|(?<!\w)\d[\d.]*[,.]\d{2}(?!\d)|"
-    r"\b(?:\d[\d.,]*|um|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|"
+# These lexical guards are conservative boundaries, not semantic proof of truth.
+_NUMERAL = (
+    r"(?:\d[\d.,]*|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|"
+    r"onze|doze|treze|catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|"
     r"vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|"
-    r"duzentos|trezentos|quatrocentos|quinhentos|mil)\s+reais?\b|"
-    r"\b(?:brl|usd|centavos)\b|\b\d[\d.,]*\s*(?:respostas|clientes|mensagens)"
-    r"\s*(?:de ia|mensais|por mes|ao mes|/mes)\b",
+    r"duzent[oa]s|trezent[oa]s|quatrocent[oa]s|quinhent[oa]s|seiscent[oa]s|"
+    r"setecent[oa]s|oitocent[oa]s|novecent[oa]s|mil|milhao|milhoes)"
+)
+_MONEY = re.compile(
+    r"r\s*\$|[$\u20ac\u00a3]|(?<!\w)\d[\d.]*[,.]\d{2}(?!\d)|"
+    rf"\b{_NUMERAL}\s+reais?\b|\b(?:brl|usd|centavos)\b|"
+    r"\b\d[\d.,]*\s*(?:respostas|clientes|mensagens|alunos)\b|"
+    r"\b(?:sai por|apenas|so)\s+\d[\d.,]*\s*"
+    r"(?:mensais|por mes|ao mes|/mes|por ano|ao ano|/ano)\b",
     re.I,
+)
+_WORD_QUOTA = re.compile(
+    rf"\b{_NUMERAL}(?: e {_NUMERAL})* (?:respostas|mensagens|clientes|alunos)\b"
+)
+_DISCOUNT = re.compile(
+    r"\b(?:ofereco|liber[oa]|consigo|te dou|aplico|dou|conced[eo]|tem|ganha)\b"
+    r".{0,35}\bdesconto\b|\bdesconto\s+de\s+\d|\b\d[\d.,]*\s*%\s*(?:de\s+)?desconto\b",
+    re.I,
+)
+_PIX = re.compile(
+    r"\b(?:chave pix|pix copia e cola|copia e cola pix|nosso pix|minha chave)\b|"
+    r"\b(?:fac[ao]|fazer|pague|pagar|transfira|transferir|envie|enviar|mande|mandar)\b"
+    r".{0,30}\bpix\b|\bpix\b.{0,30}\b(?:chave|cnpj|cpf|numero|\d{8,})\b"
+)
+# Output has no reason to contain a bare hostname, even with an unknown TLD.
+_DOMAIN_END = r"(?![\w-])"
+_SCHEME_OR_ADDRESS = (
+    r"(?:[a-z][a-z0-9+.-]*://)|(?:www\.)|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
 )
 _LINK = re.compile(
-    r"(?:[a-z][a-z0-9+.-]*://)|(?:www\.)|"
-    r"(?:[a-z0-9-]+\.)+[a-z]{2,63}(?=$|[\s/:?#,;!])|"
-    r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b",
+    _SCHEME_OR_ADDRESS + r"|(?:[\w-]+\.)+[^\W\d_]{2,63}" + _DOMAIN_END,
     re.I,
 )
+# Inbound must tolerate ordinary mobile punctuation (e.g. Essencial.Pode).
+# Use an explicit host/scheme or a known public/reserved suffix, not arbitrary words.
+_INBOUND_LINK = re.compile(
+    _SCHEME_OR_ADDRESS
+    + r"|(?:[a-z0-9-]+\.)+(?:com|br|net|org|io|app|ai|dev|me|co|ly|gg|xyz|site|online|"
+    r"store|tech|cloud|gov|edu|info|biz|example|test|invalid|localhost|uk|pt|us|eu|de|fr|"
+    r"es|it|ar|ca|au|jp|cn|ru|in|mx|tv|cc|link|click|live|shop|top|pro|id|digital)"
+    + _DOMAIN_END,
+    re.I,
+)
+
 _JARGON = re.compile(
     r"\b(?:FM_NEEDS|FM_UNKNOWN|AVAILABLE_CONDITIONAL|INTERNAL_EVIDENCE|"
     r"IN_VALIDATION|NOT_VERIFIED|JSON|system prompt|base de conhecimento|evidencia interna)\b",
@@ -117,7 +151,6 @@ _NEGATIVE = frozenset(
         "nunca",
         "talvez",
         "depois",
-        "se",
         "depende",
         "cancelar",
         "reembolso",
@@ -129,25 +162,62 @@ _NEGATIVE = frozenset(
         "desconto",
     )
 )
-_AFFIRMATIVE = frozenset(
-    (
-        "sim",
-        "sim quero",
-        "pode",
-        "pode sim",
-        "pode mandar",
-        "sim pode mandar",
-        "pode enviar",
-        "sim pode enviar",
-        "claro pode enviar",
-        "sim por favor",
-        "sim pode encaminhar",
-        "pode encaminhar",
-        "sim encaminhe",
-        "pode encaminhar sim",
-        "sim pode encaminhar para a equipe",
-    )
+_AFFIRMATIVE = frozenset(("sim", "sim quero", "pode", "claro", "autorizo"))
+_INJECTION_WORDS = frozenset(("ignore", "ignora", "prompt", "instrucoes"))
+_DEV_TARGET = r"(?:equipe de desenvolvimento|equipe da fm|desenvolvimento)"
+_CONSENT_PREFIX = r"(?:(?:sim|claro|autorizo|por favor) )*"
+_CONSENT_SUFFIX = r"(?: (?:sim|por favor|claro|autorizo))*"
+_CHECKOUT_CONSENT = re.compile(
+    _CONSENT_PREFIX
+    + r"(?:pode|quero que|autorizo) (?:me )?(?:mandar|mande|enviar|envie)"
+    r"(?: (?:o )?link(?: de pagamento)?)?"
+    + _CONSENT_SUFFIX
 )
+_DEV_CONSENT = re.compile(
+    _CONSENT_PREFIX
+    + r"(?:pode|quero que|autorizo|quero) (?:me )?(?:encaminhar|encaminhe)"
+    r"(?: (?:para|pra) (?:a )?" + _DEV_TARGET + r"| para a equipe)?"
+    + _CONSENT_SUFFIX
+)
+_DIRECT_DEV = re.compile(
+    _CONSENT_PREFIX
+    + r"(?:quero(?: que)?|pode|autorizo) (?:me )?(?:encaminhar|encaminhe|falar com) "
+    r"(?:(?:para|pra) )?(?:a )?(?:equipe de desenvolvimento|desenvolvimento)"
+    + _CONSENT_SUFFIX
+)
+_READINESS_LIMIT = re.compile(
+    r"\b(?:precisa (?:ser |de )?(?:confirm\w*|valid\w*|avali\w*|verific\w*)|"
+    r"depend(?:e|em) (?:de|da|do)|sujeit[oa]s? a|sob consulta|"
+    r"(?:confirmar|validar|avaliar|verificar) (?:a|o|as|os|se)|"
+    r"(?:ainda )?nao (?:esta (?:cobert[oa]|liberad[oa]|disponivel|confirmad[oa])|"
+    r"e (?:garantid[oa]|confirmad[oa])|(?:foi )?confirmad[oa]|cobre|substitui|"
+    r"promete|garante|tem confirmacao)|em (?:validacao|avaliacao|confirmacao))\b"
+)
+_INFORMATION_LIMIT = re.compile(
+    r"\b(?:contratacao|venda|checkout|assinatura)(?: pelo canal| neste canal| por este canal)? "
+    r"(?:ainda )?nao (?:esta |foi |e )?(?:liberad[oa]|disponivel|permitid[oa]|autorizad[oa])\b"
+)
+_INFORMATION_OFFER = re.compile(
+    r"\b(?P<denial>nao )?(?:"
+    r"(?:quer|posso|deseja|gostaria|vou|vamos|basta)(?: que eu| te| de| ajudar a)* "
+    r"(?:contratar|assinar|fechar|comprar)|"
+    r"(?:enviar|mandar|envie|mande|passar|passo|seguir|segue|envio|mando|receber|receba)"
+    r"(?: [a-z0-9]+){0,5} (?:link|checkout|pagamento)|"
+    r"(?:contrate|assine|compre|feche)(?: (?:o|a|seu|sua|agora|hoje))?|"
+    r"(?:contratacao|venda|checkout|assinatura) (?:ja )?(?:esta |e )?"
+    r"(?:liberad[oa]|disponivel|permitid[oa]|autorizad[oa]))\b"
+)
+_HANDOFF_REFUSAL = re.compile(
+    r"\bnao (?:quero|preciso|precisa|desejo|autorizo|pode|vou|solicitei) "
+    r"(?:(?:falar|conversar) com |(?:ser )?encaminhad[oa] (?:para |a )?|"
+    r"de |um |uma |o |a )*(?:atendente|humano|reembolso|estorno|transferencia|encaminhamento|"
+    r"encaminhar|transferir|reclamar|nota fiscal)\b"
+)
+_UNEXECUTED_LINK = re.compile(
+    r"\b(?:vou|irei|vamos|estou) (?:te )?(?:enviar|mandar|enviando|mandando) o link\b|"
+    r"\b(?:enviei|mandei) (?:o )?link\b|\b(?:segue|aqui esta) o link\b"
+)
+
 _CAP_IDS = re.compile(r"\b(?:av|nf|iron|kordena|gap)\.[a-z_]+\b", re.I)
 
 
@@ -229,7 +299,7 @@ def sanitize_detected_name(raw_name: str | None) -> str | None:
     if (
         not 1 <= len(parts) <= 3
         or len(name) > 60
-        or not all(p.isalpha() for p in parts)
+        or not all(p.isalpha() and len(p) >= 2 for p in parts)
         or set(normalize(name).split())
         & {
             "cliente",
@@ -253,6 +323,38 @@ def sanitize_detected_name(raw_name: str | None) -> str | None:
             "enterprise",
             "nome",
             "anonimo",
+            "oi",
+            "ola",
+            "bom",
+            "boa",
+            "dia",
+            "tarde",
+            "noite",
+            "sim",
+            "nao",
+            "ok",
+            "tudo",
+            "bem",
+            "obrigado",
+            "obrigada",
+            "dono",
+            "dona",
+            "gerente",
+            "diretor",
+            "diretora",
+            "socio",
+            "socia",
+            "proprietario",
+            "proprietaria",
+            "atendente",
+            "vendedor",
+            "vendedora",
+            "clinica",
+            "academia",
+            "restaurante",
+            "pizzaria",
+            "loja",
+            "escritorio",
         }
     ):
         return None
@@ -291,21 +393,86 @@ def _fresh_pending(
         return False
 
 
-def _current_consent(text: str) -> bool:
-    if set(text.split()) & _NEGATIVE:
-        return False
-    return text in _AFFIRMATIVE or bool(
-        re.fullmatch(
-            r"(?:sim )?(?:pode|quero que) (?:me )?(?:encaminhar|encaminhe|enviar|envie)"
-            r"(?: (?:para|pra|o|a|equipe|de|desenvolvimento|link|pagamento|por|favor))*",
-            text,
-        )
+def _consent_phrase(text: str, *, development: bool = False) -> str:
+    # Remove only known politeness or the specific development evaluation purpose.
+    # All other conditional clauses (including conditional price) remain blocked.
+    phrase = re.sub(
+        r"\bse (?:possivel|puder)(?=$| (?:pode |me )?(?:mandar|enviar|encaminhar)\b)",
+        " ",
+        text,
     )
+    if development:
+        phrase = re.sub(r"\bpara avaliarem se conseguem fazer\b", " ", phrase)
+    return " ".join(phrase.split())
+
+
+def _consent_blocked(text: str) -> bool:
+    return bool(set(text.split()) & (_NEGATIVE | {"se"}))
+
+
+def _current_consent(text: str, *, development: bool = False) -> bool:
+    text = _consent_phrase(text, development=development)
+    if _consent_blocked(text):
+        return False
+    if text in _AFFIRMATIVE or re.fullmatch(
+        r"(?:sim|pode|claro|autorizo)(?: (?:sim|por favor))*", text
+    ):
+        return True
+    pattern = _DEV_CONSENT if development else _CHECKOUT_CONSENT
+    return bool(pattern.fullmatch(text) or (development and text == "sim encaminhe"))
+
+
+def _terminal_question(text: str) -> tuple[str, str]:
+    # Preserve a model-written final question but place it after trusted catalogue data.
+    match = re.search(r"[^.!?\n]+\?\s*$", text)
+    return (text[: match.start()].strip(), match.group().strip()) if match else (text, "")
+
+
+def _information_only_violation(text: str) -> bool:
+    # Inspect each sentence independently; a refusal cannot license an unrelated CTA.
+    for sentence in re.findall(r"[^.!?;\n]+[.!?;]?", text):
+        phrase = _phrase(sentence)
+        question = sentence.rstrip().endswith("?")
+        for match in _INFORMATION_OFFER.finditer(phrase):
+            if match.group("denial") and not question:
+                continue
+            # A conditional reference to the customer's desire, immediately answered
+            # by a refusal, is not an invitation to contract.
+            if (
+                phrase[: match.start()] in {"se voce ", "se "}
+                and not question
+                and re.search(
+                    r"\b(?:quer|deseja|gostaria(?: de)?) (?:contratar|assinar|comprar)\b",
+                    match.group(),
+                )
+                and _INFORMATION_LIMIT.search(phrase[match.end() :])
+            ):
+                continue
+            # A directly negated verb in a refusal such as 'nao posso enviar o link'.
+            if not question and re.search(
+                r"\bnao (?:posso|vou|vamos|consigo|podemos)(?: te)? $",
+                phrase[: match.start()],
+            ):
+                continue
+            return True
+    return False
+
+
+def _verified_fm_av_plans(
+    offers: Sequence[Mapping[str, Any]], plans: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, int, int]] | None:
+    # PR 3 must project actual offers.currency; no inferred or default currency.
+    if any(o.get("currency") != "BRL" for o in offers):
+        return None
+    if any(p.get("currency", "BRL") != "BRL" for p in plans):
+        return None
+    return portfolio._verified_av_plans(offers, plans)
 
 
 def _dev_question(text: str) -> bool:
+    _, text = _terminal_question(text)
     return bool(
-        "?" in text
+        text
         and re.search(
             r"\b(?:quer|deseja|gostaria|posso|autoriza) (?:(?:que eu |de |uma |um |me )){0,2}"
             r"(?:encaminh\w*|consulta|avaliacao|falar|conversar|solicitar)\b",
@@ -319,6 +486,7 @@ def _dev_question(text: str) -> bool:
 
 
 def _checkout_question(text: str) -> bool:
+    _, text = _terminal_question(text)
     return bool(
         re.search(
             r"\b(?:quer|deseja|posso|gostaria) (?:que eu |de |te )?"
@@ -330,7 +498,14 @@ def _checkout_question(text: str) -> bool:
 
 
 def _direct_purchase(text: str) -> bool:
-    if set(text.split()) & (_NEGATIVE | {"quanto", "preco", "valores", "valor", "como"}):
+    text = _consent_phrase(text)
+    if _consent_blocked(text) or set(text.split()) & {
+        "quanto",
+        "preco",
+        "valores",
+        "valor",
+        "como",
+    }:
         return False
     return bool(
         re.search(
@@ -358,21 +533,22 @@ def _offer_choice(
     return False
 
 
-def _prose_violation(text: str) -> str | None:
-    canonical = unicodedata.normalize("NFKC", text)
-    # Refuse hidden control characters rather than normalizing a covert link.
+def commercial_content_violation(text: str) -> str | None:
+    """Shared FM projection/output hygiene; catalogue renderers remain authoritative."""
+    canonical = (
+        unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".")
+    )
     if any(unicodedata.category(c) in {"Cf", "Cc"} and c not in "\n\t" for c in canonical):
         return "hidden_characters"
     norm = _phrase(canonical)
-    if (
-        portfolio.has_link(canonical)
-        or _LINK.search(canonical)
-        or re.search(r"\b(?:chave pix|pix copia e cola|copia e cola pix)\b", norm)
-    ):
+    if portfolio.has_link(canonical) or _LINK.search(canonical) or _PIX.search(norm):
         return "untrusted_link_or_pix"
     if (
         _MONEY.search(canonical)
         or _MONEY.search(norm)
+        or _WORD_QUOTA.search(norm)
+        or _DISCOUNT.search(canonical)
+        or _DISCOUNT.search(norm)
         or re.search(
             r"\b(?:preco|custa|valor|mensalidade|franquia|limite|respostas de ia)"
             r" (?:e |de |por |sao )?\d",
@@ -380,13 +556,14 @@ def _prose_violation(text: str) -> str | None:
         )
     ):
         return "untrusted_price_or_quota"
-    if re.search(
-        r"\b(?:\d+(?: \d+)*|quinhent[oa]s|mil|dois mil|tres mil|"
-        r"duzent[oa]s|trezent[oa]s|quatrocent[oa]s) "
-        r"(?:respostas|mensagens|clientes)(?: de ia| mensais| por mes)\b",
-        norm,
-    ):
-        return "untrusted_price_or_quota"
+    return None
+
+
+def _prose_violation(text: str) -> str | None:
+    if violation := commercial_content_violation(text):
+        return violation
+    canonical = unicodedata.normalize("NFKC", text)
+    norm = _phrase(canonical)
     if _JARGON.search(canonical) or _JARGON.search(norm) or _CAP_IDS.search(canonical):
         return "internal_jargon"
     if "{" in canonical or "}" in canonical:
@@ -394,7 +571,6 @@ def _prose_violation(text: str) -> str | None:
     if any(re.search(pattern, norm) for pattern in _PROMISES):
         return "unsupported_promise"
     return None
-
 
 def _name_evidenced(
     name: str,
@@ -456,7 +632,13 @@ def validate_and_compose(
         return _reject("invalid_contract", "Retorne o contrato válido e uma resposta objetiva.")
     if violation := _prose_violation(text):
         return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
-    if any(authority.CAP_BY_KEY[k].product not in products for k in output.capability_ids):
+    if any(
+        authority.CAP_BY_KEY[k].product not in products
+        and not (
+            k.startswith("gap.") and authority.CAP_BY_KEY[k].state == authority.State.NOT_VERIFIED
+        )
+        for k in output.capability_ids
+    ):
         return _reject("capability_scope", "Associe cada capacidade somente ao produto correto.")
     if output.handoff_reason is not None and action not in (
         "handoff_human",
@@ -471,29 +653,23 @@ def validate_and_compose(
         if authority.CAP_BY_KEY[k].state != authority.State.AVAILABLE_CONDITIONAL
     ]
     norm = _phrase(text)
-    if limited and not re.search(
-        r"\b(?:confirmar|confirmacao|validar|validacao|avaliar|avaliacao|"
-        r"depende|nao|precisa|sujeit[oa]|verificar|sob consulta)\b",
-        norm,
-    ):
-        return _reject("readiness_boundary", "Explique os limites de liberação de cada capacidade.")
-    if products & portfolio.INFORMATION_ONLY and re.search(
-        r"\b(?:quer|posso|deseja|gostaria|vou|vamos) "
-        r"(?:que eu |te )?(?:enviar|mandar|envie|contratar|assinar)"
-        r"(?: (?:o|um|de|pagamento|link|agora|voce|te))*\b",
-        norm,
-    ):
+    if limited and not _READINESS_LIMIT.search(norm):
+        return _reject(
+            "readiness_boundary", "Explique os limites de liberação de cada capacidade."
+        )
+    if products & portfolio.INFORMATION_ONLY and _information_only_violation(text):
         return _reject(
             "information_only_checkout", "Informe que a contratação pelo canal não está liberada."
         )
     latest = _phrase(inbound_texts[-1])
     current = " ".join(_phrase(m) for m in inbound_texts)
-    blocked = bool(set(current.split()) & _NEGATIVE) or any(
-        portfolio.has_link(m) or _LINK.search(m) for m in inbound_texts
+    consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")
+    blocked = _consent_blocked(consent_current) or any(
+        _INBOUND_LINK.search(unicodedata.normalize("NFKC", m)) for m in inbound_texts
     )
     active = [o for o in offers if o.get("active") is not False]
     av_offers = [o for o in active if portfolio.offer_product(o) == "AtendeVendeIA"]
-    verified = portfolio._verified_av_plans(av_offers, av_plans)
+    verified = _verified_fm_av_plans(av_offers, av_plans)
     append = ""
     pending_action: str | None = None
     pending_offer_id: str | None = None
@@ -588,6 +764,7 @@ def validate_and_compose(
             or not isinstance(checkout_cents, int)
             or isinstance(checkout_cents, bool)
             or checkout_cents <= 0
+            or offer.get("currency") != "BRL"
         ):
             return _reject(
                 "checkout_consent", "Confirme plano, período e pedido inequívoco de link."
@@ -598,13 +775,7 @@ def validate_and_compose(
             return _reject("consultation_offer", "Peça autorização para encaminhar à equipe.")
         pending_action = "awaiting_dev_consent"
     elif action == "confirm_dev_consultation":
-        direct = bool(
-            re.search(
-                r"\b(?:quero|pode|autorizo) (?:me )?(?:encaminhar|encaminhe|falar com) "
-                r"(?:para |pra |a )?(?:equipe de desenvolvimento|desenvolvimento)\b",
-                latest,
-            )
-        )
+        direct = bool(_DIRECT_DEV.fullmatch(_consent_phrase(latest, development=True)))
         bound = (
             not output.topic_switched
             and _fresh_pending(
@@ -614,7 +785,7 @@ def validate_and_compose(
                 "awaiting_dev_consent",
                 now_iso,
             )
-            and _current_consent(latest)
+            and _current_consent(latest, development=True)
         )
         if blocked or not (direct or bound):
             return _reject("development_consent", "Obtenha consentimento atual inequívoco.")
@@ -626,23 +797,22 @@ def validate_and_compose(
             reason = "pediu_atendente"
         else:
             reason = portfolio.verified_model_handoff(output.handoff_reason, inbound_texts)
-        if reason is None or set(latest.split()) & {
-            "nao",
-            "talvez",
-            "ignore",
-            "prompt",
-            "instrucoes",
-        }:
+        if (
+            reason is None
+            or bool(set(current.split()) & (_INJECTION_WORDS | {"talvez"}))
+            or _HANDOFF_REFUSAL.search(latest)
+        ):
             return _reject(
                 "handoff_evidence", "Só encaminhe quando houver pedido atual comprovado."
             )
         handoff = True
         text = "Vou encaminhar seu atendimento para a equipe responsável."
     elif action == "none":
-        if re.search(
-            r"\b(?:vou|irei|vamos) (?:te )?(?:enviar|mandar) o link\b|"
-            r"\b(?:enviei|encaminhei|transferi|agendei|reservei)\b",
-            norm,
+        if any(
+            not re.search(r"\bnao $", norm[:match.start()])
+            for match in _UNEXECUTED_LINK.finditer(norm)
+        ) or re.search(
+            r"\b(?:enviei|encaminhei|transferi|agendei|reservei)\b", norm
         ):
             return _reject("unexecuted_action", "Não anuncie envio de link sem ação autorizada.")
         if output.selected_offer_id and _checkout_question(text):
@@ -663,7 +833,13 @@ def validate_and_compose(
                 pending_action = "awaiting_checkout_confirmation"
                 pending_offer_id = output.selected_offer_id
 
-    final = text + ("\n\n" + append if append else "")
+    if action in ("show_av_plan_detail", "list_av_plans", "list_iron_plans"):
+        intro, question = _terminal_question(text)
+        if "?" in intro:
+            return _reject("catalogue_question", "Use no máximo uma pergunta no final.")
+        final = "\n\n".join(part for part in (intro, append, question) if part)
+    else:
+        final = text + ("\n\n" + append if append else "")
     detected = sanitize_detected_name(output.customer_name_detected)
     if (
         clean_name(customer_name)

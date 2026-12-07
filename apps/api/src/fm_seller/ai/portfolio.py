@@ -472,7 +472,7 @@ def iron_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
                 or not isinstance(cents, int)
                 or isinstance(cents, bool)
                 or cents <= 0
-                or offer.get("currency", "BRL") != "BRL"
+                or offer.get("currency") != "BRL"
             ):
                 return None
             suffix = "mês" if period == "mensal" else "ano"

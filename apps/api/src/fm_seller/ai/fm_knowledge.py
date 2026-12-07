@@ -7,7 +7,9 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from fm_seller.ai import portfolio
+from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.commercial_authority import CAPABILITIES, Capability, State
+from fm_seller.ai.fm_governance import _verified_fm_av_plans, commercial_content_violation
 from fm_seller.recovery.optout import normalize
 
 FM_INSTITUTIONAL_DOSSIER = (
@@ -59,7 +61,7 @@ _STOP = frozenset(
         "isso",
         "essa",
         "esse",
-        "estas",
+        "estes",
         "estas",
         "tambem",
     ]
@@ -78,7 +80,7 @@ def format_catalog_summary(
     av_plans: Sequence[Mapping[str, Any]],
 ) -> str:
     """Only structured identities and verified quota; never raw checkout or descriptions."""
-    verified = portfolio._verified_av_plans(
+    verified = _verified_fm_av_plans(
         [
             o
             for o in offers
@@ -100,10 +102,10 @@ def format_catalog_summary(
             if offer.get("active") is False:
                 continue
             name = str(offer.get("name") or "")
-            if portfolio.has_link(name):
+            if commercial_content_violation(name):
                 continue
             oid = str(offer.get("id") or "")
-            if not oid or len(oid) > 100 or portfolio.has_link(oid):
+            if not oid or len(oid) > 100 or commercial_content_violation(oid):
                 continue
             row: dict[str, object] = {
                 "product": product,
@@ -130,8 +132,8 @@ def format_catalog_summary(
 
 
 def _tokens(text: str) -> set[str]:
-    replacements = {"vc": "voce", "q": "que", "tbm": "tambem", "agrnda": "agenda"}
-    words = [replacements.get(w, w) for w in normalize(text).split()]
+    normalized = normalize(expand_abbreviations(text))
+    words = ["agenda" if w == "agrnda" else w for w in normalized.split()]
     return {
         w[:-1] if len(w) > 5 and w.endswith("s") else w
         for w in words
@@ -157,7 +159,7 @@ def select_relevant_knowledge(
     words = _tokens(" ".join(recent_customer_texts[-4:]))
     focus = set(products_in_focus) & set(portfolio.PRODUCTS)
     institutional: list[tuple[str, str]] = []
-    candidates: list[tuple[int, str, str]] = []
+    candidates: list[tuple[int, str, str, str]] = []
     for question, answer in items:
         label, sep, title = question.removeprefix(portfolio.PREFIX).partition(" | ")
         if not question.startswith(portfolio.PREFIX) or not sep:
@@ -165,8 +167,8 @@ def select_relevant_knowledge(
         if label not in (*portfolio.PRODUCTS, "FM"):
             continue
         if (
-            portfolio.has_link(question + " " + answer)
-            or "r$" in answer.lower()
+            commercial_content_violation(question)
+            or commercial_content_violation(answer)
             or title == portfolio.PRICE_QUESTION
         ):
             continue
@@ -175,13 +177,21 @@ def select_relevant_knowledge(
             continue
         score = 4 * len(words & _tokens(title)) + len(words & _tokens(answer))
         score += 5 if label in focus else 0
-        candidates.append((score, question, answer))
+        candidates.append((score, label, question, answer))
     result = sorted(set(institutional))[: min(4, limit)]
-    for _, question, answer in sorted(candidates, key=lambda row: (-row[0], row[1], row[2])):
-        if len(result) >= limit:
-            break
-        if (question, answer) not in result:
-            result.append((question, answer))
+    # At equal score, balance product coverage instead of exhausting alphabetic FAQs.
+    # Keep relevance strictly primary and use deterministic order for reproducibility.
+    for score in sorted({row[0] for row in candidates}, reverse=True):
+        buckets = {
+            label: sorted({(q, a) for n, p, q, a in candidates if n == score and p == label})
+            for label in portfolio.PRODUCTS
+        }
+        for index in range(max((len(rows) for rows in buckets.values()), default=0)):
+            for label in portfolio.PRODUCTS:
+                if len(result) >= limit:
+                    return tuple(result)
+                if index < len(buckets[label]) and buckets[label][index] not in result:
+                    result.append(buckets[label][index])
     # The permanent dossier is available even when all projected rows are absent.
     if not result:
         result.append(("FMPORTFOLIO:FM | Quem somos?", FM_INSTITUTIONAL_DOSSIER))
