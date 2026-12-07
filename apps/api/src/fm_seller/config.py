@@ -133,6 +133,9 @@ class Settings(BaseSettings):
     # Explicit single-contact recovery test; no marketing for other customers.
     pilot_recovery_enabled: bool = False
 
+    # Separate activation gate. Construction/merge never enables FM v2.
+    institutional_cognition_v2_enabled: bool = False
+
     # Captura de eventos reais de checkout para conferir o formato (docs/OPERACAO.md). Desligada por
     # padrão; guarda o corpo cifrado, sem segredos, e apaga sozinha depois do prazo.
     capture_events: bool = False
@@ -249,6 +252,26 @@ class Settings(BaseSettings):
             raise ValueError("FM_PILOT_GREETING_TENANT_ID inválido") from None
         if parsed.int == 0 or str(parsed) != self.pilot_greeting_tenant_id:
             raise ValueError("FM_PILOT_GREETING_TENANT_ID precisa ser UUID canônico")
+        return self
+
+    @model_validator(mode="after")
+    def _fm_cognition_scope_is_safe(self) -> Settings:
+        if not self.institutional_cognition_v2_enabled:
+            return self
+        import uuid
+
+        try:
+            parsed = uuid.UUID(self.pilot_greeting_tenant_id)
+        except (ValueError, AttributeError):
+            raise ValueError("FM cognition v2 requires canonical institutional tenant") from None
+        if not parsed.int or str(parsed) != self.pilot_greeting_tenant_id:
+            raise ValueError("FM cognition v2 requires canonical institutional tenant")
+        if self.web_chat_enabled:
+            mapping = parse_web_chat_tenants(self.web_chat_tenants)
+            if mapping.get("fm") != str(parsed) or any(
+                slug != "fm" and tid == str(parsed) for slug, tid in mapping.items()
+            ):
+                raise ValueError("FM cognition v2 requires reconciled institutional web mapping")
         return self
 
     @model_validator(mode="after")

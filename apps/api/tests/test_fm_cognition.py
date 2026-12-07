@@ -615,3 +615,18 @@ def test_consultative_name_detection_uses_actual_evidence() -> None:
     assert invented.governed.ok and invented.governed.detected_name is None
     assert invented.violations == ("name_unverified",)
     assert "Camila" not in invented.governed.final_text
+
+
+def test_r2_reserve_exception_preserves_reported_primary_usage() -> None:
+    class Primary(SimulatedAiModel):
+        def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+            return FmProposal(tokens_in=3, tokens_out=4, problem="provider_error")
+
+    class Reserve(SimulatedAiModel):
+        def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+            raise RuntimeError("synthetic reserve failure")
+
+    result = run_fm_cognition(FallbackAiModel(Primary(), Reserve()), turn())
+    assert result.fallback and result.attempts == 1
+    assert result.tokens_in == 3 and result.tokens_out == 4
+    assert result.violations == ("provider_error",)

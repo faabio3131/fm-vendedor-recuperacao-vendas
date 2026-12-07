@@ -125,7 +125,13 @@ class FallbackAiModel:
         ):
             return result
         log.warning("modelo institucional principal indisponível; usando reserva")
-        fallback = reserve.reply_fm(ctx)
+        try:
+            fallback = reserve.reply_fm(ctx)
+        except Exception:
+            # Keep known primary usage even if the reserve cannot return a
+            # proposal. Missing provider telemetry must not be invented.
+            log.warning("modelo institucional reserva indisponível")
+            return result
         return replace(
             fallback,
             tokens_in=result.tokens_in + fallback.tokens_in,

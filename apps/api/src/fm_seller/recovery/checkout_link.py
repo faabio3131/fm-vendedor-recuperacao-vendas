@@ -11,8 +11,10 @@ import re
 import uuid
 from datetime import UTC, datetime, timedelta
 
+from fm_seller.ai import portfolio
 from fm_seller.db import Conn, Database
 from fm_seller.events import normalize as n
+from fm_seller.money import format_brl
 from fm_seller.recovery.engine import Opportunity, load_settings, open_opportunity
 from fm_seller.recovery.timing import next_allowed
 
@@ -29,7 +31,10 @@ def record_confirmed_checkout_link(
     now = now or datetime.now(UTC)
     row = conn.execute(
         "SELECT m.id, m.body, m.created_at, m.status, m.provider_message_id, "
-        "m.author, m.direction, cv.last_inbound_at, ct.name, ct.phone "
+        "m.author, m.direction, cv.last_inbound_at, ct.name, ct.phone, "
+        "EXISTS(SELECT 1 FROM messages i WHERE i.tenant_id=m.tenant_id "
+        "AND i.conversation_id=m.conversation_id AND i.direction='in' "
+        "AND i.fm_response_id=m.id) AS fm_v2 "
         "FROM messages m JOIN conversations cv ON cv.id = m.conversation_id "
         "AND cv.tenant_id = m.tenant_id "
         "JOIN contacts ct ON ct.id = cv.contact_id AND ct.tenant_id = cv.tenant_id "
@@ -44,6 +49,7 @@ def record_confirmed_checkout_link(
         row["author"] != "bot"
         or row["direction"] != "out"
         or row["status"] not in ("sent", "delivered", "read")
+        or (row["fm_v2"] and row["status"] not in ("delivered", "read"))
         or not row["provider_message_id"]
         or not row["phone"]
         or inbound is None
@@ -52,13 +58,13 @@ def record_confirmed_checkout_link(
     ):
         return False
     body = str(row["body"] or "")
-    if not _CTA.search(body):
+    if not row["fm_v2"] and not _CTA.search(body):
         return False
     urls = {m.group(0).rstrip(".,);") for m in _URL.finditer(body)}
     if not urls:
         return False
     offers = conn.execute(
-        "SELECT name, price_cents, payment_url FROM offers "
+        "SELECT name, category, currency, price_cents, payment_url FROM offers "
         "WHERE tenant_id = %s AND active AND payment_url LIKE 'https://%%'",
         (tenant_id,),
     ).fetchall()
@@ -68,6 +74,15 @@ def record_confirmed_checkout_link(
     offer = matched[0]
     if not isinstance(offer["price_cents"], int) or offer["price_cents"] <= 0:
         return False
+    if row["fm_v2"]:
+        expected = f"{offer['name']}: {format_brl(offer['price_cents'])}\n{offer['payment_url']}"
+        if (
+            len(urls) != 1
+            or offer["currency"] != "BRL"
+            or not portfolio.checkout_allowed(offer)
+            or expected not in body
+        ):
+            return False
     case_id, _ = open_opportunity(
         conn,
         tenant_id,
@@ -124,6 +139,10 @@ def scan_confirmed_checkout_links(
             "AND s.recovery_enabled AND s.consent_declared_at IS NOT NULL "
             "WHERE m.direction = 'out' AND m.author = 'bot' "
             "AND m.status IN ('sent', 'delivered', 'read') "
+            "AND (m.status IN ('delivered','read') OR NOT EXISTS("
+            "SELECT 1 FROM messages i WHERE i.tenant_id=m.tenant_id "
+            "AND i.conversation_id=m.conversation_id AND i.direction='in' "
+            "AND i.fm_response_id=m.id)) "
             "AND m.provider_message_id IS NOT NULL "
             "AND m.created_at BETWEEN %s AND %s "
             "AND m.body LIKE '%%https://%%' "
