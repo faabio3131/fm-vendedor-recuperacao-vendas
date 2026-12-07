@@ -447,3 +447,34 @@ def av_plan_choice_reply(
         "A franquia conta respostas geradas pela IA, não clientes. "
         "Quer que eu envie o link de pagamento?"
     )
+
+
+def iron_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
+    """Fail closed on incomplete, duplicate or unverified eight-offer catalogue."""
+    lines: list[str] = []
+    iron = [
+        o for o in offers if offer_product(o) == "Iron Fit Core" and o.get("active") is not False
+    ]
+    if len(iron) != 8:
+        return None
+    for tier in ("Start", "Growth", "Scale", "Enterprise"):
+        for period in ("mensal", "anual"):
+            expected = f"iron fit {tier.lower()} {period}"
+            matches = [
+                o for o in iron if " ".join(normalize(str(o.get("name") or "")).split()) == expected
+            ]
+            if len(matches) != 1:
+                return None
+            offer = matches[0]
+            cents = offer.get("price_cents")
+            if (
+                not checkout_allowed(offer)
+                or not isinstance(cents, int)
+                or isinstance(cents, bool)
+                or cents <= 0
+                or offer.get("currency") != "BRL"
+            ):
+                return None
+            suffix = "mês" if period == "mensal" else "ano"
+            lines.append(f"Iron Fit {tier} ({period}): {format_brl(cents)}/{suffix}.")
+    return "\n".join(lines)
