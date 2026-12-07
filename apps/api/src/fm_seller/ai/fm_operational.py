@@ -230,6 +230,8 @@ def _transport_ready(
     locked: Mapping[str, Any],
     now: datetime,
 ) -> bool:
+    if locked.get("channel") != channel or channel not in ("web", "whatsapp"):
+        return False
     if channel == "web":
         # Institutional sites are not a trial distribution channel. The normal
         # trial ledger is system-only; do not bypass it through synchronous web.
@@ -237,6 +239,7 @@ def _transport_ready(
     return bool(
         channel == "whatsapp"
         and cfg.evolution_enabled
+        and bool(cfg.evolution_api_base_url.strip())
         and cfg.evolution_send_enabled
         and not cfg.evolution_outbound_paused
         and not cfg.whatsapp_live

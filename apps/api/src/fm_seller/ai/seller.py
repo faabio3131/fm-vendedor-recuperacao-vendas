@@ -1076,8 +1076,8 @@ def _handle_conversation(
         "cv.last_inbound_at, cv.manual_pause_until "
         "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
         "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id AND cc.channel = cv.channel "
-        "WHERE cv.id = %s FOR UPDATE OF cv SKIP LOCKED",
-        (conv_id,),
+        "WHERE cv.tenant_id = %s AND cv.id = %s FOR UPDATE OF cv SKIP LOCKED",
+        (tenant_id, conv_id),
     ).fetchone()
     if locked is None or locked["status"] != "bot" or locked["personal_contact"]:
         return "ignored"
@@ -1087,9 +1087,9 @@ def _handle_conversation(
         else identity_of(locked["channel"], locked["external_id"] or "")
     )
     inbound = conn.execute(
-        "UPDATE messages SET handled = true WHERE conversation_id = %s AND direction = 'in' "
-        "AND NOT handled RETURNING id, body, created_at",
-        (conv_id,),
+        "UPDATE messages SET handled = true WHERE tenant_id = %s AND conversation_id = %s "
+        "AND direction = 'in' AND NOT handled RETURNING id, body, created_at",
+        (tenant_id, conv_id),
     ).fetchall()
     # SQL UPDATE ... RETURNING has no row-order guarantee. The latest customer
     # request determines the reply when several incoming messages accumulated.

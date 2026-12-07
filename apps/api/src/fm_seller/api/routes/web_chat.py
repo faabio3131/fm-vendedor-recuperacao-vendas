@@ -94,8 +94,8 @@ def _available(conn: Conn, tenant: uuid.UUID, conv: uuid.UUID, identity: str) ->
 def _latest_response(
     conn: Conn, tenant: uuid.UUID, conv: uuid.UUID, response_id: uuid.UUID
 ) -> dict[str, Any] | None:
-    # Only the most recent exact v2 response may be acknowledged/retrieved;
-    # a human, failed, or later unassociated message is a continuity barrier.
+    # Replay is limited to the most recent exact v2 response. Receipt recording
+    # is separate and must never grant an old commercial authorization.
     row = conn.execute(
         "SELECT id,body,author,direction,status,created_at,provider_message_id FROM messages "
         "WHERE tenant_id=%s AND conversation_id=%s "
@@ -118,8 +118,41 @@ def _latest_response(
     return dict(row)
 
 
+def _current_handoff(
+    conn: Conn, tenant: uuid.UUID, conv: uuid.UUID, response_id: uuid.UUID
+) -> bool:
+    return bool(
+        conn.execute(
+            "SELECT 1 FROM conversations WHERE tenant_id=%s AND id=%s AND status='human' "
+            "AND fm_commercial_context->>'version'='fm-memory-v2' "
+            "AND fm_commercial_context->>'response_message_id'=%s "
+            "AND handoff_reason IS NOT NULL "
+            "AND fm_commercial_context->>'response_handoff_reason'=handoff_reason",
+            (tenant, conv, str(response_id)),
+        ).fetchone()
+    )
+
+
 def _acknowledge(conn: Conn, tenant: uuid.UUID, conv: uuid.UUID, reply_id: uuid.UUID) -> None:
-    if _latest_response(conn, tenant, conv, reply_id) is None:
+    # Session/conversation locks and availability gates are held by the caller.
+    # A receipt may arrive after a subsequent inbound, but not after another
+    # outbound (including a human/system response or failed output).
+    row = conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM messages n WHERE n.tenant_id=o.tenant_id "
+        "AND n.conversation_id=o.conversation_id AND n.direction='in' "
+        "AND (n.created_at,n.direction,n.id)>(o.created_at,o.direction,o.id)) AS late "
+        "FROM messages o WHERE o.tenant_id=%s AND o.conversation_id=%s AND o.id=%s "
+        "AND o.direction='out' AND o.author='bot' AND o.status='queued' "
+        "AND o.provider_message_id IS NULL "
+        "AND EXISTS(SELECT 1 FROM messages i WHERE i.tenant_id=o.tenant_id "
+        "AND i.conversation_id=o.conversation_id AND i.direction='in' AND i.handled "
+        "AND i.fm_response_id=o.id) "
+        "AND NOT EXISTS(SELECT 1 FROM messages n WHERE n.tenant_id=o.tenant_id "
+        "AND n.conversation_id=o.conversation_id AND n.direction='out' "
+        "AND (n.created_at,n.direction,n.id)>(o.created_at,o.direction,o.id))",
+        (tenant, conv, reply_id),
+    ).fetchone()
+    if row is None:
         return
     conn.execute(
         "UPDATE messages SET status='delivered',provider_message_id=%s "
@@ -127,6 +160,16 @@ def _acknowledge(conn: Conn, tenant: uuid.UUID, conv: uuid.UUID, reply_id: uuid.
         "AND author='bot' AND status='queued' AND provider_message_id IS NULL",
         (f"web-ack:{reply_id}", tenant, conv, reply_id),
     )
+    if row["late"]:
+        # Historical receipt is not proof that the intervening inbound was
+        # written after delivery. Invalidate the exact old memory even if that
+        # inbound will be included in the next claimed batch.
+        conn.execute(
+            "UPDATE conversations SET fm_commercial_context='{}'::jsonb "
+            "WHERE tenant_id=%s AND id=%s "
+            "AND fm_commercial_context->>'response_message_id'=%s",
+            (tenant, conv, str(reply_id)),
+        )
 
 
 def _institutional_chat(
@@ -163,9 +206,15 @@ def _institutional_chat(
             )
         # Idempotent retry, never create a second model/outbox/cost event. Do not
         # replay an old link after a subsequent turn, opt-out or operator takeover.
+        if allowed and body.ack_reply_id is not None and (
+            not human or _current_handoff(conn, tenant, conv, body.ack_reply_id)
+        ):
+            _acknowledge(conn, tenant, conv, body.ack_reply_id)
         prior = (
             _latest_response(conn, tenant, conv, existing["fm_response_id"])
-            if allowed and existing["fm_response_id"] and not human
+            if allowed
+            and existing["fm_response_id"]
+            and (not human or _current_handoff(conn, tenant, conv, existing["fm_response_id"]))
             else None
         )
         if prior is not None:
@@ -173,10 +222,12 @@ def _institutional_chat(
             # replay the old checkout/price via transport retries.
             text = str(prior["body"])
             if commercial_content_violation(text) is None:
-                return WebChatOut(reply=text, handoff=False, reply_id=prior["id"])
+                return WebChatOut(reply=text, handoff=human, reply_id=prior["id"])
         return WebChatOut(reply="", handoff=human)
 
-    if allowed and not human and body.ack_reply_id is not None:
+    if allowed and body.ack_reply_id is not None and (
+        not human or _current_handoff(conn, tenant, conv, body.ack_reply_id)
+    ):
         _acknowledge(conn, tenant, conv, body.ack_reply_id)
     counts = {"messages": 0, "opt_outs": 0, "duplicates": 0}
     record_inbound(

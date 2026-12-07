@@ -22,6 +22,7 @@ from fm_seller.channels.outbox import _send_one
 from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.config import Settings
 from fm_seller.db import Database
+from fm_seller.recovery import checkout_link
 from fm_seller.recovery.senders import SimulatedSender
 from fm_seller.services import audit
 from tests.conftest import Env, unique_email
@@ -92,6 +93,7 @@ class Setup:
             "web_chat_tenants": f"fm:{self.tid}",
             "web_chat_origins": ORIGIN,
             "evolution_enabled": True,
+            "evolution_api_base_url": "https://evolution.example.test",
             "evolution_send_enabled": True,
         }
         return self.env.settings().model_copy(update={**values, **changes})
@@ -609,3 +611,93 @@ def test_web_concurrent_same_request_is_single_turn(s: Setup) -> None:
         first, second = [f.result(timeout=30) for f in futures]
     assert first == second and first["reply_id"]
     assert len(server.requests) == 1 and s.used()["calls"] == 1
+
+
+
+def test_r2_late_web_receipt_does_not_restore_consent(s: Setup) -> None:
+    server = Server(ok(DETAIL), ok(s.checkout()), ok())
+    session = str(uuid.uuid4())
+    with s.client(server.model()) as c:
+        first = ask(c, session, "Quanto custa o Essencial?")
+        # Simulate a prior inbound committed before its receipt arrived.
+        s.env.sql(
+            "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status,"
+            "handled,created_at) "
+            "SELECT tenant_id,conversation_id,'in','customer','Qual a diferença?',"
+            "'received',false,clock_timestamp() FROM messages WHERE id=%s",
+            (first["reply_id"],),
+        )
+        reply = ask(c, session, "Sim", ack=first["reply_id"])
+    assert "https://" not in reply["reply"]
+    assert server.projected(1)["memory"] == {}
+    assert s.env.sql(
+        "SELECT status,provider_message_id FROM messages WHERE id=%s", (first["reply_id"],)
+    ) == [("delivered", "web-ack:" + first["reply_id"])]
+
+
+def test_r2_web_handoff_receipt_retry_and_no_automation(s: Setup) -> None:
+    model = SimulatedAiModel()
+    session, request_id = str(uuid.uuid4()), str(uuid.uuid4())
+    with s.client(model) as c:
+        first = ask(c, session, "Quero falar com um atendente", request_id=request_id)
+        assert first["handoff"] and first["reply"] and first["reply_id"]
+        assert ask(c, session, "Quero falar com um atendente", request_id=request_id) == first
+        later = ask(c, session, "Obrigado", ack=first["reply_id"])
+        assert later == {"reply": "", "handoff": True}
+    assert not model.calls
+    assert s.env.sql(
+        "SELECT status,provider_message_id FROM messages WHERE id=%s", (first["reply_id"],)
+    ) == [("delivered", "web-ack:" + first["reply_id"])]
+
+
+@pytest.mark.parametrize("channel", ["messenger", "instagram", ""])
+def test_r2_invalid_transport_scope(s: Setup, channel: str) -> None:
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        assert not fm_operational._transport_ready(
+            conn, s.cfg(), s.tenant, channel, {"channel": channel}, datetime.now(UTC)
+        )
+
+
+def test_r2_missing_evolution_url_never_invokes_model(s: Setup) -> None:
+    server = Server(ok())
+    s.incoming("Como funciona?")
+    assert s.process(server.model(), s.cfg(evolution_api_base_url="")) == "ignored"
+    assert not server.requests and not s.replies()
+    assert s.env.sql(
+        "SELECT handled FROM messages WHERE conversation_id=%s AND direction='in'", (s.conv,)
+    ) == [(False,)]
+
+
+def test_r2_v2_recovery_requires_delivery_and_exact_offer(
+    s: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server = Server(ok(s.checkout()))
+    s.incoming("Quero contratar Essencial, pode mandar o link")
+    assert s.process(server.model()) == "replied"
+    message_id, body, _ = s.replies()[0]
+    assert "https://pay.cakto.com.br/test-av-essencial" in body
+    calls: list[Any] = []
+
+    def capture(*args: Any, **kwargs: Any) -> tuple[None, bool]:
+        calls.append(args)
+        return None, False
+
+    monkeypatch.setattr(checkout_link, "open_opportunity", capture)
+    s.env.sql(
+        "UPDATE messages SET status='sent',provider_message_id=%s WHERE id=%s",
+        (uuid.uuid4().hex, message_id),
+    )
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        assert not checkout_link.record_confirmed_checkout_link(conn, s.tenant, message_id)
+    assert not calls
+    s.env.sql("UPDATE messages SET status='delivered' WHERE id=%s", (message_id,))
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        checkout_link.record_confirmed_checkout_link(conn, s.tenant, message_id)
+    assert len(calls) == 1
+    s.env.sql(
+        "UPDATE offers SET price_cents=price_cents+1 WHERE tenant_id=%s AND id=%s",
+        (s.tid, s.ids["av-essencial"]),
+    )
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        checkout_link.record_confirmed_checkout_link(conn, s.tenant, message_id)
+    assert len(calls) == 1

@@ -22,3 +22,16 @@ Os widgets publicados em outros repositórios não foram alterados. A adoção d
 ## Certificação e liberação
 
 Validar testes de atomicidade, RLS, isolamento de tenants, revogação, deduplicação concorrente, consentimento, catálogo, fallback, contabilidade de uso e cercas do outbox. Exigir CI oficial API/PostgreSQL, Web, E2E e Cloudflare Pages. Depois, auditoria independente do SHA candidato. Preservar PR #150 e production. Gate 0 exige reconciliação read-only das ofertas, persona, slugs, conexões e configuração do modelo; PR 4 comprovará Gemini e WhatsApp reais. Manutenção B-6 permanece separada.
+
+
+## Reauditoria R2 — reconciliação da R1
+
+- AUD-PR3-001: recibo e replay são separados. Recibo tardio, exato e correlacionado pode comprovar entrega se não houver saída posterior; um inbound intermediário invalida a memória vinculada. O recibo nunca ressuscita autorização comercial. Recusa, intervenção humana, supressão, privacidade e replay antigo continuam bloqueados.
+- AUD-PR3-002: validação adicional de canal e URL Evolution não vazia na fronteira do turno. Settings continua sendo a autoridade da validação HTTPS.
+- AUD-PR3-003: confirmação e retry idempotente do handoff atual são permitidos somente com correlação e motivo governado coincidentes. Não contornar suspensão, opt-out, privacidade ou pausa. O modelo não volta a responder após o handoff.
+- Isolamento: claim de conversa e inbound inclui tenant explícito, além da RLS.
+- Financeiro: exceção no modelo reserva preserva tokens já reportados pelo primário. Tentativas cognitivas contam mesmo com erro; a franquia continua contando respostas de IA bem-sucedidas, não tentativas ou fallback determinístico. Tokens não informados pelo provedor não são estimados; cobrança externa exatamente uma vez continua fora da atomicidade PostgreSQL.
+- Recuperação: respostas v2 correlacionadas exigem delivered/read e oferta ativa Cakto BRL com nome, preço e link exatos antes de abrir acompanhamento. O legado mantém sua política de envio confirmado. O webhook de compra continua sendo a autoridade financeira.
+- AUD-PR3-004/B-6: npm registrou vulnerabilidade crítica e seis moderadas na R1. Triagem específica do lockfile e relatório npm audit ainda exigidos; não declarar segurança pela CI verde. Nenhuma ativação ou promoção autorizada.
+
+Testes novos cobrem recibo tardio sem consentimento, transferência humana com retry e ACK, canal/URL inválidos, preservação de custo na falha da reserva e recuperação somente após entrega com oferta vigente. A aprovação independente R2 é obrigatória para o novo SHA.
