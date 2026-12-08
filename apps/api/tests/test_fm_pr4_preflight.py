@@ -63,9 +63,7 @@ def test_config_preserves_gate_and_detects_old_slug_mapping() -> None:
             "web_chat_origins": "https://fmtecnologiaia.com.br",
         }
     )
-    assert "institutional_web_mapping_unreconciled" in preflight.configuration_findings(
-        cfg, target
-    )
+    assert "institutional_web_mapping_unreconciled" in preflight.configuration_findings(cfg, target)
     assert "v2_flag_must_remain_off" in preflight.configuration_findings(
         cfg.model_copy(update={"institutional_cognition_v2_enabled": True}), target
     )
@@ -79,9 +77,7 @@ def test_database_inspection_is_read_only_and_never_releases_gate(
     cfg = env.settings().model_copy(update={"pilot_greeting_tenant_id": str(target)})
     observed: list[bool] = []
 
-    def probe(
-        conn: Conn, _target: uuid.UUID, _sources: dict[str, uuid.UUID]
-    ) -> dict[str, Any]:
+    def probe(conn: Conn, _target: uuid.UUID, _sources: dict[str, uuid.UUID]) -> dict[str, Any]:
         row = conn.execute("SHOW transaction_read_only").fetchone()
         assert row is not None
         observed.append(row["transaction_read_only"] == "on")

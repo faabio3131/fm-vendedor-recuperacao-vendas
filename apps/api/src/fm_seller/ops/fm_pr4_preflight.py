@@ -43,9 +43,7 @@ def catalogue_findings(
     if names != expected_names or any(count != 1 for count in names.values()):
         problems.append("active_offer_inventory_mismatch")
     if any(
-        not portfolio.checkout_allowed(row)
-        or row["currency"] != "BRL"
-        or row["price_cents"] <= 0
+        not portfolio.checkout_allowed(row) or row["currency"] != "BRL" or row["price_cents"] <= 0
         for row in offers
     ):
         problems.append("active_offer_not_authorized")
@@ -101,9 +99,7 @@ def configuration_findings(settings: Settings, target: uuid.UUID) -> list[str]:
     return findings
 
 
-def inspect(
-    settings: Settings, target: uuid.UUID, sources: dict[str, uuid.UUID]
-) -> dict[str, Any]:
+def inspect(settings: Settings, target: uuid.UUID, sources: dict[str, uuid.UUID]) -> dict[str, Any]:
     findings = configuration_findings(settings, target)
     report: dict[str, Any] = {
         "gate_0": "NO-GO",
