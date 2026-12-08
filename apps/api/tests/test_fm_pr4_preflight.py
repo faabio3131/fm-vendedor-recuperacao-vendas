@@ -8,6 +8,7 @@ import pytest
 from fm_seller.config import Settings
 from fm_seller.db import Conn
 from fm_seller.ops import fm_pr4_preflight as preflight
+from fm_seller.ops.fm_portfolio_import import project_answer
 from tests.conftest import Env, unique_email
 
 
@@ -91,3 +92,15 @@ def test_database_inspection_is_read_only_and_never_releases_gate(
     assert "source_projection_unreconciled" in result["findings"]
     assert "synthetic private data" not in str(result)
     assert result["external_required"]
+
+
+def test_nfcore_projection_preserves_reviewed_fiscal_knowledge() -> None:
+    updated = project_answer("NFCore", "O que e o NFCore?", "Old overview", "")
+    assert len(updated) <= 700
+    assert "Motor Fiscal Próprio" in updated
+    assert "Sentinela Normativo" in updated
+    assert "Reforma Tributária" in updated
+    assert "sem garantir elegibilidade ou economia" in updated
+    assert not preflight.portfolio.has_link(updated)
+    assert project_answer("Kordena", "O que e o NFCore?", "Other FAQ", "") == "Other FAQ"
+    assert project_answer("NFCore", "Other FAQ", "Other answer", "") == "Other answer"

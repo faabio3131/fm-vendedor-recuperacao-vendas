@@ -57,3 +57,21 @@ aprovação específica.
 Não usar dados pessoais de clientes na homologação. Não habilitar flag em produção
 nem contornar o outbox para obter evidência. O envio real e a ativação dependem do
 ambiente isolado e dos controles/autorizações exigidos. PR #150 e production preservadas.
+
+## Reconciliação observada em 07/12/2026
+
+Consulta real em transação somente leitura: 11/11 ofertas coincidentes (3 AV e 8 Iron),
+95 conhecimentos ativos, 80/81 FAQs projetadas coincidentes. A única diferença era a
+introdução do NFCore, atualizada por decisão do Diretor (Motor Fiscal Próprio, reforma
+tributária, Core Cognitivo, Sentinela e oportunidades condicionadas de economia).
+A projeção passa a conservar esse conteúdo específico; as demais comparações continuam
+exatas. Nenhum cadastro foi sobrescrito. A nova projeção precisa de revalidação real.
+
+O slug fm aponta ao tenant web legado (14 conversas no momento da consulta).
+A troca deve preservar os registros existentes no tenant de origem, sem transferência
+ou alteração dos demais slugs. Preparar a mudança de configuração para a liberação
+coordenada do widget e do backend, após a certificação e autorização explícita.
+
+Widget candidato: fm-site-novo PR #32, SHA 975a5ad4278ed828f123b1bed7a331d672ac7021,
+CI 47969880258 (31 testes). Persistência de UUID por aba, sem armazenar recibo ou
+consentimento. Teste de navegador real ainda exigido.

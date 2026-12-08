@@ -67,6 +67,21 @@ def _prices(rows: list[dict[str, Any]]) -> str:
 def project_answer(label: str, question: str, answer: str, prices: str) -> str:
     """Preserve product facts; override only outdated acquisition instructions."""
     q = normalize(question)
+    if label == "NFCore" and q == "o que e o nfcore":
+        # Owner-directed institutional copy, reviewed 2026-12-07. Retain the
+        # validated scope and no-guarantee caveats rather than regress to old copy.
+        return (
+            "O NFCore é uma plataforma de inteligência fiscal da FM Tecnologia IA, com "
+            "Motor Fiscal Próprio para NF-e, NFC-e e NFS-e e arquitetura preparada para "
+            "a Reforma Tributária (CBS, IBS e Imposto Seletivo, conforme o alcance "
+            "validado). Seus diferenciais são o Motor Fiscal Próprio, o Core Cognitivo "
+            "Fiscal e o Sentinela Normativo. A inteligência apoia a análise de operações, "
+            "a identificação de potenciais incentivos, isenções e benefícios fiscais e "
+            "oportunidades legais de economia tributária, sem garantir elegibilidade ou "
+            "economia. O Sentinela monitora alterações normativas e evidências. Segurança, "
+            "governança, auditoria e integração por APIs e webhooks, com validação humana "
+            "aplicável."
+        )
     if label in ("NFCore", "Kordena"):
         if q.startswith("quanto custa"):
             return prices + ". " + UNAVAILABLE
