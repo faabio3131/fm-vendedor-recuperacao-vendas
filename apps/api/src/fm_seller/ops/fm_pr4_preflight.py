@@ -11,7 +11,6 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
-from pydantic import ValidationError
 
 from fm_seller.ai import portfolio
 from fm_seller.ai.fm_operational import FM_ORIGINS, FM_SITE
@@ -38,7 +37,7 @@ def catalogue_findings(
 ) -> list[str]:
     """Compare the reviewed projection against the target without disclosing commercial data."""
     problems: list[str] = []
-    expected = plan["existing_av"] + plan["offers"]
+    expected = [*plan["existing_av"], *plan["offers"]]
     names = Counter(str(row["name"]) for row in offers)
     expected_names = Counter(str(row["name"]) for row in expected)
     if names != expected_names or any(count != 1 for count in names.values()):
@@ -140,9 +139,8 @@ def inspect(
                 or trial.snapshot(conn, target) is not None
             ):
                 findings.append("institutional_service_unreconciled")
-            if state is None or "anaclara" not in normalize(state["ai_persona"] or "").replace(
-                " ", ""
-            ):
+            persona = normalize(state["ai_persona"] or "") if state is not None else ""
+            if "anaclara" not in persona.replace(" ", ""):
                 findings.append("institutional_persona_unreconciled")
             if connected_whatsapp_provider(conn, target) != "evolution":
                 findings.append("evolution_connection_not_unique")
@@ -177,7 +175,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         settings = Settings()
-    except (ValueError, ValidationError):
+    except ValueError:
         print(json.dumps({"gate_0": "NO-GO", "findings": ["invalid_configuration"]}))
         return 2
     sources = dict(zip(SOURCES, (args.fm, args.iron, args.nfcore, args.kordena), strict=True))
