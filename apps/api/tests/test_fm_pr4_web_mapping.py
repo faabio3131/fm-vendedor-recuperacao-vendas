@@ -124,9 +124,12 @@ def test_mapping_and_rollback_preserve_fourteen_legacy_conversations(s: Setup) -
         assert response.json()["request_id"] == body["request_id"]
         assert response.json()["reply_id"]
         for slug in others:
-            assert c.post(
-                "/v1/web/chat/v2", json={**body, "site": slug}, headers={"Origin": ORIGIN}
-            ).status_code == 409
+            assert (
+                c.post(
+                    "/v1/web/chat/v2", json={**body, "site": slug}, headers={"Origin": ORIGIN}
+                ).status_code
+                == 409
+            )
     assert len(server.requests) == 1
     assert snapshot() == original_rows
     # The same opaque session has a different contact in each tenant.
@@ -141,9 +144,7 @@ def test_mapping_and_rollback_preserve_fourteen_legacy_conversations(s: Setup) -
         ).fetchone()
         assert row == {"n": 1}
     disabled = _settings(active, institutional_cognition_v2_enabled=False)
-    restored = _settings(
-        disabled, web_chat_tenants=plan.rollback(disabled.web_chat_tenants)
-    )
+    restored = _settings(disabled, web_chat_tenants=plan.rollback(disabled.web_chat_tenants))
     assert restored.web_chat_tenants == raw
     assert restored.web_chat_tenant_map == {**others, "fm": str(legacy)}
     legacy_model = SimulatedAiModel()
