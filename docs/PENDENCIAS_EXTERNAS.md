@@ -11,7 +11,8 @@ de conexões de cada cliente.
 
 A [matriz de certificação PR4](ANACLARA_CERTIFICATION_PR4.md) é a fonte
 de verdade das pendências atuais de lançamento da AnaClara. Em particular:
-Gemini real (P2) permanece parcial por HTTP 503 na jornada de preços V2;
+Gemini real (P2) permanece bloqueado por HTTP 503 na jornada de preços V2;
+faturamento postergado pelo Diretor e contingência interna aprovada na CI 48129530623;
 infraestrutura (P3) já existe na Contabo, mas falta comprovar ensaio de
 remapeamento/rollback em staging isolado; P5 exige evidência de backup
 offsite cifrado e restauração isolada; o piloto Evolution precisa de

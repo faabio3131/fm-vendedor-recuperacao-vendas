@@ -345,7 +345,7 @@ def run_script(name: str, *args: str, **env: str) -> subprocess.CompletedProcess
 @pytest.fixture
 def scratch_db() -> Iterator[str]:
     """Banco vazio para a restauração; devolve a URL do dono."""
-    name = f"fm_restore_{uuid.uuid4().hex[:8]}"
+    name = f"restore_test_{uuid.uuid4().hex[:8]}"
     with psycopg.connect(f"{OWNER}/postgres", autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}"')
     yield f"{OWNER}/{name}"
@@ -374,6 +374,83 @@ def test_backup_and_restore_roundtrip_keeps_data_and_rls(
     assert "OK: restauração verificada." in res.stdout
     assert "recovery_cases=1" in res.stdout and "tenants=1" in res.stdout
     assert "RLS ativada e forçada" in res.stdout
+
+
+@needs_pg_tools
+@pytest.mark.skipif(
+    not all(shutil.which(cmd) for cmd in ("age", "age-keygen", "rclone"))
+    and not os.environ.get("FM_REQUIRE_PG_TOOLS"),
+    reason="age/rclone não instalados",
+)
+def test_encrypted_offsite_roundtrip_real_tools(
+    ops: tuple[Env, Database], scratch_db: str, tmp_path: Path
+) -> None:
+    """Real age/rclone/PostgreSQL; only synthetic data and local disposable storage."""
+    env, db = ops
+    open_case_with_steps(env, db)
+    keygen = shutil.which("age-keygen")
+    bash = shutil.which("bash")
+    assert keygen and bash
+    identity = tmp_path / "recovery-identity"
+    subprocess.run(  # noqa: S603
+        [keygen, "-o", str(identity)], check=True, capture_output=True, text=True
+    )
+    recipient = subprocess.run(  # noqa: S603
+        [keygen, "-y", str(identity)], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    remote_dir = tmp_path / "local-remote"
+    remote_dir.mkdir()
+    remote = f":local:{remote_dir}"
+
+    def run_offsite(name: str, **variables: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
+            [bash, str(SCRIPTS / name)],
+            env={**os.environ, "RCLONE_CONFIG": os.devnull, **variables},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    backup = run_offsite(
+        "backup_offsite.sh",
+        FM_DATABASE_ADMIN_URL=env.admin_url,
+        AGE_RECIPIENT=recipient,
+        RCLONE_REMOTE=remote,
+    )
+    assert backup.returncode == 0, backup.stdout + backup.stderr
+    assert "SHA256 readback verified" in backup.stdout
+    encrypted = list(remote_dir.glob("*.dump.age"))
+    assert len(encrypted) == 1
+    blob = encrypted[0]
+    manifest = blob.with_suffix(".age.sha256")
+    assert set(remote_dir.iterdir()) == {blob, manifest}
+    ciphertext = blob.read_bytes()
+    assert ciphertext.startswith(b"age-encryption.org/v1\n")
+    expected = manifest.read_text(encoding="ascii")
+    restore_env = {
+        "BACKUP_REMOTE_OBJECT": f"{remote}/{blob.name}",
+        "AGE_IDENTITY_FILE": str(identity),
+        "RESTORE_DATABASE_URL": scratch_db,
+        "SOURCE_DATABASE_URL": env.admin_url,
+    }
+    # A correct digest with the wrong name must not authenticate any object.
+    manifest.write_text(expected.replace(blob.name, "other.dump.age"), encoding="ascii")
+    rejected = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert rejected.returncode == 1 and "checksum mismatch" in rejected.stderr
+    manifest.write_text(expected, encoding="ascii")
+    blob.write_bytes(ciphertext + b"tampered")
+    rejected = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert rejected.returncode == 1 and "checksum mismatch" in rejected.stderr
+    blob.write_bytes(ciphertext)
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+        ).fetchone() == (0,)
+    restored = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    assert "encrypted offsite backup restored and verified" in restored.stdout
+    assert "recovery_cases=1" in restored.stdout and "tenants=1" in restored.stdout
+    assert "RLS ativada e forçada" in restored.stdout
 
 
 @needs_pg_tools

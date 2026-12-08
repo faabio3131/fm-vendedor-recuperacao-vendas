@@ -54,7 +54,7 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F05 — Evolution | PARCIAL REAL | Estado open comprovado; completar vínculo/recepção/recibos pelo fluxo oficial sem desconectar produção. |
 | F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO PUBLICADA, CI PARCIAL | Métricas por tentativa e uso não reportado, sem supor custo zero; revisar cumulativamente, conciliar faturamento e verificar ausência de segredos. API 1429 PASS sem avisos inclui correção de depreciação A05. |
-| F08 — CI cumulativa | EM CERTIFICAÇÃO | Conferir todos os workflows dos HEADs efetivos; guardar contagens/avisos por SHA e logs sanitizados. |
+| F08 — CI cumulativa | CONTINGÊNCIA PASS; NOVO ENSAIO BACKUP PENDENTE | CI 48129530623: 1444 API + 96 E2E; widget 33 PASS. Conferir nova CI no HEAD efetivo. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BLOQUEADO | Provar backup offsite cifrado e restauração isolada, preflight, rollback, autorização de merge/promoção/ativação por SHA; preservar Gate 0 até aceite. |
 
@@ -165,6 +165,36 @@ Ruff lint, build Web e auditoria de dependências 48127599568 passaram. Aplicada
 somente a formatação exigida no código e nas regressões; nova CI pendente.
 A indisponibilidade real permanece registrada. Não confundir a contingência
 determinística com a validação do modelo.
+
+### Certificação interna da recuperação cifrada — 08/12/2026
+
+A [CI integral](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48129530623)
+do SHA `03f97ff5da430403297e4297d1a5224c904bf244` aprovou 1444 testes API/PostgreSQL e 96 E2E,
+223 arquivos Ruff formatados, mypy strict em 222 arquivos e build Web.
+Auditoria 48129531348 PASS. Widget SHA d6c14605d19b3e1ff7811c59ce3d3e8b737993
+CI 48084587801: 33 PASS. Total histórico desse par 1573; as onze regressões de
+contingência passaram. F01 mantém bloqueio real por disponibilidade Gemini e
+faturamento adiado, sem novas chamadas pagas.
+
+Revisão dos procedimentos de backup: a CI anterior exercitava age/rclone com
+mocks e restauração PostgreSQL em teste separado. Novo ensaio usa age, rclone
+(local, sem rede de armazenamento) e PostgreSQL reais com dados sintéticos,
+chave descartável, dump protegido, manifesto e restauração em banco
+restore_test_* vazio. Rejeita nome incorreto no manifesto e ciphertext
+adulterado antes da restauração; confere migrations, contagens e RLS forçada.
+O restore agora compara o manifesto ao digest do objeto exato, sem permitir
+que o manifesto recebido escolha caminhos locais. CI nova requerida.
+Este ensaio não prova backup real off-host, cofre externo ou recuperação real.
+Não copiar dados reais ou chaves para fora do host autorizado.
+
+A nova tentativa via Desktop Commander falhou no próprio preflight do PowerShell
+(nenhum comando SSH executado). A sessão Linux interativa recuperada anteriormente
+não foi invalidada por essa falha, mas sua disponibilidade atual exige confirmação.
+Não contornar a verificação, alterar firewall, reiniciar serviços nem reaproveitar
+acesso de outro SaaS. Para F05/F06, manter somente inspeção agregada/estado da
+instância; jornadas reais exigem destinatário dedicado autorizado e ambiente
+isolado. Para F03/F10, verificar existência de backup cifrado e destino de
+restauração dedicado antes de copiar dados reais. Gate 0 NO-GO.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
