@@ -529,12 +529,8 @@ def test_outage_price_refuses_ambiguous_or_unsafe_inbound(messages: tuple[str, .
 
 def test_outage_price_requires_reconciled_catalogue_and_preserves_failure_status() -> None:
     question = "Quanto custa o plano Essencial do AtendeVendeIA?"
-    plans = [
-        {**p, "price_cents": 13711} if p["key"] == "av-essencial" else p for p in PLANS
-    ]
-    offers = [
-        {**o, "price_cents": 13711} if o["id"] == "av-essencial" else o for o in OFFERS
-    ]
+    plans = [{**p, "price_cents": 13711} if p["key"] == "av-essencial" else p for p in PLANS]
+    offers = [{**o, "price_cents": 13711} if o["id"] == "av-essencial" else o for o in OFFERS]
     result = run_fm_cognition(
         Server(httpx.Response(503)).model(retries=0), turn(question, av_plans=plans, offers=offers)
     )

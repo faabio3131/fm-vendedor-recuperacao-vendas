@@ -155,6 +155,17 @@ código. Novas regressões HTTP simuladas; CI pendente neste novo HEAD. F01 cont
 NO-GO para certificação real. F06 e restauração isolada real também permanecem
 pendentes. A auditoria final continua reservada para depois do fechamento interno.
 
+### Continuidade de fechamento — 08/12/2026
+
+Diretor definiu concluir a engenharia interna antes da validação real do Gemini e
+do parecer independente final. Faturamento do projeto Gemini postergado; não
+autoriza novas despesas ou uso da chave de outro SaaS. A CI 48127599439 do SHA
+13272a29 parou em duas diferenças de formatação Ruff, antes de executar Pytest.
+Ruff lint, build Web e auditoria de dependências 48127599568 passaram. Aplicada
+somente a formatação exigida no código e nas regressões; nova CI pendente.
+A indisponibilidade real permanece registrada. Não confundir a contingência
+determinística com a validação do modelo.
+
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:

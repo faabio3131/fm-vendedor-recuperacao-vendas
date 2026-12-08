@@ -527,9 +527,7 @@ def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | N
     )
     if match is None:
         return None
-    previous = set(
-        _enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4)
-    )
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
     result = _govern(
         turn,
         memory,
