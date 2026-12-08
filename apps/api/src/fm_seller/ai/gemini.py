@@ -27,6 +27,7 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
+from opentelemetry import metrics
 
 from fm_seller.ai.fm_cognition import (
     FM_RESPONSE_SCHEMA,
@@ -39,6 +40,8 @@ from fm_seller.ai.model import AiContext, AiReply
 from fm_seller.contact_names import clean_name
 
 log = logging.getLogger("fm_seller.ai")
+
+transport_counter = metrics.get_meter(__name__).create_counter("fm.gemini.v2.transport.attempts")
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -435,14 +438,17 @@ class GeminiModel:
             },
         }
         started = time.monotonic()
+        outcomes: list[str] = []
         try:
-            data = self._post(body)
+            data = self._post(body, outcomes=outcomes)
         except InvalidProviderEnvelope:
             proposal = FmProposal(problem="invalid_model_contract")
         except AiModelError:
             proposal = FmProposal(problem="provider_error")
         else:
             proposal = parse_fm_provider_response(data)
+        for outcome in outcomes:
+            transport_counter.add(1, {"model": self.model, "outcome": outcome})
         log.info(
             "gemini institutional v2",
             extra={
@@ -451,6 +457,9 @@ class GeminiModel:
                     "ms": round((time.monotonic() - started) * 1000),
                     "tokens_in": proposal.tokens_in,
                     "tokens_out": proposal.tokens_out,
+                    "transport_attempts": len(outcomes),
+                    "transport_outcomes": outcomes,
+                    "usage_unreported_attempts": sum(item != "usage_reported" for item in outcomes),
                     "accepted_contract": proposal.output is not None,
                     "problem": proposal.problem,
                 }
@@ -498,14 +507,20 @@ class GeminiModel:
             _count(usage.get("candidatesTokenCount")) + _count(usage.get("thoughtsTokenCount")),
         )
 
-    def _post(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _post(self, body: dict[str, Any], *, outcomes: list[str] | None = None) -> dict[str, Any]:
         last = "erro desconhecido"
         for attempt in range(self._retries + 1):
             try:
                 res = self._client.post(self._url, json=body, headers={"x-goog-api-key": self._key})
             except httpx.HTTPError as exc:  # tempo esgotado, rede: tenta de novo
                 last = f"rede: {type(exc).__name__}"
+                if outcomes is not None:
+                    outcomes.append(
+                        "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
+                    )
             else:
+                if outcomes is not None:
+                    outcomes.append(f"http_{res.status_code}")
                 if res.status_code == 200:
                     try:
                         data = res.json()
@@ -513,6 +528,17 @@ class GeminiModel:
                         raise InvalidProviderEnvelope("resposta não é JSON") from None
                     if not isinstance(data, dict):
                         raise InvalidProviderEnvelope("resposta fora do formato")
+                    if outcomes is not None:
+                        usage = data.get("usageMetadata")
+                        outcomes[-1] = (
+                            "usage_reported"
+                            if isinstance(usage, dict)
+                            and all(
+                                type(usage.get(k)) is int and usage[k] >= 0
+                                for k in ("promptTokenCount", "candidatesTokenCount")
+                            )
+                            else "usage_unreported"
+                        )
                     return data
                 last = f"http {res.status_code}"
                 if res.status_code not in RETRY_STATUS:

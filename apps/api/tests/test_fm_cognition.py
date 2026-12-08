@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from dataclasses import replace
 from typing import Any
 
@@ -641,3 +642,18 @@ def test_http_success_with_invalid_envelope_keeps_correction_on_primary() -> Non
     assert result.governed.ok and not result.fallback
     assert result.violations == ("invalid_model_contract",)
     assert len(primary.requests) == 2 and not reserve.requests
+
+
+def test_v2_counts_each_transport_attempt_without_inventing_usage(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="fm_seller.ai")
+    server = Server(httpx.ReadTimeout("sensitive-placeholder"), httpx.Response(503), ok())
+    result = run_fm_cognition(server.model(retries=2), turn())
+    assert not result.fallback and (result.tokens_in, result.tokens_out) == (11, 12)
+    contexts = [vars(r)["ctx"] for r in caplog.records if r.msg == "gemini institutional v2"]
+    assert len(contexts) == 1
+    assert contexts[0]["transport_outcomes"] == ["timeout", "http_503", "usage_reported"]
+    assert contexts[0]["transport_attempts"] == 3
+    assert contexts[0]["usage_unreported_attempts"] == 2
+    assert "sensitive-placeholder" not in str(contexts)
