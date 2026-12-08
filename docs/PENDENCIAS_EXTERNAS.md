@@ -17,7 +17,8 @@ infraestrutura (P3) já existe na Contabo; remapeamento/rollback foi aprovado
 em ensaio isolado com backup real e modelo simulado em 08/12, sem ativação
 em produção. P5 exige evidência de backup
 offsite cifrado e restauração off-host (backup real e restauração local aprovados em 08/12); o piloto Evolution precisa de
-destinatário explicitamente autorizado para as jornadas reais. Catálogo e
+destinatário de teste autorizado pelo Diretor em 08/12; falta comprovar elegibilidade
+e ambiente isolado antes das jornadas reais. Catálogo e
 11 checkouts foram conferidos sem compra; conexão Evolution open não prova
 entrega de mensagens. A execução interna continua sem depender dessas
 autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem

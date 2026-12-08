@@ -52,7 +52,7 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
+| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO; ENSAIO REAL PENDENTE | Diretor autorizou exclusivamente seu número de teste já cadastrado. Confirmar elegibilidade e ambiente isolado; sete jornadas reais via webhook, cognição, outbox, recibos, painel, isolamento e opt-out. Nenhuma mensagem a outros contatos. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
 | F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48137877593: 1445 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
@@ -61,8 +61,10 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
 sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01
 somente após regularização do provedor, conforme decisão do Diretor. Enquanto houver dependência externa, concluir os ensaios internos seguros e
-registrar o bloqueio preciso. A autorização de destinatário para as sete jornadas e a
-autorização de cópia/restauração real não podem ser presumidas.
+registrar o bloqueio preciso. A autorização do destinatário para F06 foi concedida em
+08/12/2026, exclusivamente para o número de teste já cadastrado. Não implica
+autorização para outros destinatários, remoção de bloqueios de privacidade,
+redirecionamento de webhooks, ativação em produção ou outras cópias de dados.
 Sem novos recursos pagos, alterações em produção ou outros escopos sem aprovação.
 Atualizar esta matriz a cada fechamento; cada agente deve publicar um checkpoint
 verificado na branch autorizada e atualizar o registro de continuidade.
@@ -273,6 +275,29 @@ backup cifrado fora do host e restauração comprovada; F01 permanece postergado
 por indisponibilidade do Gemini e decisão de faturamento. O parecer independente
 F09 fica por último. Gate 0 NO-GO. Nenhum merge, deploy ou mudança de flag
 autorizado por este registro.
+
+### Autorização F06 — 08/12/2026
+
+O Diretor confirmou que o destinatário de teste já cadastrado lhe pertence
+e autorizou seu uso exclusivo nas sete jornadas controladas. Não registrar
+o número, nome de contato, identificador de conversa ou conteúdo pessoal no Git.
+Não solicitar nova autorização para o mesmo destinatário e escopo.
+A autorização elimina a dependência de consentimento do destinatário, mas
+não prova elegibilidade técnica nem autorização de mudança em produção.
+Antes de enviar, conferir localmente a configuração do destinatário, identidade
+institucional, privacidade, supressão e pausa manual, emitindo somente resultados
+booleanos. Se o número estiver marcado como privado ou suprimido, parar:
+não remover a proteção ou reutilizar seu histórico particular para a homologação.
+
+O V2 não está instalado na produção observada. Sua flag tem escopo por tenant,
+não por número; ativá-la na produção atingiria outros contatos desse tenant.
+Não redirecionar o webhook ativo nem contornar o outbox para simular sucesso.
+Usar ambiente de homologação separado e transporte autorizado com restrição
+efetiva ao destinatário; nenhuma reativação global de pilotos, configuração de
+produção, nova cobrança ou aquisição de recursos é autorizada por este aceite.
+Registrar as evidências reais por jornada, distinguindo modelo simulado de
+Gemini real, e interromper diante de qualquer divergência de escopo.
+Nenhuma mensagem foi enviada nesta etapa. Gate 0 permanece NO-GO.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
