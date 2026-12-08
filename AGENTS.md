@@ -33,6 +33,26 @@ Produto da FM Tecnologia. Autoridade final: Fábio (Diretor Executivo).
    residuais registrados. Teste simulado não prova integração real.
 10. Nenhum merge ou promoção para produção dispensa aprovação do Fábio. A execução pull agendada só é permitida após autorização explícita do SHA pelo workflow de promoção certificado.
 
+## Continuidade e documentação obrigatórias (2026-12-08)
+
+- Antes de retomar a AnaClara, conferir HEAD, base, árvore e CI das PRs no GitHub.
+  A fonte única do estado, dos gates e da ordem de execução da PR4 é
+  `docs/ANACLARA_CERTIFICATION_PR4.md`; `docs/CONTINUIDADE.md` orienta a retomada.
+  Preservar documentos de etapas anteriores como histórico, sem apresentá-los como estado atual.
+- Cada bloco funcional deve atualizar a matriz, cronograma, evidências, pendências e próxima
+  ação na mesma candidata. Registrar SHA de referência, workflow, data, escopo do teste
+  (sintético, staging ou real) e limitações. Não atribuir CI de um SHA a outro.
+  Mudança apenas documental também cria novo HEAD; confirmar sua CI antes de solicitar merge.
+- Publicar checkpoints pequenos e seguros na branch autorizada, sem force push,
+  preservando trabalhos concorrentes. Não deixar alterações exclusivamente em ambiente
+  temporário. Se push não for possível, preservar patch/bundle sanitizado em destino privado
+  autorizado e registrar como recuperar. Confirmar no GitHub o SHA recebido.
+- Atualizar o índice de continuidade e o registro de pendências quando houver mudança
+  relevante; não duplicar cronogramas ou sobrescrever pareceres e evidências históricas.
+  Não incluir links privados, dados pessoais ou segredos no repositório público.
+- Nenhuma regra de documentação substitui os gates técnicos, auditoria independente,
+  aprovação do Diretor ou autorização específica para produção.
+
 ## Escopo do trabalho
 
 Este repositório é o único autorizado para o agente. Alterar outros repositórios exige autorização

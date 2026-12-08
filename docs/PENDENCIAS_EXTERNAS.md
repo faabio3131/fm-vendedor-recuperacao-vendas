@@ -7,6 +7,21 @@ Status: `PENDENTE` · `FEITO` (com data). Quem muda o status é o Fábio ou o En
 Regra: nenhuma chave entra no repositório. Valores vão para variáveis de ambiente (Render) ou para a central
 de conexões de cada cliente.
 
+## Complemento vigente — AnaClara institucional, 08/12/2026
+
+A [matriz de certificação PR4](ANACLARA_CERTIFICATION_PR4.md) é a fonte
+de verdade das pendências atuais de lançamento da AnaClara. Em particular:
+Gemini real (P2) permanece parcial por HTTP 503 na jornada de preços V2;
+infraestrutura (P3) já existe na Contabo, mas falta comprovar ensaio de
+remapeamento/rollback em staging isolado; P5 exige evidência de backup
+offsite cifrado e restauração isolada; o piloto Evolution precisa de
+destinatário explicitamente autorizado para as jornadas reais. Catálogo e
+11 checkouts foram conferidos sem compra; conexão Evolution open não prova
+entrega de mensagens. A execução interna continua sem depender dessas
+autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem
+também o SaaS geral; não inferir que todos os itens foram encerrados pela
+reconciliação da AnaClara.
+
 ## Plataforma (F&M)
 
 | # | Item | Status | Destrava | Como validar |

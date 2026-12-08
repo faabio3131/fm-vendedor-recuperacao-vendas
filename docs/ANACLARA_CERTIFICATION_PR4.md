@@ -5,7 +5,68 @@ PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
 Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
 migrations ou o transporte real.
 
-## Descoberta dos widgets
+## Estado vigente e cronograma de fechamento — 08/12/2026
+
+**Gate 0: NO-GO.** Não há autorização de merge, migrations, alteração de configuração
+ou deploy. Candidatas em Draft. Não confundir teste sintético com certificação real.
+Este bloco é a referência de continuidade; os registros seguintes são históricos.
+
+### Baseline auditada e checkpoints recuperados
+
+| Candidata | SHA auditado pelo Gemini (00h35 BRT) | Checkpoint de código recuperado do Work | Árvore do checkpoint |
+| --- | --- | --- | --- |
+| [Backend #172](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/pull/172) | `debca88a8deb7b1ae9c4da9b18965cb3e2c8d130` | `f7288ed7a0387c5fc74283ffd7fecb67bff796f3` | `bd433bd8543040dd913be04f815acd35b8446ab1` |
+| [Widget #32](https://github.com/faabio3131/fm-site-novo/pull/32) | `e2a740ff0701c1c594dbe3d2f84f0da551242916` | `0133a8fdcd45c0212bb0099e030b511b28fd350f` | `333973d1725abff920b6a81abb88b9689ae4c174` |
+
+Parecer independente de 08/12/2026: **aprovado exclusivamente para staging/homologação
+controlada nos SHAs auditados**, 0 críticos, 3 altos, 1 médio e 1 baixo. Evidências
+privadas permanecem no pacote original; não publicar links privados neste repositório.
+Os commits recuperados foram publicados por fast-forward e confirmados no GitHub.
+Não há certificação independente desses novos commits ainda. Este próprio ajuste de
+documentação gera novo HEAD, não altera a identidade dos checkpoints de código acima
+nem substitui a CI e reauditoria do HEAD efetivo.
+
+| Evidência | Resultado verificado | Escopo |
+| --- | --- | --- |
+| [CI baseline backend](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/47976977550) | 1428 API + 96 E2E, 1 aviso | SHA debca88, histórica |
+| [CI baseline widget](https://github.com/faabio3131/fm-site-novo/actions/runs/47976978948) | 32 PASS | SHA e2a740f, histórica |
+| [CI #614 backend](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48083268262) | 1429 API PASS sem avisos, mypy PASS, Web PASS; E2E: em execução na verificação; não reutilizar os 96 PASS da candidata anterior | SHA f7288ed, nova |
+| [Auditoria dependências #23](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48083268533) | Python e Node PASS | SHA f7288ed |
+| [CI widget](https://github.com/faabio3131/fm-site-novo/actions/runs/48083358010) | 32 unitários + 1 Chromium PASS | SHA 0133a8f; evento de visibilidade simulado em navegador real |
+
+Reconciliação anterior, produção somente leitura: 81/81 FAQs projetadas, 95 conhecimentos
+ativos, 11/11 ofertas e valores-base dos 11 checkouts Cakto conferidos; 14 conversas do
+tenant Web legado preservadas. NFCore/Kordena apenas informativos; AtendeVendeIA e Iron
+Fit Core têm checkout governado. A prévia divergência da FAQ fiscal foi resolvida sem
+sobrescrever cadastro. Evolution confirmou a instância canônica em estado open; nenhum
+envio real foi executado. No Gemini, a reserva passou no teste de desconto indevido,
+mas ambos os modelos retornaram 503 na jornada de preços. Fallback seguro não inventou
+valores. Reserva usada somente no ensaio, não configurada em produção.
+
+### Ordem de execução e matriz de aceite
+
+| Etapa | Situação | Critério de fechamento e próxima ação |
+| --- | --- | --- |
+| F01 / A01 — Gemini real | BLOQUEADOR ALTO | Diagnosticar disponibilidade/cota, validar modelo autorizado e fallback em isolamento; jornada V2 de preços HTTP 200, guardas e orçamento comprovados. Não repetir chamadas indiscriminadamente. |
+| F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
+| F03 / A02 — Mapeamento Web | BLOQUEADOR ALTO | Ensaio isolado de mudança exclusiva de fm, validação, reversão e preservação de históricos; réplica real exige autorização e restauração segura. Ensaio sintético não prova os 14 registros reais. |
+| F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
+| F05 — Evolution | PARCIAL REAL | Estado open comprovado; completar vínculo/recepção/recibos pelo fluxo oficial sem desconectar produção. |
+| F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
+| F07 / A04 — Telemetria e segurança | CORREÇÃO PUBLICADA, CI PARCIAL | Métricas por tentativa e uso não reportado, sem supor custo zero; revisar cumulativamente, conciliar faturamento e verificar ausência de segredos. API 1429 PASS sem avisos inclui correção de depreciação A05. |
+| F08 — CI cumulativa | EM CERTIFICAÇÃO | Conferir todos os workflows dos HEADs efetivos; guardar contagens/avisos por SHA e logs sanitizados. |
+| F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
+| F10 — Lançamento | BLOQUEADO | Provar backup offsite cifrado e restauração isolada, preflight, rollback, autorização de merge/promoção/ativação por SHA; preservar Gate 0 até aceite. |
+
+Trabalhar nos bloqueios A01/A02/A03, sem reabrir F02 ou reconstruir A04/A05 sem defeito
+concreto. Enquanto houver dependência externa, concluir os ensaios internos seguros e
+registrar o bloqueio preciso. A autorização de destinatário para as sete jornadas e a
+autorização de cópia/restauração real não podem ser presumidas.
+Sem novos recursos pagos, alterações em produção ou outros escopos sem aprovação.
+Atualizar esta matriz a cada fechamento; cada agente deve publicar um checkpoint
+verificado na branch autorizada e atualizar o registro de continuidade.
+
+## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
 
@@ -28,7 +89,7 @@ O mapeamento fm histórico em WEB_CHAT_WIDGET_RUNBOOK.md era de um tenant web se
 O V2 exige o mesmo UUID do tenant institucional canônico. Não assumir que a configuração
 histórica continua efetiva, não remapear automaticamente e não migrar conversas.
 
-## Reconciliação somente leitura
+## Procedimento de reconciliação somente leitura
 
 `python -m fm_seller.ops.fm_pr4_preflight --target <uuid> --fm <uuid> --iron <uuid> --nfcore <uuid> --kordena <uuid>`
 
@@ -40,11 +101,11 @@ exata das ofertas e FAQs projetadas. Emite somente códigos, contagens e digest;
 não imprime credenciais, payloads, preços, URLs, nomes de clientes ou mensagens.
 Código 0 significa somente que o subconjunto read-only passou. O relatório sempre diz
 NO-GO e conserva dependências externas; conexão registrada não é prova do provedor.
-Comparação do AV com o checkout Cakto real e revisão de conhecimentos adicionais ainda
-são obrigações de certificação. Não executar importação ou corrigir divergências sem
+A comparação com os 11 checkouts reais foi feita posteriormente, conforme estado vigente.
+A revisão de conhecimentos adicionais e revalidação após mudanças continuam obrigatórias. Não executar importação ou corrigir divergências sem
 aprovação específica.
 
-## Matriz de certificação — todas as evidências reais inicialmente pendentes
+## Critérios originais da matriz de certificação (histórico; ver estado vigente acima)
 
 | Gate | Critério | Evidência requerida |
 | --- | --- | --- |
@@ -58,7 +119,7 @@ Não usar dados pessoais de clientes na homologação. Não habilitar flag em pr
 nem contornar o outbox para obter evidência. O envio real e a ativação dependem do
 ambiente isolado e dos controles/autorizações exigidos. PR #150 e production preservadas.
 
-## Reconciliação observada em 07/12/2026
+## Reconciliação inicial observada em 07/12/2026 (histórico)
 
 Consulta real em transação somente leitura: 11/11 ofertas coincidentes (3 AV e 8 Iron),
 95 conhecimentos ativos, 80/81 FAQs projetadas coincidentes. A única diferença era a

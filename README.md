@@ -4,7 +4,16 @@ SaaS que atende clientes e recupera vendas pelo WhatsApp, conduzindo a conversa 
 do cliente (V1), pelo WhatsApp, Messenger e Instagram. Cobrança e anúncios ficam para fases seguintes; checkout, Pix,
 endereço e entrega são V2 (ADR-0002). Produto comercial da F&M Tecnologia, **Web First** (uma única construção).
 
-## Estado
+## Continuidade atual — AnaClara institucional (08/12/2026)
+
+Para a construção institucional AnaClara V1, PR #172 e widget FM PR #32, consultar
+[cronograma e matriz de certificação PR4](docs/ANACLARA_CERTIFICATION_PR4.md)
+e [continuidade](docs/CONTINUIDADE.md). O estado do bloco, SHAs, testes, achados
+e próximas ações estão centralizados nessa matriz. Gate 0 NO-GO: homologação
+controlada não equivale à autorização de lançamento. Não confundir com o
+cronograma do SaaS comercial em outro repositório.
+
+## Estado histórico da construção inicial (outubro de 2026)
 
 Blocos 1 (fundação), 2 (eventos e recuperação), 3 (conversas e vendedor IA), 4 (oportunidades próprias) 5 (adaptador Gemini), 6 (limites e custo), 7 (WhatsApp real e templates da Meta), 8 (guia de conexão e checklist de lançamento) 9 (alertas, backup e restauração), 11 (Messenger e Instagram), 12 (ciclo de vida da assinatura), 13 (relatórios de recuperação), 14 (captura de eventos reais), 15 (prontidão de subida) e 16 (primeiros passos guiados) 17 (qualidade do vendedor IA), 18 (privacidade e LGPD) e 19 (segurança e limites de abuso) e 20 (operação da plataforma) concluídos, tudo contra simuladores ou servidor falso. Ver `docs/00_GATE_WEB_FIRST.md` para o que está pronto e o que falta.
 

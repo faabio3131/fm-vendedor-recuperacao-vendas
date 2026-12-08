@@ -5,6 +5,25 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Retomada prioritária — 08/12/2026
+
+**AnaClara institucional V1 — PR4, Gate 0 NO-GO.** Ler primeiro as regras
+em [AGENTS.md](../AGENTS.md), depois a [matriz e cronograma oficial de
+certificação](ANACLARA_CERTIFICATION_PR4.md). Este documento centraliza a
+retomada, não replica os números de testes: conferir a matriz e os HEADs
+no GitHub. O parecer independente de 08/12 aprovou as candidatas anteriores
+apenas para homologação controlada; os dois commits recuperados do Work
+foram publicados nas branches das PRs #172 e #32. Não reconstruir.
+O próximo bloco deve seguir a ordem de fechamento dos achados registrada
+na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
+
+As seções de outubro abaixo são histórico da construção inicial, não instruções
+para reinstalar staging ou reiniciar o produto. Em dezembro, a operação institucional
+já possui serviços na Contabo, catálogo conferido em produção somente leitura e
+instância Evolution confirmada em estado open; a V2 ainda não está ativada.
+Consultar `docs/CONTABO_PRODUCTION_PULL.md` e os procedimentos governados atuais,
+não presumir que os planos antigos de Render ou Hetzner continuam vigentes.
+
 ## Conversa de origem (cloud)
 
 Link da sessão do Engenheiro Sênior que construiu os Blocos 1 a 10C:
@@ -63,7 +82,7 @@ Pix e boleto). Cakto e Hotmart têm dois papéis separados:
 O código não deve depender de onde o SaaS é vendido. Uma tentativa de registrar "Cakto/Hotmart só como canal
 de venda" (PR #15) foi um erro de leitura e foi fechada sem merge.
 
-## Próximos passos
+## Próximos passos históricos (outubro; substituídos para a AnaClara pela matriz PR4)
 
 Agora: seguir `docs/PLANO_FASE_STAGING.md` (cada PR só entra com o CI verde). Cobrança própria e anúncios ficam fora por ora.
 Testes só com simuladores até o item B1 do plano, e só com o "go" do Fábio.
