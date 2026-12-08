@@ -51,12 +51,12 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
 | F03 / A02 — Mapeamento Web | ENSAIO INTERNO PASS; RÉPLICA REAL PENDENTE | CI #617 aprovou remapeamento/rollback de 14 conversas sintéticas e RLS; réplica real exige autorização e restauração segura. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
-| F05 — Evolution | PARCIAL REAL | Estado open comprovado; completar vínculo/recepção/recibos pelo fluxo oficial sem desconectar produção. |
+| F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
 | F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO PUBLICADA, CI PARCIAL | Métricas por tentativa e uso não reportado, sem supor custo zero; revisar cumulativamente, conciliar faturamento e verificar ausência de segredos. API 1429 PASS sem avisos inclui correção de depreciação A05. |
-| F08 — CI cumulativa | CONTINGÊNCIA PASS; NOVO ENSAIO BACKUP PENDENTE | CI 48129530623: 1444 API + 96 E2E; widget 33 PASS. Conferir nova CI no HEAD efetivo. |
+| F08 — CI cumulativa | CONTINGÊNCIA E BACKUP SINTÉTICO PASS | CI 48133297692: 1445 API + 96 E2E; widget 33 PASS. Novo HEAD documental/ensaio requer nova CI. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
-| F10 — Lançamento | BLOQUEADO | Provar backup offsite cifrado e restauração isolada, preflight, rollback, autorização de merge/promoção/ativação por SHA; preservar Gate 0 até aceite. |
+| F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
 Trabalhar nos bloqueios A01/A02/A03, sem reabrir F02 ou reconstruir A04/A05 sem defeito
 concreto. Enquanto houver dependência externa, concluir os ensaios internos seguros e
@@ -195,6 +195,43 @@ acesso de outro SaaS. Para F05/F06, manter somente inspeção agregada/estado da
 instância; jornadas reais exigem destinatário dedicado autorizado e ambiente
 isolado. Para F03/F10, verificar existência de backup cifrado e destino de
 restauração dedicado antes de copiar dados reais. Gate 0 NO-GO.
+
+### Backup real local e próximo ensaio Web — 08/12/2026
+
+[CI 48133297692](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48133297692)
+no SHA `452ba14d14324a701becd1936a2cb1ad4b08d216`: 1445 API/PostgreSQL, 96 E2E, Web PASS,
+auditoria 48133297793 PASS. Widget d6c1460: 33 PASS; total histórico 1574.
+Ensaio cifrado com ferramentas reais e dados sintéticos aprovado.
+
+Operador executou o executor oficial em modo inspect e backup-restore às 16h01 BRT.
+Produção permaneceu no SHA d3a892d107e1cbd1a70963c9a46e674a8ffd7866;
+o comando de backup usou main certificada bee4687f893f583ba53756cbfcc2470245a05e69
+como referência, não como código implantado. Resultado BACKUP_RESTORE_OK:
+PostgreSQL 16.15, migration 0032_clean_contact_names.sql, RLS forçada verificada,
+checksum SHA-256 emitido e marcador local protegido. O executor excluiu sessões.
+Restauração em banco separado na mesma instância, removido pelo executor.
+Não prova offsite cifrado nem recuperação de credenciais com cofre externo.
+Nenhuma transferência de dados, alteração do banco original ou deploy.
+
+A inspeção agregada anterior confirmou Evolution open e histórico de recebimento,
+entrega e leitura do WhatsApp legado; estados failed/uncertain existem, não devem
+ser reenviados automaticamente. O mapeamento Web real ainda não foi alterado.
+age/rclone não encontrados no PATH do host; nenhum .dump.age encontrado na
+busca restrita ao diretório da aplicação, sem conclusão sobre armazenamento remoto.
+
+Próximo ensaio A02: `bash scripts/ops/fm_pr4_web_rehearsal.sh <SHA-do-backup-verificado>`,
+a executar pelo operador a partir de checkout revisado no host autorizado.
+Scripts novos, execução real ainda pendente. Verifica checksum, permissões,
+lock e recursos livres; restaura a cópia local em container PostgreSQL
+descartável sem rede externa, aplica apenas migrations na cópia e usa API
+candidata com Gemini mock e chaves descartáveis. Compara histórico legado
+antes/depois da migration e do remapeamento/rollback, nega V2 desligada e
+outros slugs, prova identidade e RLS, retry idempotente e mapa de produção
+inalterado. Sem portas publicadas, envio real ou acesso a credenciais reais
+de canais. A cópia deve permanecer no host; recursos temporários removidos
+ao sair. Não iniciar se preflight falhar; não remover a proteção do lock.
+O ensaio não altera configuração real. F06 e Gemini real permanecem pendentes;
+auditoria independente ao final.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

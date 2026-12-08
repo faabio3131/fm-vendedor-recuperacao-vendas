@@ -23,6 +23,10 @@ jobs:
         run: bash scripts/ops/selftest_backup_offsite.sh
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Check local Web rehearsal syntax
+        run: |
+          bash -n scripts/ops/fm_pr4_web_rehearsal.sh
+          python -m py_compile scripts/ops/fm_pr4_web_rehearsal.py
       - name: Papéis do banco
         run: psql -h localhost -U postgres -v owner_pw=dev_owner_only -v app_pw=dev_app_only -f scripts/db/bootstrap_roles.sql
       - name: Cliente PostgreSQL 16 para banco 16 e testes de restore

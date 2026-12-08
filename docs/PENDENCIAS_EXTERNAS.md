@@ -15,7 +15,7 @@ Gemini real (P2) permanece bloqueado por HTTP 503 na jornada de preços V2;
 faturamento postergado pelo Diretor e contingência interna aprovada na CI 48129530623;
 infraestrutura (P3) já existe na Contabo, mas falta comprovar ensaio de
 remapeamento/rollback em staging isolado; P5 exige evidência de backup
-offsite cifrado e restauração isolada; o piloto Evolution precisa de
+offsite cifrado e restauração off-host (backup real e restauração local aprovados em 08/12); o piloto Evolution precisa de
 destinatário explicitamente autorizado para as jornadas reais. Catálogo e
 11 checkouts foram conferidos sem compra; conexão Evolution open não prova
 entrega de mensagens. A execução interna continua sem depender dessas
