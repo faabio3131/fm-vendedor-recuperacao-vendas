@@ -1,0 +1,59 @@
+# AnaClara — PR 4/4: certificação operacional governada
+
+Base: `bee4687f893f583ba53756cbfcc2470245a05e69`, árvore `5d34d1d952227b373704f6561408c0167bd0c458`.
+PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
+Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
+migrations ou o transporte real.
+
+## Descoberta dos widgets
+
+O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
+
+| Repositório | Caminho | Blob observado |
+| --- | --- | --- |
+| fm-site-novo | assets/fm-chat-widget.js | c195b7141953eb2d3752d23d6f5a27a906fee4af |
+| nfcore-site | assets/fm-chat-widget.js | 64ec895ccd2d58dd69f947cdd752c2521c8374cc |
+| kordena-site | assets/fm-chat-widget.js | 64ec895ccd2d58dd69f947cdd752c2521c8374cc |
+| site-ironfit-core | assets/fm-chat-widget.js | 64ec895ccd2d58dd69f947cdd752c2521c8374cc |
+
+Nenhum dos quatro envia request_id ou ack_reply_id. O widget FM ainda cria sessões
+com timestamp e Math.random, não UUIDv4; mantém FAQ contingencial local e acrescenta
+catálogo após a resposta do backend. Não homologar esse comportamento como V2.
+Apenas o slug fm pode entrar na cognição institucional; preservar os outros tenants,
+CORS, configuração de canal e compatibilidade legada. A diferença de blobs exige
+revisão individual e não substituição indiscriminada. Alterações nos sites devem
+ocorrer em candidatas próprias, não em main/Pages de produção.
+
+O mapeamento fm histórico em WEB_CHAT_WIDGET_RUNBOOK.md era de um tenant web separado.
+O V2 exige o mesmo UUID do tenant institucional canônico. Não assumir que a configuração
+histórica continua efetiva, não remapear automaticamente e não migrar conversas.
+
+## Reconciliação somente leitura
+
+`python -m fm_seller.ops.fm_pr4_preflight --target <uuid> --fm <uuid> --iron <uuid> --nfcore <uuid> --kordena <uuid>`
+
+Os cinco IDs devem ser confirmados pela operação. Usa a autoridade operacional e projeção
+do importador existente, uma transação PostgreSQL REPEATABLE READ READ ONLY e predicados
+de tenant. Verifica identidade, flag desligada, mapeamento, origens, presença de configuração
+Gemini/Evolution, estado do tenant/plano/persona, conexão registrada única e comparação
+exata das ofertas e FAQs projetadas. Emite somente códigos, contagens e digest;
+não imprime credenciais, payloads, preços, URLs, nomes de clientes ou mensagens.
+Código 0 significa somente que o subconjunto read-only passou. O relatório sempre diz
+NO-GO e conserva dependências externas; conexão registrada não é prova do provedor.
+Comparação do AV com o checkout Cakto real e revisão de conhecimentos adicionais ainda
+são obrigações de certificação. Não executar importação ou corrigir divergências sem
+aprovação específica.
+
+## Matriz de certificação — todas as evidências reais inicialmente pendentes
+
+| Gate | Critério | Evidência requerida |
+| --- | --- | --- |
+| G0-A | Catálogo/persona/slugs | Relatório read-only sem lacunas + validação da fonte Cakto e origem dos dados |
+| G0-B | Widget | UUIDv4 seguro; ID estável por retry; ACK após render da resposta exata; serialização; isolamento, fallback e handoff; browser real em staging |
+| G0-C | Gemini | Jornada sintética com API real e orçamento limitado; prova de adapter V2, schema, tokens, latência, guardas e avaliação humana |
+| G0-D | Evolution | Instância e tenant conferidos; somente destinatário de teste explicitamente autorizado; recibo real delivered/read, opt-out, revogação e sem outros envios |
+| G0-E | Cumulativa | CI, auditoria independente vinculada ao SHA, riscos residuais e autorização executiva separada |
+
+Não usar dados pessoais de clientes na homologação. Não habilitar flag em produção
+nem contornar o outbox para obter evidência. O envio real e a ativação dependem do
+ambiente isolado e dos controles/autorizações exigidos. PR #150 e production preservadas.
