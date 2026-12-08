@@ -66,6 +66,28 @@ Sem novos recursos pagos, alterações em produção ou outros escopos sem aprov
 Atualizar esta matriz a cada fechamento; cada agente deve publicar um checkpoint
 verificado na branch autorizada e atualizar o registro de continuidade.
 
+### Checkpoint interno A02 — ensaio reproduzível (08/12/2026)
+
+As CIs dos commits documentais f0d075c e d6c1460 terminaram verdes:
+[backend](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48084509985)
+(1429 API, 96 E2E, sem avisos) e
+[widget](https://github.com/faabio3131/fm-site-novo/actions/runs/48084587801)
+(32 unitários + 1 Chromium). Auditoria de dependências 48084509978 verde.
+Total histórico desse par: 1558. Não atribuir essa evidência ao próximo HEAD.
+
+A02: acrescentado planejador puro `fm_pr4_web_mapping.prepare_mapping`, sem
+capacidade de editar produção ou enviar mensagens. Exige identidade revisada,
+origem institucional, mapa esperado e V2 desligada; rejeita aliases e alteração
+concorrente. O retorno e a reversão usam snapshots exatos da configuração.
+O teste `test_fm_pr4_web_mapping.py` recria o app com mapa original, novo
+mapa e rollback, usa PostgreSQL descartável/RLS e 14 conversas sintéticas,
+compara os registros antes/depois e verifica o protocolo V2 e isolamento.
+**Evidência ainda pendente de execução neste checkpoint.** Não é restauração
+de uma cópia real. Não muda autorização, flags ou Gate 0. O ensaio real com
+backup cifrado continua dependente de autorização e ambiente apropriado.
+O parecer independente final fica após o fechamento interno, por decisão
+do Diretor; não se dispensa o parecer nem se antecipa merge/deploy.
+
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
