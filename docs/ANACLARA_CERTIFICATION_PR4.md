@@ -49,17 +49,18 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | --- | --- | --- |
 | F01 / A01 — Gemini real | BLOQUEADOR ALTO | Diagnosticar disponibilidade/cota, validar modelo autorizado e fallback em isolamento; jornada V2 de preços HTTP 200, guardas e orçamento comprovados. Não repetir chamadas indiscriminadamente. |
 | F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
-| F03 / A02 — Mapeamento Web | ENSAIO INTERNO PASS; RÉPLICA REAL PENDENTE | CI #617 aprovou remapeamento/rollback de 14 conversas sintéticas e RLS; réplica real exige autorização e restauração segura. |
+| F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
 | F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
-| F07 / A04 — Telemetria e segurança | CORREÇÃO PUBLICADA, CI PARCIAL | Métricas por tentativa e uso não reportado, sem supor custo zero; revisar cumulativamente, conciliar faturamento e verificar ausência de segredos. API 1429 PASS sem avisos inclui correção de depreciação A05. |
-| F08 — CI cumulativa | CONTINGÊNCIA E BACKUP SINTÉTICO PASS | CI 48133297692: 1445 API + 96 E2E; widget 33 PASS. Novo HEAD documental/ensaio requer nova CI. |
+| F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
+| F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48137877593: 1445 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
-Trabalhar nos bloqueios A01/A02/A03, sem reabrir F02 ou reconstruir A04/A05 sem defeito
-concreto. Enquanto houver dependência externa, concluir os ensaios internos seguros e
+A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
+sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01
+somente após regularização do provedor, conforme decisão do Diretor. Enquanto houver dependência externa, concluir os ensaios internos seguros e
 registrar o bloqueio preciso. A autorização de destinatário para as sete jornadas e a
 autorização de cópia/restauração real não podem ser presumidas.
 Sem novos recursos pagos, alterações em produção ou outros escopos sem aprovação.
@@ -232,6 +233,46 @@ de canais. A cópia deve permanecer no host; recursos temporários removidos
 ao sair. Não iniciar se preflight falhar; não remover a proteção do lock.
 O ensaio não altera configuração real. F06 e Gemini real permanecem pendentes;
 auditoria independente ao final.
+
+### Homologação isolada do Web — 08/12/2026, 18h34 BRT
+
+Evidência do operador no terminal autorizado: `WEB_REHEARSAL: PASS`.
+Checkout fixado em `06129234d4f43bf6f2ef2703ce1dda0b36f3abe6`, árvore
+`686cd6ac911dbd683dfd3b423e8f1ab433d4b7f7`. Usou o backup local
+previamente verificado, sem transferi-lo para outro ambiente externo.
+Resultados observados:
+
+- RESTORE_ISOLATED: PASS; LEGACY_WEB_CONVERSATIONS: 14.
+- MIGRATIONS_ISOLATED: 1 (0033, somente na cópia).
+- RLS_ISOLATION: PASS.
+- FORWARD_AND_HISTORY: PASS (protocolo, retry e histórico).
+- ROLLBACK_AND_HISTORY: PASS.
+- PRODUCTION_MAPPING_UNCHANGED: PASS.
+- WEB_REHEARSAL: PASS.
+
+A execução foi feita em PostgreSQL temporário isolado, com transporte Gemini
+simulado, sem conexões externas nem mensagens WhatsApp. A evidência de
+preservação abrange os registros comparados pelo script; não é certificação
+de todos os dados de produção, nem teste real do modelo ou ativação Web.
+O aviso StarletteDeprecationWarning do TestClient na imagem de dependências
+legada não impediu o ensaio. Não alterar dependências da produção por esse
+aviso isolado; a CI da candidata passou.
+
+[CI 48137877593](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48137877593)
+no SHA acima: 1445 API/PostgreSQL, 96 E2E, Web PASS; Ruff e mypy strict PASS.
+[Auditoria 48137877599](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48137877599)
+PASS. Widget d6c14605d19b3e1ff7811c59ce3d3e8b737993,
+[CI 48084587801](https://github.com/faabio3131/fm-site-novo/actions/runs/48084587801):
+33 PASS. Total do par: 1574. Não atribuir esses resultados ao novo HEAD documental.
+
+Próximo bloco: F06 (sete jornadas WhatsApp V2, destinatário de teste
+explicitamente autorizado, webhook/recibos/outbox/painel, opt-out e isolamento);
+preservar falhas e resultados incertos históricos, sem reenvio. Não redirecionar
+webhooks ou modificar a instância real para homologar. F10 exige ainda
+backup cifrado fora do host e restauração comprovada; F01 permanece postergado
+por indisponibilidade do Gemini e decisão de faturamento. O parecer independente
+F09 fica por último. Gate 0 NO-GO. Nenhum merge, deploy ou mudança de flag
+autorizado por este registro.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

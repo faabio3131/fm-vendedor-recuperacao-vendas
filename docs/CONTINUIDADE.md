@@ -21,6 +21,11 @@ As seções de outubro abaixo são histórico da construção inicial, não inst
 para reinstalar staging ou reiniciar o produto. Em dezembro, a operação institucional
 já possui serviços na Contabo, catálogo conferido em produção somente leitura e
 instância Evolution confirmada em estado open; a V2 ainda não está ativada.
+Backup/restauração local e remapeamento/rollback Web em cópia real isolada
+já passaram; não repetir sem alteração relevante. As pendências vigentes são
+as jornadas reais WhatsApp V2, recuperação cifrada off-host, validação do
+Gemini após regularização do provedor e auditoria independente final, conforme
+matriz. Não ativar flags ou enviar mensagens de teste sem autorização específica.
 Consultar `docs/CONTABO_PRODUCTION_PULL.md` e os procedimentos governados atuais,
 não presumir que os planos antigos de Render ou Hetzner continuam vigentes.
 
