@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 from fm_seller.ai.fm_governance import commercial_content_violation
 from fm_seller.ai.fm_operational import (
@@ -49,6 +49,24 @@ class WebChatOut(BaseModel):
     reply: str
     handoff: bool
     reply_id: uuid.UUID | None = None
+
+
+class WebChatV2In(WebChatIn):
+    request_id: UUID4
+
+
+class WebChatV2Out(WebChatOut):
+    protocol: Literal["fm-web-v2"] = "fm-web-v2"
+    request_id: UUID4
+
+
+@router.post("/web/chat/v2", response_model=WebChatV2Out, response_model_exclude_none=True)
+def chat_v2(body: WebChatV2In, request: Request) -> WebChatV2Out:
+    cfg: Settings = request.app.state.settings
+    if body.site != FM_SITE or not cfg.institutional_cognition_v2_enabled:
+        raise AppError(409, "protocol_unavailable", "Protocolo institucional indisponível.")
+    result = chat(body, request)
+    return WebChatV2Out(**result.model_dump(), request_id=body.request_id)
 
 
 def _strong_session(value: str) -> bool:

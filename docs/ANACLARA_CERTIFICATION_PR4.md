@@ -75,3 +75,30 @@ coordenada do widget e do backend, após a certificação e autorização explí
 Widget candidato: fm-site-novo PR #32, SHA 975a5ad4278ed828f123b1bed7a331d672ac7021,
 CI 47969880258 (31 testes). Persistência de UUID por aba, sem armazenar recibo ou
 consentimento. Teste de navegador real ainda exigido.
+
+## Verificação de 08/12 e procedimento de mapeamento
+
+Preflight no PostgreSQL de produção com o código b33a3a1f, em REPEATABLE READ READ ONLY.
+81/81 conhecimentos projetados e 11/11 ofertas reconciliados, 95 conhecimentos ativos.
+Digest da projeção dcd059ae4d63f6848d5569f8d9e5269412e5fed2bc038707713a84a86309e744.
+A única divergência de configuração registrada foi o slug fm. As 14 conversas
+históricas continuam no tenant Web de origem. A instância derivada do tenant respondeu
+open ao adaptador Evolution. Entrega WhatsApp real exige piloto autorizado.
+
+Na homologação isolada, guardar a configuração atual de FM_WEB_CHAT_TENANTS no
+controle de configuração restrito. Comparar todos os pares e substituir apenas
+o valor de fm pelo UUID conferido em FM_PILOT_GREETING_TENANT_ID. Recusar UUID
+já associado a outro slug e conferir as origens permitidas. Manter os registros
+históricos com os respectivos tenants e identidades originais. Rodar o preflight
+com os quatro IDs das fontes originais, inclusive a origem FM legada.
+No ambiente isolado, habilitar V2, enviar POST /v1/web/chat/v2 pelo widget
+institucional e conferir protocolo, request_id, ACK e isolamento. Repetir com
+a flag desligada e exigir HTTP 409. Para testar a reversão, retirar o opt-in
+do widget, desabilitar V2, restaurar o mapa registrado e comparar todos os pares
+e as contagens históricas. Qualquer alteração em produção exige autorização.
+
+Gemini listou o modelo configurado gemini-3.1-flash-lite, mas generateContent
+retornou 503. No ensaio sintético com reserva gemini-3.5-flash-lite, o caminho
+de fallback respondeu ao teste de manipulação sem conceder desconto. Na consulta
+de preço, ambos retornaram 503 e o sistema não anunciou valor. A reserva foi
+usada somente no ensaio. Gate 0 permanece NO-GO.

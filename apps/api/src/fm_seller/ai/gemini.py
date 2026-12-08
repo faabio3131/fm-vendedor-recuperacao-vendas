@@ -148,6 +148,10 @@ class AiModelError(RuntimeError):
     """Falha ao obter resposta do modelo (rede, cota, bloqueio, formato). Vai para uma pessoa."""
 
 
+class InvalidProviderEnvelope(AiModelError):
+    """HTTP succeeded but the provider envelope is not a JSON object."""
+
+
 PILOT_GREETING_RULES = (
     "Você é uma assistente virtual da FM Tecnologia IA, falando português do Brasil. "
     "Esta interação é um piloto autorizado para saudação, não é venda nem campanha. "
@@ -433,10 +437,12 @@ class GeminiModel:
         started = time.monotonic()
         try:
             data = self._post(body)
+        except InvalidProviderEnvelope:
+            proposal = FmProposal(problem="invalid_model_contract")
         except AiModelError:
-            # Transport errors contain no trustworthy provider usage.
-            return FmProposal(problem="provider_error")
-        proposal = parse_fm_provider_response(data)
+            proposal = FmProposal(problem="provider_error")
+        else:
+            proposal = parse_fm_provider_response(data)
         log.info(
             "gemini institutional v2",
             extra={
@@ -446,6 +452,7 @@ class GeminiModel:
                     "tokens_in": proposal.tokens_in,
                     "tokens_out": proposal.tokens_out,
                     "accepted_contract": proposal.output is not None,
+                    "problem": proposal.problem,
                 }
             },
         )
@@ -503,9 +510,9 @@ class GeminiModel:
                     try:
                         data = res.json()
                     except ValueError:
-                        raise AiModelError("resposta não é JSON") from None
+                        raise InvalidProviderEnvelope("resposta não é JSON") from None
                     if not isinstance(data, dict):
-                        raise AiModelError("resposta fora do formato")
+                        raise InvalidProviderEnvelope("resposta fora do formato")
                     return data
                 last = f"http {res.status_code}"
                 if res.status_code not in RETRY_STATUS:

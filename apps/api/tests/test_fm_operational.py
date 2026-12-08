@@ -700,3 +700,24 @@ def test_r2_v2_recovery_requires_delivery_and_exact_offer(
     with s.db.tx(tenant_id=s.tenant) as conn:
         checkout_link.record_confirmed_checkout_link(conn, s.tenant, message_id)
     assert len(calls) == 1
+
+
+def test_explicit_web_v2_requires_activation_and_correlates_response(s: Setup) -> None:
+    server = Server(ok())
+    body = {
+        "site": "fm",
+        "session_id": str(uuid.uuid4()),
+        "request_id": str(uuid.uuid4()),
+        "message": "Como funciona?",
+    }
+    with s.client(server.model(), s.cfg(institutional_cognition_v2_enabled=False)) as c:
+        rejected = c.post("/v1/web/chat/v2", json=body, headers={"Origin": ORIGIN})
+        assert rejected.status_code == 409
+        assert not server.requests
+    with s.client(server.model()) as c:
+        response = c.post("/v1/web/chat/v2", json=body, headers={"Origin": ORIGIN})
+        assert response.status_code == 200, response.text
+        assert response.headers["access-control-allow-origin"] == ORIGIN
+        assert response.json()["protocol"] == "fm-web-v2"
+        assert response.json()["request_id"] == body["request_id"]
+        assert response.json()["reply_id"]

@@ -630,3 +630,14 @@ def test_r2_reserve_exception_preserves_reported_primary_usage() -> None:
     assert result.fallback and result.attempts == 1
     assert result.tokens_in == 3 and result.tokens_out == 4
     assert result.violations == ("provider_error",)
+
+
+def test_http_success_with_invalid_envelope_keeps_correction_on_primary() -> None:
+    primary = Server(httpx.Response(200, text="invalid"), ok())
+    reserve = Server(ok())
+    result = run_fm_cognition(
+        FallbackAiModel(primary.model(retries=0), reserve.model(retries=0)), turn()
+    )
+    assert result.governed.ok and not result.fallback
+    assert result.violations == ("invalid_model_contract",)
+    assert len(primary.requests) == 2 and not reserve.requests
