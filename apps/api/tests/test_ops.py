@@ -179,6 +179,82 @@ def test_stuck_outbox_and_send_failures(ops: tuple[Env, Database]) -> None:
     assert health.check(db, SimulatedSender(), now=now) == []
 
 
+def test_http_web_replies_are_not_background_transport_backlog(
+    ops: tuple[Env, Database],
+) -> None:
+    env, db = ops
+    tid = open_case_with_steps(env, db)
+    now = NOW + timedelta(hours=1)
+    beat(env, now)
+    env.sql("DELETE FROM recovery_steps")
+    conversations = dict(
+        env.sql(
+            "INSERT INTO conversations (tenant_id, contact_id, channel) "
+            "SELECT c.tenant_id,c.id,ch.channel FROM contacts c "
+            "CROSS JOIN (VALUES ('web'),('whatsapp'),('messenger')) AS ch(channel) "
+            "WHERE c.tenant_id=%s RETURNING channel,id",
+            (tid,),
+        )
+    )
+    env.sql(
+        "INSERT INTO messages (tenant_id,conversation_id,direction,author,body,status,created_at) "
+        "SELECT %s,%s,'out','bot','synthetic','queued',%s "
+        "FROM generate_series(1,79)",
+        (tid, conversations["web"], now - timedelta(days=2)),
+    )
+    assert health.check(db, SimulatedSender(), now=now) == []
+    for channel in ("whatsapp", "messenger"):
+        env.sql(
+            "INSERT INTO messages "
+            "(tenant_id,conversation_id,direction,author,body,status,created_at) "
+            "VALUES (%s,%s,'out','bot','synthetic','queued',%s)",
+            (tid, conversations[channel], now - timedelta(minutes=11)),
+        )
+        found = health.check(db, SimulatedSender(), now=now)
+        assert codes(found) == {"fila_saida_parada"}
+        assert health.exit_code(found) == 2
+        assert found[0].message.startswith("1 ")
+        env.sql(
+            "DELETE FROM messages WHERE conversation_id=%s",
+            (conversations[channel],),
+        )
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND status='queued'",
+        (conversations["web"],),
+    ) == [(79,)]
+
+
+def test_web_receipts_do_not_mask_external_transport_failures(
+    ops: tuple[Env, Database],
+) -> None:
+    env, db = ops
+    tid = open_case_with_steps(env, db)
+    now = NOW + timedelta(hours=1)
+    beat(env, now)
+    env.sql("DELETE FROM recovery_steps")
+    conversations = dict(
+        env.sql(
+            "INSERT INTO conversations (tenant_id,contact_id,channel) "
+            "SELECT c.tenant_id,c.id,ch.channel FROM contacts c "
+            "CROSS JOIN (VALUES ('web'),('whatsapp')) AS ch(channel) "
+            "WHERE c.tenant_id=%s RETURNING channel,id",
+            (tid,),
+        )
+    )
+    for channel, status, count in (("web", "delivered", 40), ("whatsapp", "failed", 5)):
+        env.sql(
+            "INSERT INTO messages "
+            "(tenant_id,conversation_id,direction,author,body,status,created_at) "
+            "SELECT %s,%s,'out','bot','synthetic',%s,%s FROM generate_series(1,%s)",
+            (tid, conversations[channel], status, now - timedelta(minutes=1), count),
+        )
+    assert codes(health.check(db, SimulatedSender(), now=now)) == {"falhas_de_envio"}
+    # A web failure is not an external provider send failure, either.
+    env.sql("UPDATE messages SET status='failed' WHERE conversation_id=%s", (conversations["web"],))
+    env.sql("DELETE FROM messages WHERE conversation_id=%s", (conversations["whatsapp"],))
+    assert health.check(db, SimulatedSender(), now=now) == []
+
+
 def test_failed_events_and_templates_waiting(ops: tuple[Env, Database]) -> None:
     env, db = ops
     tid = open_case_with_steps(env, db)

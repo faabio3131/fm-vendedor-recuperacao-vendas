@@ -49,7 +49,7 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | --- | --- | --- |
 | F01 / A01 — Gemini real | BLOQUEADOR ALTO | Diagnosticar disponibilidade/cota, validar modelo autorizado e fallback em isolamento; jornada V2 de preços HTTP 200, guardas e orçamento comprovados. Não repetir chamadas indiscriminadamente. |
 | F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
-| F03 / A02 — Mapeamento Web | BLOQUEADOR ALTO | Ensaio isolado de mudança exclusiva de fm, validação, reversão e preservação de históricos; réplica real exige autorização e restauração segura. Ensaio sintético não prova os 14 registros reais. |
+| F03 / A02 — Mapeamento Web | ENSAIO INTERNO PASS; RÉPLICA REAL PENDENTE | CI #617 aprovou remapeamento/rollback de 14 conversas sintéticas e RLS; réplica real exige autorização e restauração segura. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | PARCIAL REAL | Estado open comprovado; completar vínculo/recepção/recibos pelo fluxo oficial sem desconectar produção. |
 | F06 / A03 — WhatsApp | BLOQUEADOR ALTO | Destinatário dedicado explicitamente autorizado; sete jornadas reais via webhook, cognição, outbox, recibos e painel, isolamento e opt-out. Nenhuma mensagem a clientes reais. |
@@ -82,11 +82,49 @@ concorrente. O retorno e a reversão usam snapshots exatos da configuração.
 O teste `test_fm_pr4_web_mapping.py` recria o app com mapa original, novo
 mapa e rollback, usa PostgreSQL descartável/RLS e 14 conversas sintéticas,
 compara os registros antes/depois e verifica o protocolo V2 e isolamento.
-**Evidência ainda pendente de execução neste checkpoint.** Não é restauração
+**CI #617 aprovada no SHA b2574b6847c72451a5025d4c2ec8ca6f2e04d7ca.** Não é restauração
 de uma cópia real. Não muda autorização, flags ou Gate 0. O ensaio real com
 backup cifrado continua dependente de autorização e ambiente apropriado.
 O parecer independente final fica após o fechamento interno, por decisão
 do Diretor; não se dispensa o parecer nem se antecipa merge/deploy.
+
+### Incidente operacional e regressão do monitor — 08/12/2026
+
+Evidência de referência: [CI #617](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48092827470)
+no SHA `b2574b6847c72451a5025d4c2ec8ca6f2e04d7ca`, 1431 API/PostgreSQL + 96 E2E,
+Ruff/mypy PASS, sem avisos no resumo Pytest. Widget na CI 48084587801
+(32 unitários + 1 Chromium). Total desse par: 1560. Auditoria de dependências
+48092827554 PASS. Novo HEAD requer nova CI.
+
+O operador recuperou sessão administrativa na VPS da AnaClara, conferiu hostname e
+containers; API, Web e banco saudáveis, worker e Evolution em execução. Não confundir
+o host com o do NFCore. Houve instabilidade de SSH por divergência de IP público e
+falha de negociação; o método exato de recuperação ainda precisa ser documentado
+pelo executor que restabeleceu a sessão. Preservar regras atuais de firewall, demais
+SaaS e sessão existente; nenhuma nova alteração de infraestrutura por esta PR.
+
+Diagnóstico oficial `ops-check` retornou `fila_saida_parada` (79 registros).
+Consulta PostgreSQL READ ONLY executada pelo operador em produção agrupou todos
+os 79 registros como canal web, autor bot, tenants fora do institucional canônico;
+78 tinham mais de 24 horas. Zero WhatsApp na população consultada. Evolution
+habilitada para envio, não pausada; Meta Cloud desligada, Web habilitado, V2 desligada.
+O monitor agregava respostas HTTP do Web ao outbox assíncrono de outros canais.
+O Web legado não registra recibo; V2 mantém queued até ACK exato. Não inferir
+entrega ao navegador nem reenviar, apagar ou marcar registros como entregues.
+
+Correção candidata: separar canal web das métricas de atraso/falha do transporte
+assíncrono em `ops/health.py`, preservando o alerta para todos os canais externos
+e verificações de passos, heartbeat, eventos, templates e licenças. Testes PostgreSQL
+reproduzem 79 respostas web, confirmam preservação do histórico, alerta de WhatsApp
+e Messenger e impedem que recibos web mascarem falhas do transporte externo.
+Nenhuma alteração real de banco, envio, worker ou configuração. CI nova pendente.
+
+O `ai-check` real (adaptador legado, sem dados de cliente) recebeu HTTP 503 na
+pergunta de preço e passou no teste de manipulação de regras (23514 ms; 1313
+tokens de entrada, 575 de saída). Não certifica o V2. Próxima ação: prova sintética
+limitada do V2 com modelo autorizado/reserva; evitar retentativas indiscriminadas.
+F06 ainda exige destinatário dedicado autorizado, staging/rollback real e provas
+de webhook/outbox/recibos. Gate 0 NO-GO. Auditoria independente apenas ao final.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
