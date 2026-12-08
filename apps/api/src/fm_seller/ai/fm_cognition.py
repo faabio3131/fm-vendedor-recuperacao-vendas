@@ -507,6 +507,45 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
     )
 
 
+def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | None:
+    """Read-only exact plan inquiry during a provider failure, never consent.
+
+    Restrict the grammar to a complete, explicit single-plan price question.
+    Other requests, mixed batches and rejected model proposals fail closed.
+    The usual authority must reconcile every plan/offer before rendering.
+    """
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    question = turn.inbound_texts[0]
+    if portfolio.has_link(question):
+        return None
+    match = re.fullmatch(
+        r"(?:qual (?:e )?o preco(?: mensal)? do plano|quanto custa o plano) "
+        r"(essencial|profissional|escala) d[ao] atendevendeia"
+        r"(?: so quero saber o valor)?",
+        " ".join(normalize(question).split()),
+    )
+    if match is None:
+        return None
+    previous = set(
+        _enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4)
+    )
+    result = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            "Posso informar as condições cadastradas desse plano.",
+            "plan_inquiry",
+            ("AtendeVendeIA",),
+            (),
+            "show_av_plan_detail",
+            bool(previous and previous != {"AtendeVendeIA"}),
+            selected_plan_key="av-" + match[1],
+        ),
+    )
+    return result if result.ok else None
+
+
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     """One proposal plus at most one corrective proposal. Return, never execute.
 
@@ -578,6 +617,14 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     code = governed.violation_code or code
         violations.append(code)
         ctx = replace(ctx, correction=code)
+    # Do not turn rejected semantic proposals or malformed contexts into a
+    # commercial answer. Only a pure provider failure may use exact pricing.
+    price = _outage_price(turn, memory) if violations == ["provider_error"] else None
     return FmCognitionResult(
-        _fallback(turn, memory), attempts, tokens_in, tokens_out, True, tuple(violations)
+        price if price is not None else _fallback(turn, memory),
+        attempts,
+        tokens_in,
+        tokens_out,
+        True,
+        tuple(violations),
     )

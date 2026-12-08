@@ -126,6 +126,35 @@ limitada do V2 com modelo autorizado/reserva; evitar retentativas indiscriminada
 F06 ainda exige destinatário dedicado autorizado, staging/rollback real e provas
 de webhook/outbox/recibos. Gate 0 NO-GO. Auditoria independente apenas ao final.
 
+### Contingência do provedor — 08/12/2026, 15h11 BRT
+
+A [CI do monitor](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48123296526)
+passou no SHA `897752b8851ce9465860508e75c88ece66b6d2b3`: 1433 API/PostgreSQL, 96 E2E;
+widget anteriormente 33 PASS (total do par 1562). Auditoria de dependências
+[48123296624](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48123296624)
+PASS. A correção do monitor não foi implantada.
+
+O operador confirmou a ausência do módulo V2 na imagem de produção. O ensaio
+isolado com código b2574b68 e catálogo sintético, sem banco ou transporte WhatsApp,
+retornou provider_error e fallback seguro; uma tentativa semântica, tokens
+reportados zero, preço não respondido, RESULTADO_V2 FAIL. Não inferir custo zero.
+A comparação local da chave fornecida pelo operador com a configurada em produção
+retornou True, sem publicar a credencial. Em teste posterior do adaptador legado,
+gemini-3.8-flash retornou HTTP 503 nos dois casos. Portanto a disponibilidade real
+do provedor continua bloqueadora. Não repetir chamadas indiscriminadamente,
+alterar faturamento, trocar chaves, ou ativar V2 em produção para tentar obter PASS.
+
+Correção interna adicional: durante falha pura do provedor, uma pergunta explícita
+e completa sobre preço de um único plano AtendeVendeIA pode ser respondida pelo
+catálogo reconciliado, mediante a autoridade existente `validate_and_compose`.
+Não é resposta do modelo nem certificado Gemini. O resultado conserva fallback=True
+e provider_error. Não cria checkout, pendência de consentimento, link ou handoff;
+perguntas ambíguas, múltiplas mensagens, pedido de humano, divergência de catálogo
+e rejeição semântica conservam o comportamento anterior. Preços não são fixados no
+código. Novas regressões HTTP simuladas; CI pendente neste novo HEAD. F01 continua
+NO-GO para certificação real. F06 e restauração isolada real também permanecem
+pendentes. A auditoria final continua reservada para depois do fechamento interno.
+
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
