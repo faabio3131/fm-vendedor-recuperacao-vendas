@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from fm_seller.ai import portfolio
 from fm_seller.config import Settings
 from fm_seller.db import Conn
 from fm_seller.ops import fm_pr4_preflight as preflight
@@ -101,6 +102,6 @@ def test_nfcore_projection_preserves_reviewed_fiscal_knowledge() -> None:
     assert "Sentinela Normativo" in updated
     assert "Reforma Tributária" in updated
     assert "sem garantir elegibilidade ou economia" in updated
-    assert not preflight.portfolio.has_link(updated)
+    assert not portfolio.has_link(updated)
     assert project_answer("Kordena", "O que e o NFCore?", "Other FAQ", "") == "Other FAQ"
     assert project_answer("NFCore", "Other FAQ", "Other answer", "") == "Other answer"
