@@ -19,7 +19,9 @@ jobs:
       PGPASSWORD: ci_admin_only
     steps:
       - uses: actions/checkout@v4
-      - name: API image non-root entrypoint with restrictive checkout
+      - name: API image non-root entrypoint with restrictive checkout (legacy builder)
+        env:
+          DOCKER_BUILDKIT: "0"
         run: |
           chmod 0600 apps/api/start-api.sh
           docker build --tag fm-seller-api-permission-ci apps/api

@@ -351,6 +351,27 @@ obrigatória; nenhuma chamada paga, merge, deploy ou alteração de dados
 real nesta execução. Homologação de provedores, sites e WhatsApp
 ainda pendente. Gate 0 NO-GO.
 
+### CI #645 e compatibilidade do build Contabo — 09/12/2026
+
+CI [#645](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48419919215)
+PASS no SHA 5c14d4071b741760433f68ef5230260c20a4b829,
+árvore 8fa3b91c147a0e31afea634db2f7b9500bc6b692: 1509 API/PostgreSQL
++ 96 E2E, Ruff/mypy/Web, auditoria de dependências #54 e contratos
+Contabo/NPM #56 e release governado #113 PASS (sem publicação).
+Atualização isolada: identidade do código e igualdade das árvores
+de Web, migrations, pyproject e script de entrada PASS. Build da API
+FAIL, antes de substituir containers: builder legado do Docker da
+Contabo não suporta COPY --chmod, que funcionou na CI com BuildKit.
+API anterior de homologação continuou respondendo ready.
+Correção definitiva: COPY padrão + RUN chmod 0444 /app/start-api.sh
+antes de pip install e USER app; mesmo conteúdo e modo 0444, sem
+elevação do usuário efetivo. Ajustar asserção e executar o gate já
+existente com DOCKER_BUILDKIT=0, reproduzindo o builder da Contabo.
+Não instalar/atualizar Docker, não alterar dependências, aplicação,
+migrations ou canais. Nova CI obrigatória para o SHA corrigido
+antes de trocar API/Worker no laboratório. Preservar imagens
+anteriores, Web, banco e produção. Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -362,7 +383,7 @@ ainda pendente. Gate 0 NO-GO.
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
 | F06 / A03 — WhatsApp | HOMOLOGAÇÃO TÉCNICA PASS; REAL PENDENTE | Candidata 9e3a1004 em composição isolada, API/Web/Worker e banco aprovados. CI #641: preço local e auditoria PASS. Exigir catálogo reconciliado, provedor/instância separados, TLS, destinatário e telemetria antes de envio real. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #643 FAIL; NOVA CI PENDENTE | 1504 API PASS, uma asserção antiga de Dockerfile corrigida. E2E não executado. Nova CI exigida para correções de conhecimento e reserva web. |
+| F08 — CI cumulativa | CI #645 PASS; BUILD CONTABO FAIL; NOVA CI PENDENTE | 1509 API + 96 E2E no 5c14d407. Corrigida incompatibilidade COPY --chmod com builder legado; gate de imagem reproduz DOCKER_BUILDKIT=0. Exigir CI do novo SHA. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
 | F10 — Lançamento | RECUPERAÇÃO OFF-HOST E HOMOLOGAÇÃO TÉCNICA PASS; RELEASE PENDENTE | Backup original com 32 migrations restaurado externamente; composição sintética com 33 migrations e health PASS. Preservar evidências e concluir homologação real e demais critérios finais. Gate 0 NO-GO. |
 

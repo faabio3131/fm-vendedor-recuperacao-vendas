@@ -151,3 +151,12 @@ existentes. Falta nova CI, configuração governada das duas credenciais
 limitadas e dos quatro sites com sessões sintéticas, reconciliação A02
 do mapping FM antes de ativar V2 Web, e WhatsApp dedicado. Não alterar
 produção até os gates e autorizações. F09 independente ao final.
+
+### Checkpoint — compatibilidade de imagem (09/12/2026)
+
+CI #645 PASS no 5c14d407 (1509 API + 96 E2E); build Contabo
+falhou antes da troca de containers, por COPY --chmod incompatível
+com builder legado. API anterior ready. Ajuste para COPY + RUN
+chmod 0444 e gate de imagem legado; nova CI e atualização isolada
+necessárias antes da homologação real. Não instalar BuildKit nem
+alterar a infraestrutura compartilhada para contornar a falha.

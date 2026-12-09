@@ -187,3 +187,14 @@ schema, histórico e contratos. CI #643: 1504 PASS/1 falha da asserção
 Dockerfile; ajuste para COPY --chmod=0444 e regressões direcionadas.
 Nova CI e homologação dos sites/WhatsApp ainda necessárias; usar planner
 A02 existente para mapping FM, com aprovação. Sem merge/deploy.
+
+### Checkpoint — build Contabo (09/12/2026)
+
+CI #645 PASS, 1509 API + 96 E2E no 5c14d407. Atualização técnica
+isolada interrompida antes da troca da API/Worker: builder legado
+não suporta COPY --chmod. API anterior continuou ready. Corrigido
+COPY + RUN chmod 0444 e gate de imagem com DOCKER_BUILDKIT=0,
+sem alterar lógica comercial, usuários, dependências ou schema.
+Exigir nova CI, reutilizar banco/Web e imagens de rollback do
+laboratório. Em seguida, configuração governada e homologação
+real da contingência e dos canais. Sem promoção de produção.
