@@ -752,6 +752,16 @@ def validate_and_compose(
         return _reject(
             "information_only_checkout", "Informe que a contratação pelo canal não está liberada."
         )
+    # A current single-plan inquiry is stronger evidence than model or historical focus.
+    requested_plan = portfolio.av_price_plan(inbound_texts[0]) if len(inbound_texts) == 1 else None
+    if requested_plan is not None and not explicit_human:
+        if products != {"AtendeVendeIA"} or portfolio.mentioned(text) - {"AtendeVendeIA"}:
+            return _reject("current_plan_product", "A pergunta atual é sobre o AtendeVendeIA.")
+        if not (
+            (action == "show_av_plan_detail" and output.selected_plan_key == requested_plan)
+            or (action == "none" and output.intent == "clarification")
+        ):
+            return _reject("current_plan_action", "Informe somente o plano solicitado.")
     latest = _phrase(inbound_texts[-1])
     current = " ".join(_phrase(m) for m in inbound_texts)
     consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")

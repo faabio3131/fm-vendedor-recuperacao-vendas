@@ -174,6 +174,8 @@ _RETRY_HINTS = {
     "iron_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "plan_unknown": "Esclareça qual plano cadastrado interessa ao cliente.",
     "plan_scope": "Respeite o plano escolhido ou peça esclarecimento.",
+    "current_plan_product": "A pergunta atual é do AtendeVendeIA, não do tópico anterior.",
+    "current_plan_action": "Apresente somente as condições do plano solicitado.",
     "pricing_scope": "Identifique o produto informativo sem propor venda.",
     "catalogue_question": "Use uma única pergunta ao final da apresentação do catálogo.",
     "consultation_offer": "Peça consentimento para avaliação pela equipe de desenvolvimento.",
@@ -469,6 +471,8 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
     # Never reuse a rejected proposal or authorize any action from a failure.
     # Keep only confirmed context; avoid repeating the same generic question.
     mentioned = portfolio.mentioned(" ".join(turn.inbound_texts))
+    if len(turn.inbound_texts) == 1 and portfolio.av_price_plan(turn.inbound_texts[0]):
+        mentioned = {"AtendeVendeIA"}
     prior_focus = tuple(
         _enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4)
     )
@@ -516,16 +520,8 @@ def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | N
     """
     if turn.explicit_human or len(turn.inbound_texts) != 1:
         return None
-    question = turn.inbound_texts[0]
-    if portfolio.has_link(question):
-        return None
-    match = re.fullmatch(
-        r"(?:qual (?:e )?o preco(?: mensal)? do plano|quanto custa o plano) "
-        r"(essencial|profissional|escala) d[ao] atendevendeia"
-        r"(?: so quero saber o valor)?",
-        " ".join(normalize(question).split()),
-    )
-    if match is None:
+    plan_key = portfolio.av_price_plan(turn.inbound_texts[0])
+    if plan_key is None:
         return None
     previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
     result = _govern(
@@ -538,7 +534,7 @@ def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | N
             (),
             "show_av_plan_detail",
             bool(previous and previous != {"AtendeVendeIA"}),
-            selected_plan_key="av-" + match[1],
+            selected_plan_key=plan_key,
         ),
     )
     return result if result.ok else None

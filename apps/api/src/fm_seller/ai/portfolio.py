@@ -122,6 +122,21 @@ def portfolio_question(question: str) -> bool:
     )
 
 
+def av_price_plan(question: str) -> str | None:
+    """Resolve a complete, single-plan price inquiry without relying on old topics."""
+    if has_link(question):
+        return None
+    match = re.fullmatch(
+        r"(?:(?:qual (?:e )?|gostaria de saber |quero saber )"
+        r"o (?:preco|valor)(?: mensal)? do (?:plano )?"
+        r"|quanto custa (?:o )?(?:plano )?)"
+        r"(essencial|profissional|escala)(?: d[ao] atendevendeia)?"
+        r"(?: (?:so quero saber o valor|por enquanto quero apenas conhecer o valor))?",
+        " ".join(normalize(question).split()),
+    )
+    return "av-" + match[1] if match else None
+
+
 def select_product(question: str, previous_customer: Sequence[str]) -> str | None:
     if portfolio_question(question):
         return None
@@ -428,6 +443,27 @@ def _verified_av_plans(
             return None
         verified.append((name, cents, int(quota_text)))
     return verified
+
+
+def av_price_only_reply(
+    plan_key: str,
+    offers: Sequence[Mapping[str, Any]],
+    plans: Sequence[Mapping[str, Any]],
+) -> str:
+    """Read from the reconciled catalogue; never establish checkout consent."""
+    av_offers = [
+        o for o in offers if offer_product(o) == "AtendeVendeIA" and o.get("active") is not False
+    ]
+    verified = (
+        _verified_av_plans(av_offers, plans)
+        if all(o.get("currency") == "BRL" for o in av_offers)
+        else None
+    )
+    keys = ("av-essencial", "av-profissional", "av-escala")
+    if verified is None or plan_key not in keys:
+        return "Preciso confirmar os dados desse plano do AtendeVendeIA antes de informar o valor."
+    name, cents, _ = verified[keys.index(plan_key)]
+    return f"O plano {name} custa {format_brl(cents)}/mês."
 
 
 def av_plan_choice_reply(

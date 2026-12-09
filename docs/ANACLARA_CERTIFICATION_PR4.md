@@ -52,9 +52,9 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO E PRIVACIDADE CONFERIDA; REAL PENDENTE | Diagnóstico local confirmou cadastro, contato existente, não privado e não suprimido. Falta validar pausa/estado antes do envio e ambiente isolado. Sete cenários integrados internos PASS na CI #627; jornadas reais ainda não realizadas. |
+| F06 / A03 — WhatsApp | REGRESSÃO COMERCIAL REAL NO LEGADO; CORREÇÃO CANDIDATA | Destinatário autorizado; sete cenários internos PASS na CI #627. Teste real legado recebeu/registrou resposta lida, mas apresentou NFCore para pergunta sobre Essencial. Corrigir ambos os caminhos e revalidar candidata. V2 real ainda pendente. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48213751281: 1452 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
+| F08 — CI cumulativa | CHECKPOINT ANTERIOR PASS; CORREÇÃO PENDENTE | CI 48215336687: 1452 API + 96 E2E; widget 33 PASS; auditorias verdes. Nova correção funcional requer CI própria. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
@@ -384,6 +384,31 @@ Revalidar privacidade, supressão e pausa/estado antes de qualquer envio.
 Nenhuma alteração em produção, nenhum custo adicional e nenhum envio real.
 F10 offsite e F01 Gemini continuam pendentes; F09 por último. Gate 0 NO-GO.
 Este checkpoint documental não transfere resultados para o novo SHA.
+
+### Incidente comercial observado no WhatsApp legado — 09/12/2026, 00h06 BRT
+
+O operador autorizado testou a AnaClara ativa e confirmou recebimento, resposta
+automática, registro no inbox e status lida. Após saudação, perguntou pelo preço
+mensal do plano Essencial, sem nomear o produto. A resposta apresentou os preços
+do NFCore. Resultado comercial FAIL; não atribuir a ocorrência à V2 ainda não
+implantada. Não registrar identificação, número ou captura pessoal no Git.
+
+A inspeção do legado encontrou precedência do produto histórico quando a pergunta
+atual não contém alias explícito; o nome do plano não era reconhecido nesse caminho.
+Na V2, a ação informativa também não vinculava um plano atual exato ao produto.
+Correção candidata: gramática restrita a uma pergunta de preço completa sobre um
+plano AV, sem link, compra, comparação ou instruções misturadas; precedência sobre
+histórico no legado, resposta pelo catálogo reconciliado e limpeza de contexto
+comercial pendente. Na V2, rejeitar proposta de produto/plano/ação incompatível,
+permitir esclarecimento seguro e ampliar a contingência de preço existente.
+Regressões incluem histórico NFCore, saudação, preço implícito AV, divergência de
+catálogo, proposta V2 incorreta/correção e falhas HTTP simuladas. Não modificar
+preços, cadastro, escopo de tenant ou consentimento de checkout.
+
+CI documental anterior 48215336687 no SHA 51a1ef82a3f7d6e462a2b82902d318f407dbede0: 1452 API + 96 E2E,
+auditoria 48215336626 PASS; widget 33 PASS no checkpoint anterior. Nova CI
+funcional pendente. Nenhum deploy ou ativação V2; reteste real da correção exige
+candidata homologada. Gate 0 NO-GO.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

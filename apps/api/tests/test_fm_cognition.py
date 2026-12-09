@@ -490,6 +490,8 @@ def test_transport_unavailable_and_context_limit_fail_safe() -> None:
         ),
         ("Quanto custa o plano Profissional do AtendeVendeIA?", "R$ 199,90"),
         ("Quanto custa o plano Escala do AtendeVendeIA?", "R$ 399,90"),
+        ("Gostaria de saber o preço mensal do plano essencial", "R$ 129,90"),
+        ("Quanto custa o Profissional?", "R$ 199,90"),
     ],
 )
 def test_provider_outage_exact_plan_uses_verified_catalogue(question: str, price: str) -> None:
@@ -525,6 +527,38 @@ def test_outage_price_refuses_ambiguous_or_unsafe_inbound(messages: tuple[str, .
     assert "R$" not in result.governed.final_text
     assert "https://" not in result.governed.final_text
     assert result.governed.updated_memory["pending_action"] is None
+
+
+def test_current_plan_rejects_wrong_product_then_corrects() -> None:
+    wrong = {
+        **GOOD,
+        "products_in_focus": ["NFCore"],
+        "capability_ids": [],
+        "commercial_action": "show_info_only_pricing",
+        "reply_text": "Posso apresentar os valores cadastrados.",
+    }
+    right = {
+        **GOOD,
+        "intent": "plan_inquiry",
+        "commercial_action": "show_av_plan_detail",
+        "selected_plan_key": "av-essencial",
+    }
+    question = "Gostaria de saber o preço mensal do plano essencial"
+    knowledge = (("FMPORTFOLIO:NFCore | Planos e valores cadastrados", "R$ 590,00"),)
+    server = Server(ok(wrong), ok(right))
+    result = run_fm_cognition(server.model(), turn(question, knowledge=knowledge))
+    assert result.governed.ok and not result.fallback and result.attempts == 2
+    assert result.violations == ("current_plan_product",)
+    assert "R$ 129,90" in result.governed.final_text
+    assert "NFCore" not in result.governed.final_text
+    assert "https://" not in result.governed.final_text
+    assert result.governed.updated_memory["pending_action"] is None
+    repeated = run_fm_cognition(
+        Server(ok(wrong), ok(wrong)).model(), turn(question, knowledge=knowledge)
+    )
+    assert repeated.fallback and repeated.governed.ok
+    assert "R$" not in repeated.governed.final_text and "NFCore" not in repeated.governed.final_text
+    assert repeated.governed.updated_memory["pending_action"] is None
 
 
 def test_outage_price_requires_reconciled_catalogue_and_preserves_failure_status() -> None:

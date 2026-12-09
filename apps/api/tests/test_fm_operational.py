@@ -197,6 +197,32 @@ def ask(
     return data
 
 
+@pytest.mark.parametrize("catalogue_matches", [True, False])
+def test_legacy_current_plan_price_overrides_stale_nfcore(s: Setup, catalogue_matches: bool) -> None:
+    cfg = s.cfg(institutional_cognition_v2_enabled=False)
+    model = SimulatedAiModel(forced=AiReply("Resposta que não deve ser utilizada."))
+    s.incoming("Quais os valores do NFCore?")
+    assert s.process(model, cfg) == "replied"
+    first = s.replies()[-1]
+    assert "NFCore" in first[1] and "R$ 100,00" in first[1]
+    s.env.sql("UPDATE messages SET status='read' WHERE id=%s", (first[0],))
+    s.incoming("Boa noite")
+    assert s.process(model, cfg) == "replied"
+    if not catalogue_matches:
+        s.env.sql(
+            "UPDATE offers SET price_cents=price_cents+1 WHERE id=%s",
+            (s.ids["av-essencial"],),
+        )
+    s.incoming("Gostaria de saber o preço mensal do plano essencial")
+    assert s.process(model, cfg) == "replied"
+    answer = s.replies()[-1][1]
+    assert "AtendeVendeIA" in answer
+    assert "NFCore" not in answer and "https://" not in answer
+    assert ("R$" in answer) is catalogue_matches
+    assert "?" not in answer and s.projection() == {}
+    assert not model.calls
+
+
 def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s: Setup) -> None:
     server = Server(ok({**GOOD, "customer_name_detected": "Camila"}))
     provider_id = uuid.uuid4().hex

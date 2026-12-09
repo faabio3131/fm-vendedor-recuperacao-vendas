@@ -1252,8 +1252,8 @@ def _handle_conversation(
         offer_rows = []
     else:
         offer_rows = conn.execute(
-            "SELECT id, name, brand, category, description, price_cents, payment_url FROM offers "
-            "WHERE tenant_id = %s AND active ORDER BY created_at LIMIT 80",
+            "SELECT id, name, brand, category, description, price_cents, currency, "
+            "payment_url FROM offers WHERE tenant_id = %s AND active ORDER BY created_at LIMIT 80",
             (tenant_id,),
         ).fetchall()
     if not offer_rows and not pilot and not fm_portfolio:
@@ -1282,6 +1282,24 @@ def _handle_conversation(
                 )
             enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
+    # A precise current AV price request takes precedence over historical NFCore/Kordena
+    # context. This is a read-only quote, not a plan selection or checkout consent.
+    if fm_portfolio and len(inbound) == 1:
+        plan_key = portfolio.av_price_plan(inbound[0]["body"])
+        if plan_key is not None:
+            plans = conn.execute(
+                "SELECT key, display_name, price_monthly_cents AS price_cents, "
+                "limits->>'ai_replies_per_month' AS quota FROM plans "
+                "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
+            ).fetchall()
+            answer = portfolio.av_price_only_reply(plan_key, offer_rows, plans)
+            enqueue_text(conn, tenant_id, conv_id, "bot", answer)
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                (conv_id, tenant_id),
+            )
             return "replied"
     if fm_portfolio:
         previous_customer_rows = conn.execute(
