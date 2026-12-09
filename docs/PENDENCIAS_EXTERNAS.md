@@ -24,7 +24,9 @@ integrados com provedores simulados aprovados na CI 48213751281 (histórica).
 Teste real legado confirmou recebimento, resposta, inbox e leitura, mas falhou na
 identificação do plano Essencial. Correção interna no backend #172: CI #630
 falhou no mypy antes dos testes; nova CI integral e reteste real ainda exigidos.
-Não confundir esse teste legado com homologação V2. Catálogo e
+CI #631 verde no checkpoint da correção de preços. Nova regressão real de
+seleção contextual de opções jurídicas: correção candidata, nova CI e reteste
+real pendentes. Não confundir esses testes legados com homologação V2. Catálogo e
 11 checkouts foram conferidos sem compra; conexão Evolution open não prova
 entrega de mensagens. A execução interna continua sem depender dessas
 autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem

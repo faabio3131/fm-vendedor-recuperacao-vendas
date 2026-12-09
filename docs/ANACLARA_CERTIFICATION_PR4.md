@@ -43,6 +43,24 @@ envio real foi executado. No Gemini, a reserva passou no teste de desconto indev
 mas ambos os modelos retornaram 503 na jornada de preços. Fallback seguro não inventou
 valores. Reserva usada somente no ensaio, não configurada em produção.
 
+### Incidente de continuidade comercial — 09/12/2026
+
+Teste real legado confirmou novo ciclo repetitivo em qualificação de escritório
+jurídico: cliente selecionou duas frentes; o motor persistia três opções e
+rejeitava a cardinalidade. Frase referencial mais longa também não era
+reconhecida. Mesmo blob de commercial_authority.py e0847f4 na production
+d3a892d e no checkpoint 89dacd2. Não constitui verificação de SHA do host.
+
+Correção candidata: duas frentes explícitas na pergunta jurídica; preservar a
+ordem das três opções históricas e requalificar a ambiguidade uma vez;
+reconhecer quantificadores vinculados à resposta entregue, pedir números
+quando houver cardinalidade incompatível e impedir inferência do modelo
+sem vínculo. Separar atendimento disponível condicionado, CRM/agenda
+com evidência interna e controle processual não confirmado. Testes
+sintéticos unitários e de worker/PostgreSQL adicionados; CI própria pendente.
+Nenhuma transferência ou checkout automático, ativação V2 ou deploy.
+A lógica V2 tem fluxo distinto e requer avaliação própria. Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -52,9 +70,9 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | REGRESSÃO COMERCIAL REAL NO LEGADO; CORREÇÃO CANDIDATA NÃO CERTIFICADA | Destinatário autorizado; sete cenários internos PASS na CI #627 (histórica). Correção do reconhecimento de Essencial no legado e governança V2 publicada; CI #630 falhou no mypy antes do Pytest. Correção pontual de tipagem nesta candidata; exigir CI integral e reteste real governado. V2 real ainda pendente. |
+| F06 / A03 — WhatsApp | NOVA REGRESSÃO REAL NO LEGADO; CANDIDATA NÃO CERTIFICADA | CI #631 verde no checkpoint de preços. Nova falha de seleção contextual no atendimento jurídico; correção de opções e jornada de regressão no legado nesta candidata. Exigir CI própria, teste real governado e homologação V2 separada. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #630 FAIL; NOVO CHECKPOINT PENDENTE | CI 48215336687: 1452 API + 96 E2E; widget 33 PASS (históricos). CI 48218761222 no SHA 70dc8a0: Ruff e Web PASS, mypy FAIL, Pytest/E2E não executados; auditoria de dependências 48218761301 PASS. Exigir CI própria verde da candidata corrigida. |
+| F08 — CI cumulativa | CI #631 PASS HISTÓRICA; NOVA CI PENDENTE | CI 48219695592 no SHA 89dacd2: API, Web e E2E PASS; auditoria 48219695680 PASS. Exigir CI própria da correção de continuidade comercial; não reutilizar o resultado do SHA anterior. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
