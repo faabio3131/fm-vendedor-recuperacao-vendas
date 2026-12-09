@@ -140,9 +140,11 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         server = Server(ok(proposal))
     else:
         server = Server()
-    model: AiModel = (
-        chain(server, reserve_server) if scenario.startswith("reserve_") else server.model(retries=0)
-    )
+    model: AiModel
+    if scenario.startswith("reserve_"):
+        model = chain(server, reserve_server)
+    else:
+        model = server.model(retries=0)
     fake = FakeSendClient()
     sender = RoutedWhatsAppSender(
         SimulatedSender(),

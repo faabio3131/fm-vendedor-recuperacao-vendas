@@ -18,7 +18,9 @@ O próximo bloco deve seguir a ordem de fechamento dos achados registrada
 na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
 Prioridade imediata: F06/A03 e F08. CI #634 PASS no SHA 57d8ac7d;
 ver matriz para evidências. Novas jornadas V2 Gemini/OpenAI, antirrepetição
-literal e diagnóstico sintético OpenAI exigem CI própria. O cadastro ai_model
+literal e diagnóstico sintético OpenAI exigem CI própria. CI #635 falhou
+no Ruff E501 (linha de 101 caracteres); corrigida a formatação do teste,
+sem mudar as asserções. Confirmar nova CI integral. O cadastro ai_model
 não ativa a reserva institucional. Diagnóstico pago exige autorização.
 Depois, F10 offsite e homologação real controlada quando disponível.
 Por decisão do Diretor, certificação independente F09 somente ao final da

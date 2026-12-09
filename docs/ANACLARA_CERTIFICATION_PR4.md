@@ -125,6 +125,17 @@ Testes novos aguardam CI própria; testes simulados não provam qualidade real.
 F10 possui backup/restore offsite construídos, ainda exige ensaio off-host real.
 F09 permanece último antes do release; Gate 0 NO-GO.
 
+### Checkpoint CI #635 — 09/12/2026
+
+CI [#635](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48231548681)
+no SHA d5f77e777814e5813854d119cc9c64fed5f1a4f6: Web PASS; Ruff E501
+em tests/test_fm_whatsapp_journeys.py:144 (101/100 caracteres).
+Mypy, Pytest e E2E não executados. Auditoria #44 (48231548658) e
+isolamento NPM #46 (48231548715) PASS. Corrigida exclusivamente a
+formatação da seleção do adaptador no teste, com if/else equivalente;
+nenhuma asserção removida ou alterada. Nova CI integral obrigatória.
+Gate 0 NO-GO; sem merge, deploy ou chamadas reais.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
