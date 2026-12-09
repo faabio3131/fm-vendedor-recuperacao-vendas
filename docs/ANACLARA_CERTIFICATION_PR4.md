@@ -5,7 +5,7 @@ PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
 Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
 migrations ou o transporte real.
 
-## Estado vigente e cronograma de fechamento — 08/12/2026
+## Estado vigente e cronograma de fechamento — 09/12/2026
 
 **Gate 0: NO-GO.** Não há autorização de merge, migrations, alteração de configuração
 ou deploy. Candidatas em Draft. Não confundir teste sintético com certificação real.
@@ -52,9 +52,9 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | REGRESSÃO COMERCIAL REAL NO LEGADO; CORREÇÃO CANDIDATA | Destinatário autorizado; sete cenários internos PASS na CI #627. Teste real legado recebeu/registrou resposta lida, mas apresentou NFCore para pergunta sobre Essencial. Corrigir ambos os caminhos e revalidar candidata. V2 real ainda pendente. |
+| F06 / A03 — WhatsApp | REGRESSÃO COMERCIAL REAL NO LEGADO; CORREÇÃO CANDIDATA NÃO CERTIFICADA | Destinatário autorizado; sete cenários internos PASS na CI #627 (histórica). Correção do reconhecimento de Essencial no legado e governança V2 publicada; CI #630 falhou no mypy antes do Pytest. Correção pontual de tipagem nesta candidata; exigir CI integral e reteste real governado. V2 real ainda pendente. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CHECKPOINT ANTERIOR PASS; CORREÇÃO PENDENTE | CI 48215336687: 1452 API + 96 E2E; widget 33 PASS; auditorias verdes. Nova correção funcional requer CI própria. |
+| F08 — CI cumulativa | CI #630 FAIL; NOVO CHECKPOINT PENDENTE | CI 48215336687: 1452 API + 96 E2E; widget 33 PASS (históricos). CI 48218761222 no SHA 70dc8a0: Ruff e Web PASS, mypy FAIL, Pytest/E2E não executados; auditoria de dependências 48218761301 PASS. Exigir CI própria verde da candidata corrigida. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
@@ -406,9 +406,19 @@ catálogo, proposta V2 incorreta/correção e falhas HTTP simuladas. Não modifi
 preços, cadastro, escopo de tenant ou consentimento de checkout.
 
 CI documental anterior 48215336687 no SHA 51a1ef82a3f7d6e462a2b82902d318f407dbede0: 1452 API + 96 E2E,
-auditoria 48215336626 PASS; widget 33 PASS no checkpoint anterior. Nova CI
-funcional pendente. Nenhum deploy ou ativação V2; reteste real da correção exige
-candidata homologada. Gate 0 NO-GO.
+auditoria 48215336626 PASS; widget 33 PASS no checkpoint anterior.
+
+CI funcional [#630](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48218761222)
+no SHA `70dc8a043621d31f3906f9842b6a033d1d89f8bc`, árvore
+`d2e212c4dd751579e5f75f37ffc0080742e07d36`: Ruff, typecheck/lint/build Web PASS;
+mypy strict FAIL (1 erro em 223 arquivos, seller.py:1409, str | None atribuído
+a variável inferida como str). Pytest/PostgreSQL e E2E não executados.
+[Auditoria #39](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48218761301) PASS.
+A correção separa a variável da cotação AV (str) da resposta genérica opcional,
+sem mudar comportamento, catálogo, guardas, testes ou configuração. Novo HEAD
+exige nova CI integral; não atribuir a ele resultados anteriores. Reteste real
+após homologação e autorização específica. Nenhum merge, deploy, migration,
+ativação V2 ou envio nesta correção. Gate 0 NO-GO.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

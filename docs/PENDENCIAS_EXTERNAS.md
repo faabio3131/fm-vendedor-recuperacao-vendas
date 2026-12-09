@@ -7,7 +7,7 @@ Status: `PENDENTE` · `FEITO` (com data). Quem muda o status é o Fábio ou o En
 Regra: nenhuma chave entra no repositório. Valores vão para variáveis de ambiente (Render) ou para a central
 de conexões de cada cliente.
 
-## Complemento vigente — AnaClara institucional, 08/12/2026
+## Complemento vigente — AnaClara institucional, 09/12/2026
 
 A [matriz de certificação PR4](ANACLARA_CERTIFICATION_PR4.md) é a fonte
 de verdade das pendências atuais de lançamento da AnaClara. Em particular:
@@ -20,7 +20,11 @@ offsite cifrado e restauração off-host (backup real e restauração local apro
 destinatário de teste autorizado pelo Diretor em 08/12 e consulta local confirmou
 cadastro, contato não privado e não suprimido; falta revalidar estado/pausa e
 comprovar ambiente de homologação isolado antes das jornadas reais. Sete cenários
-integrados com provedores simulados aprovados na CI 48213751281. Catálogo e
+integrados com provedores simulados aprovados na CI 48213751281 (histórica).
+Teste real legado confirmou recebimento, resposta, inbox e leitura, mas falhou na
+identificação do plano Essencial. Correção interna no backend #172: CI #630
+falhou no mypy antes dos testes; nova CI integral e reteste real ainda exigidos.
+Não confundir esse teste legado com homologação V2. Catálogo e
 11 checkouts foram conferidos sem compra; conexão Evolution open não prova
 entrega de mensagens. A execução interna continua sem depender dessas
 autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem

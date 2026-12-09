@@ -1293,8 +1293,8 @@ def _handle_conversation(
                 "limits->>'ai_replies_per_month' AS quota FROM plans "
                 "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
             ).fetchall()
-            answer = portfolio.av_price_only_reply(plan_key, offer_rows, plans)
-            enqueue_text(conn, tenant_id, conv_id, "bot", answer)
+            price_answer = portfolio.av_price_only_reply(plan_key, offer_rows, plans)
+            enqueue_text(conn, tenant_id, conv_id, "bot", price_answer)
             conn.execute(
                 "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
                 "last_message_at=now() WHERE id=%s AND tenant_id=%s",

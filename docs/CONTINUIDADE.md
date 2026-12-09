@@ -5,7 +5,7 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
-## Retomada prioritária — 08/12/2026
+## Retomada prioritária — 09/12/2026
 
 **AnaClara institucional V1 — PR4, Gate 0 NO-GO.** Ler primeiro as regras
 em [AGENTS.md](../AGENTS.md), depois a [matriz e cronograma oficial de
@@ -16,6 +16,10 @@ apenas para homologação controlada; os dois commits recuperados do Work
 foram publicados nas branches das PRs #172 e #32. Não reconstruir.
 O próximo bloco deve seguir a ordem de fechamento dos achados registrada
 na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
+Prioridade imediata: F06/A03 e F08, regressão real de interpretação do plano
+Essencial no WhatsApp legado. CI #630 falhou no mypy; correção de tipagem
+no mesmo checkpoint da matriz, sem alteração de comportamento. Confirmar nova
+CI integral, depois reteste real governado e reauditoria. Gate 0 NO-GO.
 
 As seções de outubro abaixo são histórico da construção inicial, não instruções
 para reinstalar staging ou reiniciar o produto. Em dezembro, a operação institucional
