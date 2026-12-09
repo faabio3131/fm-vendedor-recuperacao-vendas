@@ -78,6 +78,10 @@ def govern(
     ("question", "key"),
     [
         ("Gostaria de saber o preço mensal do plano essencial", "av-essencial"),
+        ("Qual o valor do essencial", "av-essencial"),
+        ("E qual o valor do Essencial?", "av-essencial"),
+        ("Valor do essencial", "av-essencial"),
+        ("Quanto é o Profissional?", "av-profissional"),
         ("Quanto custa o Profissional?", "av-profissional"),
         ("Qual é o valor do plano Escala do AtendeVendeIA?", "av-escala"),
         ("Quanto custa o Essencial do NFCore?", None),

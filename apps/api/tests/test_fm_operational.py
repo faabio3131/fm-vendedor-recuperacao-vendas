@@ -198,8 +198,12 @@ def ask(
 
 
 @pytest.mark.parametrize("catalogue_matches", [True, False])
+@pytest.mark.parametrize(
+    "question",
+    ["Gostaria de saber o preço mensal do plano essencial", "Qual o valor do essencial"],
+)
 def test_legacy_current_plan_price_overrides_stale_nfcore(
-    s: Setup, catalogue_matches: bool
+    s: Setup, catalogue_matches: bool, question: str
 ) -> None:
     cfg = s.cfg(institutional_cognition_v2_enabled=False)
     model = SimulatedAiModel(forced=AiReply("Resposta que não deve ser utilizada."))
@@ -215,7 +219,7 @@ def test_legacy_current_plan_price_overrides_stale_nfcore(
             "UPDATE offers SET price_cents=price_cents+1 WHERE id=%s",
             (s.ids["av-essencial"],),
         )
-    s.incoming("Gostaria de saber o preço mensal do plano essencial")
+    s.incoming(question)
     assert s.process(model, cfg) == "replied"
     answer = s.replies()[-1][1]
     assert "AtendeVendeIA" in answer
@@ -223,6 +227,11 @@ def test_legacy_current_plan_price_overrides_stale_nfcore(
     assert ("R$" in answer) is catalogue_matches
     assert "?" not in answer and s.projection() == {}
     assert not model.calls
+    assert s.env.sql(
+        "SELECT detail->>'provider_calls',detail->>'source' FROM audit_log "
+        "WHERE tenant_id=%s AND action='fm.commercial.catalog_price'",
+        (s.tid,),
+    ) == [("0", "catalogue")]
 
 
 def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s: Setup) -> None:
@@ -271,7 +280,7 @@ def test_wa_implicit_checkout_requires_provider_delivery(
     allowed: bool,
 ) -> None:
     server = Server(ok(DETAIL), ok(s.checkout()), ok())
-    s.incoming("Quanto custa o Essencial?")
+    s.incoming("Quero conhecer os detalhes do plano Essencial")
     outcome = s.process(server.model())
     assert outcome == "replied", (
         outcome,
@@ -306,7 +315,7 @@ def test_wa_implicit_checkout_requires_provider_delivery(
 
 def test_memory_binding_rejects_same_text_different_message(s: Setup) -> None:
     server = Server(ok(DETAIL), ok(s.checkout()), ok())
-    s.incoming("Quanto custa o Essencial?")
+    s.incoming("Quero conhecer os detalhes do plano Essencial")
     outcome = s.process(server.model())
     assert outcome == "replied", (
         outcome,
@@ -454,7 +463,7 @@ def test_web_uses_same_v2_and_explicit_session_receipt(s: Setup) -> None:
     server = Server(ok(DETAIL), ok(s.checkout()))
     session = str(uuid.uuid4())
     with s.client(server.model()) as c:
-        first = ask(c, session, "Quanto custa o Essencial?")
+        first = ask(c, session, "Quero conhecer os detalhes do plano Essencial")
         assert "R$" in first["reply"] and first["reply_id"]
         second = ask(c, session, "Sim", ack=first["reply_id"])
     assert "https://pay.cakto.com.br/test-av-essencial" in second["reply"]
@@ -469,8 +478,8 @@ def test_web_ack_cannot_be_invented_or_reused(s: Setup, ack_kind: str) -> None:
     server = Server(ok(DETAIL), ok(DETAIL), ok(s.checkout()), ok())
     session = str(uuid.uuid4())
     with s.client(server.model()) as c:
-        other = ask(c, str(uuid.uuid4()), "Quanto custa o Essencial?")
-        first = ask(c, session, "Quanto custa o Essencial?")
+        other = ask(c, str(uuid.uuid4()), "Quero conhecer os detalhes do plano Essencial")
+        first = ask(c, session, "Quero conhecer os detalhes do plano Essencial")
         ack = None if ack_kind == "missing" else other["reply_id"]
         if ack_kind == "stale":
             s.env.sql(
@@ -575,7 +584,7 @@ def test_rls_and_scoped_response_fk(s: Setup) -> None:
 
 def test_manual_takeover_clears_v2_memory(s: Setup) -> None:
     server = Server(ok(DETAIL))
-    s.incoming("Quanto custa o Essencial?")
+    s.incoming("Quero conhecer os detalhes do plano Essencial")
     assert s.process(server.model()) == "replied" and s.projection()["pending_action"]
     with s.db.tx(tenant_id=s.tenant) as conn:
         discard_automation(conn, s.tenant, s.conv)
@@ -590,7 +599,7 @@ class SyntheticEvolutionSender(SimulatedSender):
 @pytest.mark.parametrize("scenario", ["current", "newer_inbound", "manual", "disabled", "revoked"])
 def test_fm_outbox_fences_obsolete_replies(s: Setup, scenario: str) -> None:
     server = Server(ok(DETAIL), ok(s.checkout())) if scenario == "revoked" else Server(ok())
-    s.incoming("Quanto custa o Essencial?" if scenario == "revoked" else "Como funciona?")
+    s.incoming("Quero conhecer os detalhes do plano Essencial" if scenario == "revoked" else "Como funciona?")
     assert s.process(server.model()) == "replied"
     if scenario == "revoked":
         first = s.replies()[0][0]
@@ -646,7 +655,7 @@ def test_r2_late_web_receipt_does_not_restore_consent(s: Setup) -> None:
     server = Server(ok(DETAIL), ok(s.checkout()), ok())
     session = str(uuid.uuid4())
     with s.client(server.model()) as c:
-        first = ask(c, session, "Quanto custa o Essencial?")
+        first = ask(c, session, "Quero conhecer os detalhes do plano Essencial")
         # Simulate a prior inbound committed before its receipt arrived.
         s.env.sql(
             "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status,"

@@ -71,6 +71,16 @@ reconciliação da AnaClara.
 | C5 | Cadastrar ofertas (preço e link https) | PENDENTE por cliente | Sem ofertas ativas o vendedor IA passa a conversa para uma pessoa |
 | C6 | Messenger e Instagram: página do Facebook e conta profissional do Instagram ligadas ao app Meta; ID, token de acesso e segredo do app cadastrados na central de conexões; URL de callback e token de verificação colados na Meta | PENDENTE por cliente | Permissões de mensagens e a revisão do app pela Meta podem ser exigidas fora do modo de teste: **a verificar**. Envio real exige `FM_WHATSAPP_LIVE` |
 
+## F06 — OpenAI real e resposta determinística, 09/12/2026
+
+OpenAI GPT-6 Luna: teste direto sintético PASS, HTTP 200, 173 tokens de
+entrada/43 de saída. Não comprova integração da AnaClara. Produção
+registrada não contém OpenAI; chave do painel não habilita a reserva.
+Novo teste humano no legado repetiu preços NFCore após pergunta Essencial.
+Correção candidata reutiliza catálogo antes de qualquer fornecedor no
+legado e V2, com regressões e evidência de zero tentativas. Falta CI
+própria, instalação governada e homologação real isolada. F09 ao final.
+
 ## F10 — recuperação off-host, 09/12/2026
 
 Ensaio real: transporte cifrado, checksums, 32 migrations e RLS aprovados.

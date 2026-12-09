@@ -31,6 +31,14 @@ somente em Ruff format (lista de argumentos em test_ops.py); formatação
 corrigida conforme o log. Exigir nova CI integral,
 executor corrigido governado e novo ensaio real. Não reutilizar a
 evidência local anterior como prova de exclusão. Ver matriz oficial.
+CI #639 PASS: 1495 API + 96 E2E no SHA 6c0a3031. F10 real ainda pendente.
+Novo teste real da API OpenAI (Luna HTTP 200, 216 tokens sintéticos) PASS
+apenas no fornecedor; produção continua sem adaptador. O operador repetiu
+“Qual o valor do essencial” no legado e recebeu NFCore. Causa: precedência
+indevida do histórico; candidata anterior já corrige esse caminho.
+Novo checkpoint: V2 também resolve preço exato antes de IA, com auditoria
+de zero tentativas, regressão da frase real e catálogo divergente.
+Exigir nova CI; não atribuir ao fornecedor o erro determinístico observado.
 Depois, homologação real controlada quando disponível.
 Por decisão do Diretor, certificação independente F09 somente ao final da
 construção; não dispensa gate antes de release. Gate 0 NO-GO.

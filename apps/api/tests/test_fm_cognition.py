@@ -18,6 +18,7 @@ from fm_seller.ai.fm_cognition import (
     FmProposal,
     FmTurn,
     parse_fm_provider_response,
+    resolve_catalogue_price,
     run_fm_cognition,
 )
 from fm_seller.ai.gemini import RESPONSE_SCHEMA, GeminiModel
@@ -527,6 +528,24 @@ def test_outage_price_refuses_ambiguous_or_unsafe_inbound(messages: tuple[str, .
     assert "R$" not in result.governed.final_text
     assert "https://" not in result.governed.final_text
     assert result.governed.updated_memory["pending_action"] is None
+
+
+@pytest.mark.parametrize("question", ["Qual o valor do essencial", "E qual o valor do Essencial?"])
+@pytest.mark.parametrize("catalogue_matches", [True, False])
+def test_local_price_before_provider(question: str, catalogue_matches: bool) -> None:
+    plans = PLANS if catalogue_matches else [
+        {**p, "price_cents": 1} if p["key"] == "av-essencial" else p for p in PLANS
+    ]
+    result = resolve_catalogue_price(turn(question, av_plans=plans))
+    assert result is not None and result.governed.ok
+    assert (result.attempts, result.tokens_in, result.tokens_out) == (0, 0, 0)
+    assert "AtendeVendeIA" in result.governed.final_text
+    assert ("R$ 129,90" in result.governed.final_text) is catalogue_matches
+    assert "https://" not in result.governed.final_text
+    assert result.governed.updated_memory["pending_action"] is None
+    assert result.fallback is not catalogue_matches
+    assert resolve_catalogue_price(turn(question, explicit_human=True)) is None
+    assert resolve_catalogue_price(turn(question, "Mande o link")) is None
 
 
 def test_current_plan_rejects_wrong_product_then_corrects() -> None:

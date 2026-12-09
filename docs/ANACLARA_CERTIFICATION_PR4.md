@@ -174,6 +174,42 @@ Mypy, Pytest e E2E não executados. Aplicada a formatação exata indicada no
 log do Ruff 0.17.6; nenhuma asserção, argumento ou política alterados.
 Exigir nova CI integral. F10 e Gate 0 NO-GO; sem instalação, backup novo ou deploy.
 
+### F06 — interpretação local de preço antes dos provedores — 09/12/2026
+
+CI #639 ([run 48302898675](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48302898675)),
+SHA 6c0a3031ced31a8b591baad2abac317d0d3c88a0: 1495 API + 96 E2E PASS;
+dependências, isolamento NPM e contrato Contabo PASS. Release ignorado.
+Ensaio real direto OpenAI em 09/12 09h39 BRT: GPT-6 Luna, HTTP 200, uma
+chamada sintética, 173 tokens de entrada e 43 de saída; produto e intenção
+corretos, sem preço inventado, contrato válido. Não certifica o adaptador
+em execução, fallback ou WhatsApp. Chave não registrada no Git.
+
+Novo teste humano 09h45–09h46 BRT: após pergunta NFCore, a pergunta
+“Qual o valor do essencial” recebeu novamente a tabela NFCore no legado.
+O código de production d3a892d107e1cbd1a70963c9a46e674a8ffd7866
+não contém OpenAI e seleciona conhecimento pelo histórico sem resolver
+nome do plano. O texto observado coincide com a resposta determinística
+de portfolio_reply antes da chamada externa. Não há evidência de logs
+correlacionados ao turno; não afirmar qual modelo foi chamado em execução.
+O cadastro ai_model do painel não habilita o adaptador institucional.
+
+A candidata anterior já corrige o legado para preço exato; a V2, porém,
+consultava o modelo antes de usar o catálogo. Reutilizada a resolução
+determinística existente na operação V2, antes de qualquer inferência.
+Perguntas exatas e variações simples de preço dos três planos AV usam
+catálogo reconciliado, sem tokens, sem checkout implícito e sem alterar
+os limites do tenant, privacidade ou transporte. Divergência de catálogo
+gera esclarecimento local sem preço. Legado e V2 registram fonte e
+zero tentativas na auditoria. Cenários de consentimento continuam a usar
+pedido de detalhes, distinto da cotação isolada; mantidas suas asserções
+de entrega, autorização e isolamento. Testes de governança de propostas
+incorretas e falha de fornecedores preservados. Ensaio integrado cobre
+NFCore seguido da frase real, troca de foco e preço local mesmo após
+ambos provedores indisponíveis. Nova CI exigida.
+
+Sem merge, mudança de flags ou deploy. F10 real e F06 real ainda
+pendentes; F09 somente ao final. Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |

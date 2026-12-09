@@ -1294,7 +1294,20 @@ def _handle_conversation(
                 "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
             ).fetchall()
             price_answer = portfolio.av_price_only_reply(plan_key, offer_rows, plans)
-            enqueue_text(conn, tenant_id, conv_id, "bot", price_answer)
+            response_id = enqueue_text(conn, tenant_id, conv_id, "bot", price_answer)
+            audit(
+                conn,
+                tenant_id=tenant_id,
+                actor=None,
+                action="fm.commercial.catalog_price",
+                target=str(conv_id),
+                detail={
+                    "source": "catalogue",
+                    "response_id": str(response_id),
+                    "plan_key": plan_key,
+                    "provider_calls": 0,
+                },
+            )
             conn.execute(
                 "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
                 "last_message_at=now() WHERE id=%s AND tenant_id=%s",

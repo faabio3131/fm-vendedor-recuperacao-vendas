@@ -544,6 +544,37 @@ def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | N
     return result if result.ok else None
 
 
+def resolve_catalogue_price(turn: FmTurn) -> FmCognitionResult | None:
+    """Answer an exact registered AV price request before any external inference."""
+    if turn.institutional_authorized is not True:
+        raise ValueError("institutional FM scope required")
+    if (
+        turn.explicit_human
+        or len(turn.inbound_texts) != 1
+        or portfolio.av_price_plan(turn.inbound_texts[0]) is None
+    ):
+        return None
+    memory = _bound_memory(turn)
+    governed = _outage_price(turn, memory)
+    if governed is not None:
+        return FmCognitionResult(governed, 0, 0, 0, False)
+    # A catalogue mismatch is not a reason to ask a model to invent a price.
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    clarification = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            "Preciso confirmar os dados desse plano do AtendeVendeIA antes de informar o valor.",
+            "clarification",
+            ("AtendeVendeIA",),
+            (),
+            "none",
+            bool(previous and previous != {"AtendeVendeIA"}),
+        ),
+    )
+    return FmCognitionResult(clarification, 0, 0, 0, True, ("av_catalog_unverified",))
+
+
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     """One proposal plus at most one corrective proposal. Return, never execute.
 

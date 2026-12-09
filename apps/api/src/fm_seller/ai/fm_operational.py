@@ -15,7 +15,7 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from fm_seller.ai import portfolio, usage
-from fm_seller.ai.fm_cognition import FmTurn, run_fm_cognition
+from fm_seller.ai.fm_cognition import FmTurn, resolve_catalogue_price, run_fm_cognition
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import connected_whatsapp_provider, window_open
@@ -148,6 +148,7 @@ def _persist(
     attempts: int,
     fallback: bool,
     violations: tuple[str, ...],
+    source: str = "cognition",
 ) -> str:
     if not governed.ok or not governed.final_text.strip():
         # No rejected text, name, action or memory can escape.
@@ -199,6 +200,7 @@ def _persist(
         detail={
             "response_id": str(response_id),
             "input_count": len(ids),
+            "source": source,
             "attempts": attempts,
             "fallback": fallback,
             "violations": list(violations),
@@ -356,24 +358,23 @@ def handle_fm_turn(
         "limits->>'ai_replies_per_month' AS quota FROM plans "
         "WHERE key IN ('av-essencial','av-profissional','av-escala') AND active"
     ).fetchall()
-    result = run_fm_cognition(
-        model if ready else None,
-        FmTurn(
-            institutional_authorized=True,
-            inbound_texts=texts,
-            now_iso=now.isoformat(),
-            offers=offers,
-            av_plans=plans,
-            knowledge=knowledge if ready else (),
-            memory=memory,
-            history=history,
-            customer_name=clean_name(locked["name"]),
-            previous_bot=previous,
-            prior_bot_delivered=delivered,
-            last_inbound_id=str(ids[-1]),
-            explicit_human=explicit_human,
-        ),
+    turn = FmTurn(
+        institutional_authorized=True,
+        inbound_texts=texts,
+        now_iso=now.isoformat(),
+        offers=offers,
+        av_plans=plans,
+        knowledge=knowledge if ready else (),
+        memory=memory,
+        history=history,
+        customer_name=clean_name(locked["name"]),
+        previous_bot=previous,
+        prior_bot_delivered=delivered,
+        last_inbound_id=str(ids[-1]),
+        explicit_human=explicit_human,
     )
+    local = resolve_catalogue_price(turn) if ready else None
+    result = local if local is not None else run_fm_cognition(model if ready else None, turn)
     if result.attempts:
         # One successful governed reply counts as one reply under the plan;
         # all provider-reported tokens (including rejected attempts) are counted.
@@ -396,4 +397,5 @@ def handle_fm_turn(
         attempts=result.attempts,
         fallback=result.fallback,
         violations=violations,
+        source="catalogue" if local is not None else "cognition",
     )

@@ -127,9 +127,9 @@ def av_price_plan(question: str) -> str | None:
     if has_link(question):
         return None
     match = re.fullmatch(
-        r"(?:(?:qual (?:e )?|gostaria de saber |quero saber )"
-        r"o (?:preco|valor)(?: mensal)? do (?:plano )?"
-        r"|quanto custa (?:o )?(?:plano )?)"
+        r"(?:e )?(?:(?:(?:qual (?:e )?|gostaria de saber |quero saber )o )?"
+        r"(?:preco|valor)(?: mensal)? do (?:plano )?"
+        r"|quanto (?:custa|e) (?:o )?(?:plano )?)"
         r"(essencial|profissional|escala)(?: d[ao] atendevendeia)?"
         r"(?: (?:so quero saber o valor|por enquanto quero apenas conhecer o valor))?",
         " ".join(normalize(question).split()),
