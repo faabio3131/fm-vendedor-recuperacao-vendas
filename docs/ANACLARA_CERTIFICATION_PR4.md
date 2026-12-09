@@ -52,9 +52,9 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO E PRIVACIDADE CONFERIDA; REAL PENDENTE | Diagnóstico local confirmou cadastro, contato existente, não privado e não suprimido. Falta validar pausa/estado antes do envio e ambiente isolado. Sete cenários integrados internos adicionais em CI; jornadas reais ainda não realizadas. |
+| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO E PRIVACIDADE CONFERIDA; REAL PENDENTE | Diagnóstico local confirmou cadastro, contato existente, não privado e não suprimido. Falta validar pausa/estado antes do envio e ambiente isolado. Sete cenários integrados internos PASS na CI #627; jornadas reais ainda não realizadas. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48137877593: 1445 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
+| F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48213751281: 1452 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
@@ -351,6 +351,39 @@ SERVER_ACK atrasado e confirmação de monotonicidade. Sem casts adicionais,
 type: ignore ou relaxamento de regras. Não altera código de produção.
 Novo SHA exige nova CI integral; os sete testes continuam pendentes.
 Gate 0 NO-GO; nenhum envio real ou deploy.
+
+### Fechamento da regressão interna F06 — 08/12/2026, 23h41 BRT
+
+A [CI #627](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48213751281)
+do SHA `9d9ad41f5920d11cf5d2a53c335b5751b348ba8b`, árvore `442a88368e1a60b4f654b68599c583e7f14936e3`,
+terminou integralmente verde: 1452 API/PostgreSQL PASS, 96 E2E PASS,
+224 arquivos Ruff formatados, mypy strict sem erros em 223 arquivos e Web
+sem vulnerabilidades npm reportadas. Auditoria de dependências
+[48213751328](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48213751328)
+PASS. Widget PR #32 no SHA d6c14605d19b3e1ff7811c59ce3d3e8b737993,
+[CI 48084587801](https://github.com/faabio3131/fm-site-novo/actions/runs/48084587801)
+32 unitários + 1 Chromium PASS. Total do par: 1581.
+
+Os sete cenários integrados internos acrescentados desde o checkpoint de
+1445 testes passaram: AV com confirmação entregue, AV sem recibo, Iron Fit
+anual, NFCore, Kordena, handoff e opt-out. Transporte e recibos simulados,
+webhook autenticado, worker, outbox, PostgreSQL e API inbox reais da candidata.
+Não equivalem a sete entregas reais, prova da interface WhatsApp ou Gemini real.
+Não repetir as correções Ruff/mypy sem novo defeito concreto.
+
+F06 real: confirmar existência de ambiente de homologação com banco,
+instância de remetente e webhook separados do atendimento ativo, e
+restrição efetiva de envio ao destinatário já autorizado. O container
+isolado T13 observado anteriormente não está certificado como ambiente
+F06; apenas sua existência não prova isolamento dos canais. Inspecionar
+somente metadados não sensíveis e resultados booleanos, sem extrair
+credenciais ou histórico. Caso não exista instância separada, planejar
+alternativa governada sem ativação global; não redirecionar webhook ativo,
+reutilizar sessão de produção ou enviar mensagens avulsas para obter PASS.
+Revalidar privacidade, supressão e pausa/estado antes de qualquer envio.
+Nenhuma alteração em produção, nenhum custo adicional e nenhum envio real.
+F10 offsite e F01 Gemini continuam pendentes; F09 por último. Gate 0 NO-GO.
+Este checkpoint documental não transfere resultados para o novo SHA.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

@@ -19,7 +19,8 @@ em produção. P5 exige evidência de backup
 offsite cifrado e restauração off-host (backup real e restauração local aprovados em 08/12); o piloto Evolution precisa de
 destinatário de teste autorizado pelo Diretor em 08/12 e consulta local confirmou
 cadastro, contato não privado e não suprimido; falta revalidar estado/pausa e
-comprovar ambiente de homologação isolado antes das jornadas reais. Catálogo e
+comprovar ambiente de homologação isolado antes das jornadas reais. Sete cenários
+integrados com provedores simulados aprovados na CI 48213751281. Catálogo e
 11 checkouts foram conferidos sem compra; conexão Evolution open não prova
 entrega de mensagens. A execução interna continua sem depender dessas
 autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem
