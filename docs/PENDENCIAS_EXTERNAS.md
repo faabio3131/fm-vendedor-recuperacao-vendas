@@ -78,8 +78,12 @@ entrada/43 de saída. Não comprova integração da AnaClara. Produção
 registrada não contém OpenAI; chave do painel não habilita a reserva.
 Novo teste humano no legado repetiu preços NFCore após pergunta Essencial.
 Correção candidata reutiliza catálogo antes de qualquer fornecedor no
-legado e V2, com regressões e evidência de zero tentativas. Falta CI
-própria, instalação governada e homologação real isolada. F09 ao final.
+legado e V2, com regressões e evidência de zero tentativas. CI #641 PASS:
+1505 API + 96 E2E no SHA 9e3a1004. Falta publicação controlada e
+homologação real isolada. O Diretor autorizou a publicação para homologação;
+executor separado preparado, não executado/comprovado. Canais e IA real
+desligados no primeiro provisionamento, sem banco ou credencial de cliente.
+F09 ao final.
 
 ## F10 — recuperação off-host, 09/12/2026
 
@@ -87,9 +91,12 @@ Ensaio real: transporte cifrado, checksums, 32 migrations e RLS aprovados.
 Aceite reprovado por dados de sessions no arquivo legado; banco temporário
 eliminado. Correção candidata dos caminhos ativos; CI #638 reprovada
 apenas na formatação Ruff, corrigida sem alterar os testes. Nova CI pendente.
-Novo backup com exclusão explícita, validação do executor e recuperação
-isolada integral ainda exigidos. Não reutilizar o arquivo anterior como
-backup certificado nem divulgar seu conteúdo. Nenhuma mudança de produção.
+Novo backup no SHA 9e3a1004 e restauração off-host PASS em 09/12 às 13h14:
+AGE, checksums, PostgreSQL 16.15, 32 migrations, sessions vazia, RLS,
+leitura sem escopo bloqueada e limpeza aprovados. Preservar a evidência
+privada e a cópia cifrada. Não reutilizar o arquivo legado como certificado.
+Recuperação aprovada, demais gates de release ainda pendentes. Nenhuma
+mudança de produção.
 
 ## Testes que só podem ser feitos com as contas
 

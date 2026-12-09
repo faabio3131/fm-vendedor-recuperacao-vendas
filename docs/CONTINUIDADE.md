@@ -42,7 +42,19 @@ CI #640: 1504 PASS, 1 FAIL (consulta de auditoria do teste, coluna
 created_at inexistente). Resposta e consumo aprovados antes da falha.
 Corrigida correlação pela resposta exata; exigir nova CI integral.
 Não atribuir ao fornecedor o erro determinístico observado.
-Depois, homologação real controlada quando disponível.
+CI #641 PASS: 1505 API + 96 E2E no SHA 9e3a1004.
+Novo backup corrigido e recuperação off-host aprovada em 09/12 às 13h14
+BRT: 32 migrations, sessions vazia, RLS, leitura sem escopo bloqueada,
+checksums e limpeza PASS. Evidências privadas conferidas pelo Commander.
+O Diretor autorizou publicação controlada para homologação antes do
+teste WhatsApp. Executor de composição separada preparado no Windows,
+sintaxe validada, aguardando execução autenticada e comprovação de
+health/heartbeat no VPS. Usar a candidata imutável 9e3a1004; não instalar
+código de SHA sem CI. Inicialmente modo test, tenant e banco sintéticos,
+Web loopback, canais desligados. Não confundir preparação com deploy
+efetivo, nem liberar tráfego real antes de confirmar instância de teste
+separada, HTTPS/OAuth, credenciais e restrição do destinatário.
+Depois F06/F07, F09 e release governado.
 Por decisão do Diretor, certificação independente F09 somente ao final da
 construção; não dispensa gate antes de release. Gate 0 NO-GO.
 
@@ -55,9 +67,9 @@ já passaram; não repetir sem alteração relevante. As pendências vigentes s�
 as jornadas reais WhatsApp V2 (destinatário de teste autorizado, cadastro e
 privacidade verificados; sete cenários internos aprovados na CI #627; revalidar
 estado/pausa e ambiente isolado antes do transporte real), recuperação cifrada
-off-host, validação do
-Gemini após regularização do provedor e auditoria independente final, conforme
-matriz. Não ativar flags ou enviar mensagens de teste sem autorização específica.
+off-host (recuperação aprovada em 09/12; demais gates de release pendentes),
+validação do Gemini após regularização do provedor e auditoria independente
+final, conforme matriz. Não ativar flags ou enviar mensagens de teste sem autorização específica.
 Consultar `docs/CONTABO_PRODUCTION_PULL.md` e os procedimentos governados atuais,
 não presumir que os planos antigos de Render ou Hetzner continuam vigentes.
 
@@ -77,7 +89,7 @@ Não publicar endereço real, senha ou conteúdo de chave privada no GitHub.
   local diretamente no terminal; se aparecer solicitação de password do usuário
   root, trata-se da senha root. Nunca solicitar credenciais no chat.
 - Confirmar o hostname contra o documento privado antes de qualquer operação.
-  A nova autenticação em 09/12 ainda não foi confirmada; recusa de autenticação
+  A autenticação administrativa interativa e SCP com senha root foram confirmadas em 09/12; recusa de autenticação
   não autoriza recriar chave, desabilitar verificação de host ou alterar firewall.
 - F10: primeiro recuperar acesso, depois verificar destino de backup cifrado
   off-host e PostgreSQL de recuperação isolado. O Diretor informou possuir

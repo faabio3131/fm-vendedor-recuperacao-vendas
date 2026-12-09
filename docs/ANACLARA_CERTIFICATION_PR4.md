@@ -222,6 +222,53 @@ tenant e response_id exato, mantendo a asserção catalogue/0.
 Ruff/mypy, Web, dependências, NPM e contrato Contabo PASS; E2E ignorado.
 Nova CI integral exigida. F10 real pendente, F09 ao final, Gate 0 NO-GO.
 
+### Checkpoint CI #641 e recuperação F10 — 09/12/2026
+
+CI [#641](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48333433286)
+no SHA `9e3a10040993520bc808e518cb926762f907d2e6`, árvore
+`efaf5c97188a24b9f5a8b2c8402c11556dae065c`: 1505 API + 96 E2E PASS;
+dependências, NPM e contrato Contabo PASS. Release ignorado. O teste
+integrado de preço local e auditoria pela resposta exata passou.
+
+F10, 09/12 às 13h14 BRT: operador executou o backup-only com o executor
+do SHA acima, sem deploy, na Contabo. Novo dump de 428116 bytes e arquivo
+AGE de 428412 bytes. TOC sem TABLE DATA public sessions, restauração local
+e RLS PASS. Cópia cifrada transferida via SCP com host key verificada.
+O Commander conferiu os dois relatórios finais no Windows: PASS,
+PostgreSQL 16.15 em cluster separado, hashes da cifra e do fluxo decifrado
+iguais ao manifesto, 32 migrations (0032_clean_contact_names.sql),
+sessions vazia, RLS forçada e leitura não escopada de mensagens bloqueada;
+cluster temporário eliminado, cópia cifrada e identidade de recuperação
+retidas em diretório privado. Zero chamadas de IA. Não houve alteração
+do banco ou serviço de produção. Os hashes completos e caminhos privados
+permanecem na evidência operacional local, não no Git. A prova de
+recuperação off-host está aprovada; cofre independente, automação
+recorrente e controles de release não devem ser presumidos certificados.
+
+O Diretor corrigiu a sequência: a versão corrigida precisa estar em
+execução antes do WhatsApp real. Autorizou publicação controlada para
+homologação, não a promoção definitiva. A PR permanece Draft; a branch
+production ainda aponta para d3a892d107e1cbd1a70963c9a46e674a8ffd7866
+na verificação anterior. Não confundir aprovação de CI com instalação.
+
+Ordem atual: (1) provisionar a candidata imutável 9e3a1004 em ambiente
+Contabo separado; (2) conferir API, Web, Worker, banco, identidade do SHA
+e ausência de impacto em produção; (3) configurar homologação real com
+OAuth/TLS e canal/instância próprios, restrição efetiva ao destinatário
+já autorizado e orçamento de IA limitado; (4) executar F06 e conciliar
+F07; corrigir falhas e recertificar o código; (5) F09 independente final;
+(6) merge/promoção e release definitivos pelos gates oficiais.
+Preparado no Windows um executor operacional com diretório, projeto
+Compose, tags, rede interna, banco e credenciais sintéticas separados;
+Web apenas em loopback, modo test inicial, canais externos e provedores
+desligados, V2 só no tenant sintético. Verificações de SHA/árvore, backup,
+lock, recursos, RLS, migrations, health e heartbeat. Sintaxe do wrapper
+e shell interno validada. Ainda depende da execução no terminal Linux
+autenticado e da comprovação do resultado. Não é homologação WhatsApp
+nem configuração real OpenAI. Sem instância dedicada verificada, não
+redirecionar webhook, reaproveitar sessão ativa ou liberar V2 global.
+Gate 0 NO-GO até o fechamento dos critérios restantes.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -231,11 +278,11 @@ Nova CI integral exigida. F10 real pendente, F09 ao final, Gate 0 NO-GO.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | NOVA REGRESSÃO REAL NO LEGADO; CANDIDATA NÃO CERTIFICADA | CI #631 verde no checkpoint de preços. Nova falha de seleção contextual no atendimento jurídico; correção de opções e jornada de regressão no legado nesta candidata. Exigir CI própria, teste real governado e homologação V2 separada. |
+| F06 / A03 — WhatsApp | CI #641 PASS; HOMOLOGAÇÃO REAL PENDENTE | Correções locais e V2, preço sem IA, seleção de produto e auditoria exata passaram. Publicação controlada da candidata aprovada antes do teste real; exigir ambiente e transporte isolados, sem liberar tenant de produção. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #634 PASS NO CHECKPOINT ANTERIOR; NOVA CI PENDENTE | CI 48226890224: 1488 API + 96 E2E PASS, auditoria e NPM PASS. Exigir CI própria dos novos ensaios V2 e diagnóstico OpenAI. |
+| F08 — CI cumulativa | CI #641 PASS | 1505 API + 96 E2E, SHA 9e3a1004; segurança, NPM e contrato Contabo PASS. Checkpoint documental posterior exige CI própria antes de merge. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
-| F10 — Lançamento | OFFSITE RESTAURADO; CERTIFICAÇÃO REPROVADA | Cifra, SHA-256, PostgreSQL 16.15, 32 migrations e RLS PASS; sessions não vazia. Exigir backup novo sem dados de sessões, CI, executor corrigido e restauração off-host integral. Gate 0 NO-GO. |
+| F10 — Lançamento | RECUPERAÇÃO OFF-HOST PASS; RELEASE PENDENTE | Novo backup, AGE, hashes, 32 migrations, sessions vazia, RLS, bloqueio de leitura sem escopo e limpeza PASS. Falta confirmar publicação controlada e critérios finais de lançamento. Gate 0 NO-GO. |
 
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
 sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01
