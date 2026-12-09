@@ -171,9 +171,7 @@ def exact_registered_answer(question: str, items: Sequence[tuple[str, str]]) -> 
     if len(phrase.split()) < 2 or commercial_content_violation(question, faq_question=True):
         return None
     answers = {
-        answer.strip()
-        for title, answer in items
-        if " ".join(normalize(title).split()) == phrase
+        answer.strip() for title, answer in items if " ".join(normalize(title).split()) == phrase
     }
     if len(answers) != 1:
         return None
