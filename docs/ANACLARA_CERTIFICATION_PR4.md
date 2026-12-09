@@ -99,6 +99,32 @@ para esse cadastro; não marcar conexão como confirmada sem integração real.
 Não copiar credenciais entre autoridades, nem registrar valores ou
 identificadores privados. Gate 0 NO-GO.
 
+### Fechamento interno antes da auditoria independente — 09/12/2026
+
+Decisão do Diretor: concluir construção e CI internas antes de uma única
+certificação independente final. CI #634 do SHA
+`57d8ac7db10682e738ec5970af6babff77234131` (árvore `fb1d3e321d1021fcddee00d9d0938e45a09c497f`):
+[1488 API + 96 E2E PASS](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48226890224),
+[auditoria de dependências PASS](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48226890189),
+[isolamento NPM PASS](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48226890159).
+Widget #32 HEAD d6c14605d19b3e1ff7811c59ce3d3e7e8b737993, CI 48084587801 PASS,
+sem alteração neste bloco. Não atribuir essa CI ao novo HEAD.
+
+F06/F01: acrescentadas jornadas integradas V2 (webhook Evolution autenticado,
+worker, PostgreSQL, outbox, recibo e inbox) com adaptadores HTTP simulados:
+NFCore seguido de preço Essencial com proposta incorreta e correção; escritório
+jurídico e referência às duas frentes com rejeição da repetição literal e
+avanço consultivo; dupla indisponibilidade e preço verificado sem checkout.
+Guardas, isolamento, cobrança por resposta e tokens reportados preservados.
+Novo diagnóstico `python -m fm_seller.cli ai-check --provider openai --real`:
+dados sintéticos, sem banco, sem WhatsApp, até duas tentativas semânticas,
+resultado sem texto bruto ou credencial. Exige chave/modelo explícitos e
+autorização de chamada paga; nunca executado em test. Não habilita reserva.
+Não executar diagnóstico real, alterar configuração ou ativar V2 nesta etapa.
+Testes novos aguardam CI própria; testes simulados não provam qualidade real.
+F10 possui backup/restore offsite construídos, ainda exige ensaio off-host real.
+F09 permanece último antes do release; Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -110,8 +136,8 @@ identificadores privados. Gate 0 NO-GO.
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
 | F06 / A03 — WhatsApp | NOVA REGRESSÃO REAL NO LEGADO; CANDIDATA NÃO CERTIFICADA | CI #631 verde no checkpoint de preços. Nova falha de seleção contextual no atendimento jurídico; correção de opções e jornada de regressão no legado nesta candidata. Exigir CI própria, teste real governado e homologação V2 separada. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #631 PASS HISTÓRICA; NOVA CI PENDENTE | CI 48219695592 no SHA 89dacd2: API, Web e E2E PASS; auditoria 48219695680 PASS. Exigir CI própria da correção de continuidade comercial; não reutilizar o resultado do SHA anterior. |
-| F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
+| F08 — CI cumulativa | CI #634 PASS NO CHECKPOINT ANTERIOR; NOVA CI PENDENTE | CI 48226890224: 1488 API + 96 E2E PASS, auditoria e NPM PASS. Exigir CI própria dos novos ensaios V2 e diagnóstico OpenAI. |
+| F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
 | F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
 
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),

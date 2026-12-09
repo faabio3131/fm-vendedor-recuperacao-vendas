@@ -1,14 +1,18 @@
-"""Seven internal WhatsApp scenarios: real app and PostgreSQL, simulated providers."""
+"""Internal WhatsApp journeys: real app and PostgreSQL, simulated providers."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from typing import Any, cast
 
+import httpx
 import pytest
 from pydantic import SecretStr
 
+from fm_seller.ai import commercial_authority as authority
+from fm_seller.ai.model import AiModel
 from fm_seller.ai.seller import run_ai_replies
 from fm_seller.channels.evolution_runtime import (
     EvolutionSender,
@@ -24,12 +28,24 @@ from tests.conftest import Env, login_restricted, unique_email
 from tests.test_evolution_runtime import FakeSendClient
 from tests.test_fm_cognition import GOOD, Server, ok
 from tests.test_fm_operational import DETAIL, Setup
+from tests.test_openai import chain, response
 from tests.test_ops import ops as ops
 
 
 @pytest.mark.parametrize(
     "scenario",
-    ["av_confirmed", "av_unconfirmed", "iron", "nfcore", "kordena", "human", "optout"],
+    [
+        "av_confirmed",
+        "av_unconfirmed",
+        "iron",
+        "nfcore",
+        "kordena",
+        "human",
+        "optout",
+        "reserve_price",
+        "reserve_legal",
+        "reserve_outage",
+    ],
 )
 def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
     # A new disposable PostgreSQL database per case: the global worker/outbox
@@ -60,7 +76,54 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         "commercial_action": "show_info_only_pricing",
         "reply_text": "Posso apresentar os valores cadastrados.",
     }
-    if scenario in ("av_confirmed", "av_unconfirmed", "optout"):
+    nf_price = {**proposal, "products_in_focus": ["NFCore"]}
+    legal_question = (
+        "Você precisa de atendimento e organização de contatos e consultas "
+        "ou gestão de processos jurídicos?"
+    )
+    legal_first = {
+        **GOOD,
+        "reply_text": legal_question,
+        "intent": "product_discovery",
+        "capability_ids": [],
+        "detected_segment": "legal",
+    }
+    legal_answer = {
+        **GOOD,
+        "reply_text": (
+            "O AtendeVendeIA pode atender novos contatos pelo WhatsApp. "
+            "A integração do CRM e da agenda precisa ser validada. "
+            "A gestão de processos jurídicos não está confirmada. " + authority.DEV_CTA
+        ),
+        "intent": "dev_consultation_offer",
+        "commercial_action": "offer_dev_consultation",
+        "capability_ids": ["av.attendance", "av.crm", "av.schedule", "gap.legal"],
+        "detected_segment": "legal",
+    }
+    reserve_server = Server()
+    if scenario == "reserve_price":
+        server = Server(*(httpx.Response(503) for _ in range(3)))
+        reserve_server = Server(
+            response(nf_price),
+            response(nf_price),
+            response(
+                {
+                    **DETAIL,
+                    "reply_text": "Posso informar as condições cadastradas.",
+                    "topic_switched": True,
+                    "capability_ids": [],
+                }
+            ),
+        )
+    elif scenario == "reserve_legal":
+        server = Server(*(httpx.Response(503) for _ in range(3)))
+        reserve_server = Server(
+            response(legal_first), response(legal_first), response(legal_answer)
+        )
+    elif scenario == "reserve_outage":
+        server = Server(httpx.Response(429))
+        reserve_server = Server(httpx.Response(429))
+    elif scenario in ("av_confirmed", "av_unconfirmed", "optout"):
         server = Server(ok(DETAIL), ok(s.checkout()), ok())
     elif scenario == "iron":
         server = Server(
@@ -77,7 +140,9 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         server = Server(ok(proposal))
     else:
         server = Server()
-    model = server.model(retries=0)
+    model: AiModel = (
+        chain(server, reserve_server) if scenario.startswith("reserve_") else server.model(retries=0)
+    )
     fake = FakeSendClient()
     sender = RoutedWhatsAppSender(
         SimulatedSender(),
@@ -142,7 +207,44 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert len(fake.sent) == before + 1
             return cast(str, body)
 
-        if scenario in ("av_confirmed", "av_unconfirmed", "optout"):
+        if scenario == "reserve_price":
+            inbound("Quais os valores do NFCore?")
+            process()
+            assert "R$ 100,00" in send()
+            inbound("Qual o valor mensal do plano Essencial?")
+            process()
+            body = send()
+            assert "Essencial" in body and "R$" in body
+            assert "NFCore" not in body and "https://" not in body
+            assert s.projection()["products_in_focus"] == ["AtendeVendeIA"]
+            assert s.projection()["pending_action"] is None
+            assert "CORREÇÃO DE UMA PROPOSTA" in reserve_server.request(2)["messages"][0]["content"]
+            assert s.used() == {"calls": 2, "failures": 0, "tokens_in": 39, "tokens_out": 27}
+        elif scenario == "reserve_legal":
+            inbound("Tenho um escritório de advocacia")
+            process()
+            assert send() == legal_question
+            inbound("As duas opções")
+            process()
+            body = send()
+            assert body == legal_answer["reply_text"] and body != legal_question
+            assert "AtendeVendeIA" in body and "processos jurídicos não está confirmada" in body
+            assert "https://" not in body
+            assert s.projection()["active_capabilities"] == legal_answer["capability_ids"]
+            assert s.projection()["pending_action"] == "awaiting_dev_consent"
+            assert "cliente já respondeu" in reserve_server.request(2)["messages"][0]["content"]
+            projected = json.loads(reserve_server.request(2)["messages"][1]["content"])
+            assert projected["last_delivered_assistant"] == legal_question
+            assert projected["current_inbound"] == ["As duas opções"]
+            assert s.used() == {"calls": 2, "failures": 0, "tokens_in": 39, "tokens_out": 27}
+        elif scenario == "reserve_outage":
+            inbound("Quanto custa o Essencial?")
+            process()
+            body = send()
+            assert "Essencial" in body and "R$" in body
+            assert "https://" not in body and s.projection()["pending_action"] is None
+            assert s.used() == {"calls": 0, "failures": 1, "tokens_in": 0, "tokens_out": 0}
+        elif scenario in ("av_confirmed", "av_unconfirmed", "optout"):
             inbound("Quanto custa o Essencial?")
             process()
             price = send(receipt=scenario != "av_unconfirmed")
@@ -190,5 +292,10 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         assert detail.json()["messages"][-1]["body"]
         if scenario == "human":
             assert detail.json()["status"] == "human"
+        if scenario.startswith("reserve_"):
+            assert detail.json()["status"] == "bot"
+            expected = 1 if scenario == "reserve_outage" else 3
+            assert len(server.requests) == len(reserve_server.requests) == expected
+            assert all(s.phone not in req.content.decode() for req in reserve_server.requests)
         assert client.get(f"/v1/inbox/{other_conv}").status_code == 404
     assert env.sql("SELECT count(*) FROM messages WHERE tenant_id=%s", (other,)) == [(0,)]

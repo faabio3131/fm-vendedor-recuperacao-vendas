@@ -29,7 +29,9 @@ A reserva OpenAI foi autorizada como segunda opção de texto institucional.
 CI #633: 1485 PASS, 1 FAIL na allowlist de rede; E2E não executado.
 Nova candidata inclui entrada específica revisada e regressões de destino fixo.
 Cadastro ai_model não ativa o provedor institucional.
-Faltam CI do novo checkpoint, modelo/chave real, crédito, privacidade e orçamento
+CI #634 PASS (1488 API + 96 E2E); novas jornadas V2 e diagnóstico OpenAI
+aguardam CI própria. F09 independente fica ao final da construção por decisão
+do Diretor, antes do release. Faltam modelo/chave real, crédito, privacidade e orçamento
 aprovados e homologação controlada dos dois fornecedores. Nova regressão real de
 seleção contextual de opções jurídicas: correção candidata, nova CI e reteste
 real pendentes. Não confundir esses testes legados com homologação V2. Catálogo e

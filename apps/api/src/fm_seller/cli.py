@@ -490,6 +490,49 @@ def ai_check(settings: Settings) -> int:
     return 0 if report.ok else 1
 
 
+def openai_check(settings: Settings, *, real: bool) -> int:
+    """Explicit, bounded institutional smoke test, without DB or customer data."""
+    from fm_seller.ai.fm_cognition import FmTurn, run_fm_cognition
+    from fm_seller.ai.openai import OpenAIModel
+
+    if not real or settings.env == "test":
+        print("OpenAI: teste real exige --real fora de FM_ENV=test; nenhuma chamada efetuada.")
+        return 2
+    key = settings.ai_openai_api_key.get_secret_value()
+    model_id = settings.ai_openai_model.strip()
+    if not key.strip() or not model_id:
+        print("OpenAI: configure FM_AI_OPENAI_API_KEY e FM_AI_OPENAI_MODEL.")
+        return 2
+    model = OpenAIModel(key, model=model_id, timeout=settings.ai_openai_timeout_seconds)
+    outcome = run_fm_cognition(
+        model,
+        FmTurn(
+            institutional_authorized=True,
+            inbound_texts=("Como funciona o atendimento inicial pelo AtendeVendeIA?",),
+            now_iso=datetime.now(UTC).isoformat(),
+            last_inbound_id="synthetic-openai-smoke",
+        ),
+    )
+    governed = outcome.governed
+    memory = governed.updated_memory
+    accepted = (
+        governed.ok
+        and not outcome.fallback
+        and not governed.handoff
+        and memory.get("products_in_focus") == ["AtendeVendeIA"]
+        and "av.attendance" in memory.get("active_capabilities", ())
+        and memory.get("pending_action") is None
+    )
+    print(
+        f"OpenAI: tentativas={outcome.attempts}; "
+        f"tokens_in={outcome.tokens_in}; tokens_out={outcome.tokens_out}"
+    )
+    print("RESULTADO:", "OK" if accepted else "FALHOU")
+    if outcome.violations:
+        print("Verificações:", ", ".join(outcome.violations))
+    return 0 if accepted else 1
+
+
 def ai_eval_command(settings: Settings, real: bool) -> int:
     """Roda as conversas de avaliação do vendedor IA. Sem `--real`: simulador, sem custo."""
     from fm_seller.ai.evaluation import evaluate
@@ -658,7 +701,9 @@ def main(argv: list[str] | None = None) -> int:
     lt.add_argument("--seconds", type=float, default=10)
     lt.add_argument("--concurrency", type=int, default=10)
     lt.add_argument("--remote", action="store_true", help="aceita endereço que não é local")
-    sub.add_parser("ai-check", help="Testa a chave e o modelo de IA com uma chamada real")
+    ac = sub.add_parser("ai-check", help="Testa a chave e o modelo de IA")
+    ac.add_argument("--provider", choices=["gemini", "openai"], default="gemini")
+    ac.add_argument("--real", action="store_true", help="autoriza o teste pago da reserva OpenAI")
     ae = sub.add_parser(
         "ai-eval",
         help="Avalia o vendedor IA com conversas sintéticas (0 ok, 1 avisos, 2 falha de segurança)",
@@ -724,6 +769,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "metrics":
         return metrics_command(settings)
     elif args.cmd == "ai-check":
+        if args.provider == "openai":
+            return openai_check(settings, real=args.real)
         return ai_check(settings)
     elif args.cmd == "ai-eval":
         return ai_eval_command(settings, args.real)

@@ -184,6 +184,10 @@ _RETRY_HINTS = {
     "unexpected_handoff": "Não use motivo de transferência sem a ação correspondente.",
     "offer_not_projected": "Use apenas offer_id da projeção atual, ou deixe o campo nulo.",
     "too_many_questions": "Faça no máximo uma pergunta específica ao cliente.",
+    "repeated_qualification": (
+        "O cliente já respondeu à sua pergunta. Explique as frentes escolhidas "
+        "ou esclareça apenas a opção que ainda está ambígua."
+    ),
     "name_unverified": "Não atribua nome ao cliente sem evidência confirmada.",
 }
 _DEFAULT_RETRY = "Reformule com fatos governados, ação permitida e uma resposta natural."
@@ -576,6 +580,20 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
         if proposal.output is not None and proposal.problem is None:
             if proposal.output.reply_text.count("?") > 1:
                 code = "too_many_questions"
+            elif (
+                len(turn.inbound_texts) == 1
+                and turn.prior_bot_delivered
+                and turn.previous_bot.rstrip().endswith("?")
+                and proposal.output.commercial_action == "none"
+                and authority._quantified_choice_count(
+                    " ".join(normalize(turn.inbound_texts[0]).split())
+                )
+                is not None
+                and normalize(proposal.output.reply_text) == normalize(turn.previous_bot)
+            ):
+                # A delivered question answered by a quantified choice must not
+                # be echoed verbatim. The same authority still validates the retry.
+                code = "repeated_qualification"
             elif (
                 proposal.output.selected_offer_id is not None
                 and proposal.output.selected_offer_id not in ctx.offer_ids

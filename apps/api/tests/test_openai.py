@@ -19,6 +19,7 @@ from fm_seller.ai.model import (
     build_ai_model,
 )
 from fm_seller.ai.openai import ENDPOINT, OpenAIModel
+from fm_seller.cli import openai_check
 from fm_seller.config import Settings
 from tests.test_fm_cognition import GOOD, Server, ok, turn
 
@@ -170,3 +171,32 @@ def test_configuration_is_explicit_and_test_mode_stays_simulated() -> None:
         build_ai_model(cfg.model_copy(update={"ai_openai_fallback_enabled": False})),
         InstitutionalFallbackAiModel,
     )
+
+
+def test_openai_smoke_requires_explicit_real_permission(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cfg = Settings(env="dev", ai_openai_api_key=SecretStr(KEY), ai_openai_model="synthetic-gpt")
+    assert openai_check(cfg, real=False) == 2
+    assert openai_check(cfg.model_copy(update={"env": "test"}), real=True) == 2
+    assert openai_check(Settings(env="dev"), real=True) == 2
+    assert KEY not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_openai_smoke_real_adapter_contract(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], available: bool
+) -> None:
+    server = Server(response(GOOD) if available else httpx.Response(429))
+
+    def factory(key: str, *, model: str, timeout: float) -> OpenAIModel:
+        assert key == KEY and model == "synthetic-gpt" and timeout == 15.0
+        return reserve(server)
+
+    monkeypatch.setattr("fm_seller.ai.openai.OpenAIModel", factory)
+    cfg = Settings(env="dev", ai_openai_api_key=SecretStr(KEY), ai_openai_model="synthetic-gpt")
+    assert openai_check(cfg, real=True) == (0 if available else 1)
+    assert len(server.requests) == 1
+    report = capsys.readouterr().out
+    assert KEY not in report and GOOD["reply_text"] not in report
+    assert ("RESULTADO: OK" in report) is available

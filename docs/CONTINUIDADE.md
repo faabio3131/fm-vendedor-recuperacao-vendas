@@ -16,18 +16,13 @@ apenas para homologação controlada; os dois commits recuperados do Work
 foram publicados nas branches das PRs #172 e #32. Não reconstruir.
 O próximo bloco deve seguir a ordem de fechamento dos achados registrada
 na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
-Prioridade imediata: F06/A03 e F08; CI #633: 1485 PASS, 1 FAIL na allowlist
-exata de rede. Adaptador OpenAI revisado; entrada específica e regressões de
-redirect/destino fixo acrescentadas; nova CI obrigatória. O cadastro ai_model
-não ativa a reserva institucional. Concluir CI da regressão contextual e da
-reserva OpenAI autorizada pelo Diretor, sem ativação paga. Ver checkpoint na matriz.
-Nova regressão de seleção de opções no
-atendimento jurídico legado. CI #631 verde para o checkpoint anterior, não
-para a nova candidata; validar jornada completa sem repetição e sem promessa
-indevida. Histórico anterior: regressão real de interpretação do plano
-Essencial no WhatsApp legado. CI #630 falhou no mypy; correção de tipagem
-no mesmo checkpoint da matriz, sem alteração de comportamento. Confirmar nova
-CI integral, depois reteste real governado e reauditoria. Gate 0 NO-GO.
+Prioridade imediata: F06/A03 e F08. CI #634 PASS no SHA 57d8ac7d;
+ver matriz para evidências. Novas jornadas V2 Gemini/OpenAI, antirrepetição
+literal e diagnóstico sintético OpenAI exigem CI própria. O cadastro ai_model
+não ativa a reserva institucional. Diagnóstico pago exige autorização.
+Depois, F10 offsite e homologação real controlada quando disponível.
+Por decisão do Diretor, certificação independente F09 somente ao final da
+construção; não dispensa gate antes de release. Gate 0 NO-GO.
 
 As seções de outubro abaixo são histórico da construção inicial, não instruções
 para reinstalar staging ou reiniciar o produto. Em dezembro, a operação institucional
