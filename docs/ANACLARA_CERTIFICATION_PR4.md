@@ -210,6 +210,18 @@ ambos provedores indisponíveis. Nova CI exigida.
 Sem merge, mudança de flags ou deploy. F10 real e F06 real ainda
 pendentes; F09 somente ao final. Gate 0 NO-GO.
 
+### Checkpoint CI #640 — 09/12/2026
+
+CI [#640](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48307272138)
+no SHA 2bde9cdc39d4c6e2a9c321ef6e466f38d6e9af91: 1504 testes API
+aprovados e 1 falha. Antes da falha, o cenário reserve_price confirmou
+preço correto, troca de foco, ausência de checkout e nenhuma chamada
+adicional ao provedor. Falha exclusiva na consulta de auditoria do teste:
+coluna created_at inexistente. Corrigida a consulta para correlacionar
+tenant e response_id exato, mantendo a asserção catalogue/0.
+Ruff/mypy, Web, dependências, NPM e contrato Contabo PASS; E2E ignorado.
+Nova CI integral exigida. F10 real pendente, F09 ao final, Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |

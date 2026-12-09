@@ -38,7 +38,10 @@ apenas no fornecedor; produção continua sem adaptador. O operador repetiu
 indevida do histórico; candidata anterior já corrige esse caminho.
 Novo checkpoint: V2 também resolve preço exato antes de IA, com auditoria
 de zero tentativas, regressão da frase real e catálogo divergente.
-Exigir nova CI; não atribuir ao fornecedor o erro determinístico observado.
+CI #640: 1504 PASS, 1 FAIL (consulta de auditoria do teste, coluna
+created_at inexistente). Resposta e consumo aprovados antes da falha.
+Corrigida correlação pela resposta exata; exigir nova CI integral.
+Não atribuir ao fornecedor o erro determinístico observado.
 Depois, homologação real controlada quando disponível.
 Por decisão do Diretor, certificação independente F09 somente ao final da
 construção; não dispensa gate antes de release. Gate 0 NO-GO.
