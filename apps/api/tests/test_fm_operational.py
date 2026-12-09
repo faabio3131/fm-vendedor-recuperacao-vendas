@@ -35,7 +35,8 @@ ORIGIN = "https://fmtecnologiaia.com.br"
 class Setup:
     def __init__(self, env: Env, db: Database) -> None:
         self.env, self.db = env, db
-        self.tid = env.tenant("FM synthetic", unique_email("fm-v2"), plan="av-essencial")
+        self.email = unique_email("fm-v2")
+        self.tid = env.tenant("FM synthetic", self.email, plan="av-essencial")
         self.tenant = uuid.UUID(self.tid)
         self.phone = "55119" + str(uuid.uuid4().int % 100000000).zfill(8)
         env.sql(

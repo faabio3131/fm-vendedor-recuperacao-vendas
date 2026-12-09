@@ -52,7 +52,7 @@ valores. Reserva usada somente no ensaio, não configurada em produção.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO; ENSAIO REAL PENDENTE | Diretor autorizou exclusivamente seu número de teste já cadastrado. Confirmar elegibilidade e ambiente isolado; sete jornadas reais via webhook, cognição, outbox, recibos, painel, isolamento e opt-out. Nenhuma mensagem a outros contatos. |
+| F06 / A03 — WhatsApp | DESTINATÁRIO AUTORIZADO E PRIVACIDADE CONFERIDA; REAL PENDENTE | Diagnóstico local confirmou cadastro, contato existente, não privado e não suprimido. Falta validar pausa/estado antes do envio e ambiente isolado. Sete cenários integrados internos adicionais em CI; jornadas reais ainda não realizadas. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
 | F08 — CI cumulativa | ÚLTIMO CHECKPOINT FUNCIONAL PASS | CI 48137877593: 1445 API + 96 E2E; widget 33 PASS; auditorias verdes. Novo HEAD exclusivamente documental requer nova CI. |
 | F09 — Auditoria final | PENDENTE | Atualizar pacote de evidências pelos deltas, novo manifesto e parecer independente vinculado a ambas as candidatas finais; fechar achados. |
@@ -298,6 +298,34 @@ produção, nova cobrança ou aquisição de recursos é autorizada por este ace
 Registrar as evidências reais por jornada, distinguindo modelo simulado de
 Gemini real, e interromper diante de qualquer divergência de escopo.
 Nenhuma mensagem foi enviada nesta etapa. Gate 0 permanece NO-GO.
+
+### Elegibilidade e cobertura integrada F06 — 08/12/2026
+
+Operador comprovou por consulta somente leitura no tenant institucional:
+PILOTO_CADASTRADO True, CONTATO_EXISTENTE True, CONTATO_PRIVADO False,
+SUPRIMIDO False. Nenhum número ou dado pessoal registrado aqui. A consulta
+não verificou pausa manual, estado da conversa ou atualização concorrente;
+revalidar todos os gates imediatamente antes de eventual envio real.
+CI 48168484955 e auditoria 48168485037 passaram no SHA
+`95f3e97997b627a6b485b02b2aa8b5325edb7fc9`. Novo HEAD funcional requer nova CI.
+
+Novo teste `test_fm_whatsapp_journeys.py` reúne sete cenários internos
+propostos (não substituem a matriz real F06): AV com confirmação entregue,
+AV sem recibo, Iron Fit anual com consentimento, informação NFCore, informação
+Kordena, handoff humano e opt-out. Cada caso cria PostgreSQL descartável,
+usa webhook autenticado, worker real, outbox, adaptador Evolution com
+transporte simulado, recibos simulados e inbox autenticado. Confere replay,
+monotonicidade, ausência de reenvio e isolamento entre tenants.
+Não usa conta Gemini, telefone real ou servidor de mensagens.
+CI pendente para a nova cobertura.
+
+Para o ensaio real da candidata, o transporte precisa de instância/ambiente
+de homologação efetivamente isolado ou estratégia de rollout específica
+autorizada. O tenant inteiro não pode ser ativado para testar um único número.
+Um sendText avulso na instância ativa não comprova o fluxo V2 e pode ser
+interpretado pelo webhook de produção como atendimento manual. Não executar.
+Não mudar produção, não desativar proteções e não comprar recursos.
+Gate 0 NO-GO.
 
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 

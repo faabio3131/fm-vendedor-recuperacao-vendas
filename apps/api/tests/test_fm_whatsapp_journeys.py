@@ -1,0 +1,194 @@
+"""Seven internal WhatsApp scenarios: real app and PostgreSQL, simulated providers."""
+
+from __future__ import annotations
+
+import hashlib
+import uuid
+from typing import Any, cast
+
+import pytest
+from pydantic import SecretStr
+
+from fm_seller.ai.seller import run_ai_replies
+from fm_seller.channels.evolution_runtime import (
+    EvolutionSender,
+    RoutedWhatsAppSender,
+    webhook_token,
+)
+from fm_seller.channels.inbound import OPT_OUT_REPLY
+from fm_seller.channels.outbox import flush_outbox
+from fm_seller.channels.whatsapp import upsert_conversation
+from fm_seller.db import Database
+from fm_seller.recovery.senders import SimulatedSender
+from tests.conftest import Env, login_restricted, unique_email
+from tests.test_evolution_runtime import FakeSendClient
+from tests.test_fm_cognition import GOOD, Server, ok
+from tests.test_fm_operational import DETAIL, Setup
+from tests.test_ops import ops as ops
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["av_confirmed", "av_unconfirmed", "iron", "nfcore", "kordena", "human", "optout"],
+)
+def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
+    # A new disposable PostgreSQL database per case: the global worker/outbox
+    # cannot claim anything belonging to another test, let alone a real tenant.
+    env, db = ops
+    s = Setup(env, db)
+    instance = "fmav-" + hashlib.sha256(s.tenant.bytes).hexdigest()[:32]
+    cfg = s.cfg(evolution_webhook_key=SecretStr("synthetic-webhook-key-" + "x" * 40))
+    env.sql(
+        "UPDATE connections SET public_id=%s,config_encrypted=%s WHERE tenant_id=%s",
+        (
+            instance,
+            env.box.encrypt({"instance_name": instance}, tenant_id=s.tid, provider="evolution"),
+            s.tid,
+        ),
+    )
+    env.sql(
+        "INSERT INTO knowledge_items(tenant_id,question,answer,active) VALUES(%s,%s,%s,true)",
+        (s.tid, "FMPORTFOLIO:Kordena | Planos e valores cadastrados", "R$ 150,00"),
+    )
+    other = uuid.UUID(env.tenant("Other synthetic", unique_email("other")))
+    with db.tx(tenant_id=other) as conn:
+        _, other_conv = upsert_conversation(conn, other, s.phone, "")
+    proposal: dict[str, Any] = {
+        **GOOD,
+        "products_in_focus": ["NFCore" if scenario == "nfcore" else "Kordena"],
+        "capability_ids": [],
+        "commercial_action": "show_info_only_pricing",
+        "reply_text": "Posso apresentar os valores cadastrados.",
+    }
+    if scenario in ("av_confirmed", "av_unconfirmed", "optout"):
+        server = Server(ok(DETAIL), ok(s.checkout()), ok())
+    elif scenario == "iron":
+        server = Server(
+            ok(
+                {
+                    **s.checkout(),
+                    "products_in_focus": ["Iron Fit Core"],
+                    "capability_ids": [],
+                    "selected_offer_id": s.ids["iron-growth-anual"],
+                }
+            )
+        )
+    elif scenario in ("nfcore", "kordena"):
+        server = Server(ok(proposal))
+    else:
+        server = Server()
+    model = server.model(retries=0)
+    fake = FakeSendClient()
+    sender = RoutedWhatsAppSender(
+        SimulatedSender(),
+        EvolutionSender(cast(Any, fake)),
+        meta_enabled=False,
+        evolution_enabled=True,
+        general_enabled=True,
+    )
+    path = f"/v1/webhooks/evolution/{instance}"
+    headers = {"x-fm-evolution-auth": webhook_token(cfg, s.tenant, instance)}
+    with s.client(model, cfg) as client:
+
+        def inbound(body: str) -> dict[str, Any]:
+            event = {
+                "event": "messages.upsert",
+                "instance": instance,
+                "data": {
+                    "key": {
+                        "remoteJid": s.phone + "@s.whatsapp.net",
+                        "fromMe": False,
+                        "id": uuid.uuid4().hex,
+                    },
+                    "message": {"conversation": body},
+                    "pushName": "Synthetic",
+                },
+            }
+            assert client.post(path, json=event).status_code == 401
+            response = client.post(path, json=event, headers=headers)
+            assert response.status_code == 200
+            counts = response.json()
+            assert counts["messages"] == 1
+            replay = client.post(path, json=event, headers=headers)
+            assert replay.status_code == 200 and replay.json()["duplicates"] == 1
+            return cast(dict[str, Any], counts)
+
+        def process() -> None:
+            run_ai_replies(db, model, pilot_settings=cfg, box=env.box)
+
+        def send(*, receipt: bool = True) -> str:
+            before = len(fake.sent)
+            provider_id = uuid.uuid4().hex
+            fake.result = {"key": {"id": provider_id}}
+            assert flush_outbox(db, env.box, sender).sent == 1
+            assert len(fake.sent) == before + 1
+            body = fake.sent[-1]["text"]
+            assert fake.sent[-1]["number"] == s.phone
+            assert s.replies()[-1][2] == "sent"
+            if receipt:
+                event = {
+                    "event": "messages.update",
+                    "instance": instance,
+                    "data": {"keyId": provider_id, "status": "READ"},
+                }
+                assert client.post(path, json=event).status_code == 401
+                assert client.post(path, json=event, headers=headers).status_code == 200
+                assert client.post(path, json=event, headers=headers).status_code == 200
+                event["data"]["status"] = "SERVER_ACK"
+                assert client.post(path, json=event, headers=headers).status_code == 200
+                assert s.replies()[-1][2] == "read"
+            assert flush_outbox(db, env.box, sender).sent == 0
+            assert len(fake.sent) == before + 1
+            return cast(str, body)
+
+        if scenario in ("av_confirmed", "av_unconfirmed", "optout"):
+            inbound("Quanto custa o Essencial?")
+            process()
+            price = send(receipt=scenario != "av_unconfirmed")
+            assert "R$" in price and "https://" not in price
+            if scenario == "optout":
+                assert inbound("SAIR")["opt_outs"] == 1
+                process()
+                assert send() == OPT_OUT_REPLY
+                assert s.projection() == {}
+                inbound("Oi")
+                process()
+                assert flush_outbox(db, env.box, sender).sent == 0
+                assert len(fake.sent) == 2 and len(server.requests) == 1
+            else:
+                inbound("Sim")
+                process()
+                body = send()
+                assert ("https://pay.cakto.com.br/test-av-essencial" in body) == (
+                    scenario == "av_confirmed"
+                )
+                if scenario == "av_unconfirmed":
+                    assert "https://" not in body
+        elif scenario == "iron":
+            inbound("Quero o Growth anual, manda o link")
+            process()
+            assert "https://pay.cakto.com.br/test-Growth-anual" in send()
+        elif scenario in ("nfcore", "kordena"):
+            inbound("Quais os valores do " + ("NFCore" if scenario == "nfcore" else "Kordena") + "?")
+            process()
+            body = send()
+            assert "não está disponível para contratação" in body and "https://" not in body
+            assert ("R$ 100,00" if scenario == "nfcore" else "R$ 150,00") in body
+        else:
+            inbound("Quero falar com um atendente")
+            process()
+            assert send() and not server.requests
+
+        # Inspect the actual authenticated inbox endpoint, not just a SQL row.
+        client.headers["Origin"] = cfg.web_origin
+        assert login_restricted(client, s.email).status_code == 200
+        detail = client.get(f"/v1/inbox/{s.conv}")
+        assert detail.status_code == 200
+        assert detail.json()["messages"]
+        assert detail.json()["messages"][-1]["body"]
+        if scenario == "human":
+            assert detail.json()["status"] == "human"
+        assert client.get(f"/v1/inbox/{other_conv}").status_code == 404
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE tenant_id=%s", (other,)
+    ) == [(0,)]

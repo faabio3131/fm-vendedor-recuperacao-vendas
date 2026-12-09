@@ -23,8 +23,8 @@ já possui serviços na Contabo, catálogo conferido em produção somente leitu
 instância Evolution confirmada em estado open; a V2 ainda não está ativada.
 Backup/restauração local e remapeamento/rollback Web em cópia real isolada
 já passaram; não repetir sem alteração relevante. As pendências vigentes são
-as jornadas reais WhatsApp V2 (destinatário de teste já autorizado; validar
-privacidade e ambiente isolado), recuperação cifrada off-host, validação do
+as jornadas reais WhatsApp V2 (destinatário de teste autorizado, cadastro e
+privacidade verificados; revalidar estado/pausa e ambiente isolado), recuperação cifrada off-host, validação do
 Gemini após regularização do provedor e auditoria independente final, conforme
 matriz. Não ativar flags ou enviar mensagens de teste sem autorização específica.
 Consultar `docs/CONTABO_PRODUCTION_PULL.md` e os procedimentos governados atuais,
