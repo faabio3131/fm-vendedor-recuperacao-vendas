@@ -212,7 +212,8 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert s.used() == {"calls": 1, "failures": 0, "tokens_in": 13, "tokens_out": 9}
             assert s.env.sql(
                 "SELECT detail->>'source',detail->>'attempts' FROM audit_log "
-                "WHERE tenant_id=%s AND action='fm.cognition.turn' ORDER BY created_at DESC LIMIT 1",
+                "WHERE tenant_id=%s AND action='fm.cognition.turn' "
+                "ORDER BY created_at DESC LIMIT 1",
                 (s.tid,),
             ) == [("catalogue", "0")]
         elif scenario == "reserve_legal":

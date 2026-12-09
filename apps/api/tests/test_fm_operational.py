@@ -599,7 +599,11 @@ class SyntheticEvolutionSender(SimulatedSender):
 @pytest.mark.parametrize("scenario", ["current", "newer_inbound", "manual", "disabled", "revoked"])
 def test_fm_outbox_fences_obsolete_replies(s: Setup, scenario: str) -> None:
     server = Server(ok(DETAIL), ok(s.checkout())) if scenario == "revoked" else Server(ok())
-    s.incoming("Quero conhecer os detalhes do plano Essencial" if scenario == "revoked" else "Como funciona?")
+    s.incoming(
+        "Quero conhecer os detalhes do plano Essencial"
+        if scenario == "revoked"
+        else "Como funciona?"
+    )
     assert s.process(server.model()) == "replied"
     if scenario == "revoked":
         first = s.replies()[0][0]

@@ -533,9 +533,11 @@ def test_outage_price_refuses_ambiguous_or_unsafe_inbound(messages: tuple[str, .
 @pytest.mark.parametrize("question", ["Qual o valor do essencial", "E qual o valor do Essencial?"])
 @pytest.mark.parametrize("catalogue_matches", [True, False])
 def test_local_price_before_provider(question: str, catalogue_matches: bool) -> None:
-    plans = PLANS if catalogue_matches else [
-        {**p, "price_cents": 1} if p["key"] == "av-essencial" else p for p in PLANS
-    ]
+    plans = (
+        PLANS
+        if catalogue_matches
+        else [{**p, "price_cents": 1} if p["key"] == "av-essencial" else p for p in PLANS]
+    )
     result = resolve_catalogue_price(turn(question, av_plans=plans))
     assert result is not None and result.governed.ok
     assert (result.attempts, result.tokens_in, result.tokens_out) == (0, 0, 0)
