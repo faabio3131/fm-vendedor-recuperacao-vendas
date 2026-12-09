@@ -16,7 +16,9 @@ apenas para homologação controlada; os dois commits recuperados do Work
 foram publicados nas branches das PRs #172 e #32. Não reconstruir.
 O próximo bloco deve seguir a ordem de fechamento dos achados registrada
 na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
-Prioridade imediata: F06/A03 e F08, nova regressão de seleção de opções no
+Prioridade imediata: F06/A03 e F08; concluir CI da regressão contextual e da
+reserva OpenAI autorizada pelo Diretor, sem ativação paga. Ver checkpoint na matriz.
+Nova regressão de seleção de opções no
 atendimento jurídico legado. CI #631 verde para o checkpoint anterior, não
 para a nova candidata; validar jornada completa sem repetição e sem promessa
 indevida. Histórico anterior: regressão real de interpretação do plano

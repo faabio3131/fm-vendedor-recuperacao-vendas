@@ -1,0 +1,151 @@
+"""OpenAI reserve tests: synthetic keys and HTTP only, no paid calls."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from typing import Any
+
+import httpx
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from fm_seller.ai.fm_cognition import FmModelContext, run_fm_cognition
+from fm_seller.ai.gemini import AiModelError
+from fm_seller.ai.model import (
+    AiContext,
+    InstitutionalFallbackAiModel,
+    SimulatedAiModel,
+    build_ai_model,
+)
+from fm_seller.ai.openai import ENDPOINT, OpenAIModel
+from fm_seller.config import Settings
+from tests.test_fm_cognition import GOOD, Server, ok, turn
+
+KEY = "synthetic-openai-key"
+CTX = AiContext(
+    "",
+    "Synthetic Customer",
+    (),
+    (("customer", "Como funciona?"),),
+    fm_portfolio=True,
+)
+
+
+def response(obj: Any, *, finish: str = "stop") -> httpx.Response:
+    raw = obj if isinstance(obj, str) else json.dumps(obj)
+    return httpx.Response(
+        200,
+        json={
+            "choices": [{"finish_reason": finish, "message": {"content": raw}}],
+            "usage": {"prompt_tokens": 13, "completion_tokens": 9},
+        },
+    )
+
+
+def reserve(server: Server) -> OpenAIModel:
+    return OpenAIModel(KEY, model="synthetic-gpt", transport=httpx.MockTransport(server))
+
+
+def chain(primary: Server, second: Server) -> InstitutionalFallbackAiModel:
+    gemini = primary.model(retries=0)
+    return InstitutionalFallbackAiModel(gemini, reserve(second), gemini)
+
+
+def test_primary_success_never_calls_openai() -> None:
+    primary = Server(ok())
+    second = Server()
+    result = run_fm_cognition(chain(primary, second), turn())
+    assert result.governed.ok and not result.fallback
+    assert len(primary.requests) == 1 and not second.requests
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 503])
+def test_outage_uses_reserve_and_same_governance(status: int) -> None:
+    primary = Server(httpx.Response(status))
+    second = Server(response(GOOD))
+    result = run_fm_cognition(chain(primary, second), turn())
+    assert result.governed.ok and not result.fallback and not result.governed.handoff
+    assert (result.tokens_in, result.tokens_out) == (13, 9)
+    req = second.request()
+    assert str(second.requests[0].url) == ENDPOINT
+    assert second.requests[0].headers["Authorization"] == f"Bearer {KEY}"
+    assert KEY not in json.dumps(req) and req["store"] is False
+    schema = req["response_format"]["json_schema"]
+    assert schema["strict"] is True
+    assert schema["schema"]["additionalProperties"] is False
+    assert set(schema["schema"]["required"]) == set(schema["schema"]["properties"])
+    assert "null" in schema["schema"]["properties"]["selected_plan_key"]["type"]
+
+
+def test_contract_rejection_does_not_switch_provider() -> None:
+    primary = Server(ok({**GOOD, "commercial_action": "invalid"}), ok())
+    second = Server()
+    result = run_fm_cognition(chain(primary, second), turn())
+    assert result.governed.ok and not result.fallback and result.attempts == 2
+    assert not second.requests
+
+
+def test_both_providers_fail_closed() -> None:
+    primary = Server(httpx.Response(503))
+    second = Server(httpx.Response(429))
+    result = run_fm_cognition(chain(primary, second), turn())
+    assert result.fallback and result.governed.ok and not result.governed.handoff
+    assert result.violations == ("provider_error",)
+    assert len(primary.requests) == len(second.requests) == 1
+
+
+@pytest.mark.parametrize("raw", ["not JSON", '{"intent":"x","intent":"y"}'])
+def test_invalid_openai_contract_is_not_provider_outage(raw: str) -> None:
+    result = reserve(Server(response(raw))).reply_fm(FmModelContext("{}", ()))
+    assert result.problem == "invalid_model_contract"
+    assert (result.tokens_in, result.tokens_out) == (13, 9)
+
+
+def test_openai_refusal_and_truncation_are_rejected() -> None:
+    refusal = httpx.Response(
+        200,
+        json={"choices": [{"finish_reason": "stop", "message": {"refusal": "refused"}}]},
+    )
+    for body in (refusal, response(GOOD, finish="length")):
+        result = reserve(Server(body)).reply_fm(FmModelContext("{}", ()))
+        assert result.problem == "invalid_model_contract"
+
+
+def test_legacy_institutional_scope_and_other_tenants() -> None:
+    primary = Server(httpx.Response(503))
+    second = Server(response({"text": "FM_NEEDS av.attendance", "handoff": False}))
+    result = chain(primary, second).reply(CTX)
+    assert result.text == "FM_NEEDS av.attendance" and result.tokens_in == 13
+    assert "Synthetic Customer" not in json.dumps(second.request())
+    primary = Server(httpx.Response(503))
+    second = Server()
+    with pytest.raises(AiModelError):
+        chain(primary, second).reply(replace(CTX, fm_portfolio=False))
+    assert not second.requests
+
+
+def test_legacy_invalid_contract_does_not_switch_provider() -> None:
+    primary = Server(ok("invalid"))
+    second = Server()
+    with pytest.raises(AiModelError):
+        chain(primary, second).reply(CTX)
+    assert not second.requests
+
+
+def test_configuration_is_explicit_and_test_mode_stays_simulated() -> None:
+    with pytest.raises(ValidationError):
+        Settings(ai_openai_fallback_enabled=True)
+    cfg = Settings(
+        env="dev",
+        ai_api_key=SecretStr("synthetic-gemini"),
+        ai_openai_api_key=SecretStr(KEY),
+        ai_openai_model="synthetic-gpt",
+        ai_openai_fallback_enabled=True,
+    )
+    assert isinstance(build_ai_model(cfg), InstitutionalFallbackAiModel)
+    assert isinstance(build_ai_model(cfg.model_copy(update={"env": "test"})), SimulatedAiModel)
+    assert not isinstance(
+        build_ai_model(cfg.model_copy(update={"ai_openai_fallback_enabled": False})),
+        InstitutionalFallbackAiModel,
+    )

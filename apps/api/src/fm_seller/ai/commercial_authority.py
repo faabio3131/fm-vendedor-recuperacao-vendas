@@ -1315,8 +1315,7 @@ def _render_fit(
             "a liberação e a integração precisam ser confirmadas.\n"
             "2. Gestão de processos: não temos aderência confirmada para controle "
             "processual jurídico, prazos ou acompanhamento de processos. Podemos avaliar "
-            "essa necessidade com nossa equipe, sem prometer uma função inexistente.\n"
-            + DEV_CTA,
+            "essa necessidade com nossa equipe, sem prometer uma função inexistente.\n" + DEV_CTA,
             "development_offered",
             key,
             tuple(c.key for c in matches),

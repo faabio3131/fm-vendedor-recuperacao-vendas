@@ -151,6 +151,10 @@ class AiModelError(RuntimeError):
     """Falha ao obter resposta do modelo (rede, cota, bloqueio, formato). Vai para uma pessoa."""
 
 
+class ProviderUnavailable(AiModelError):
+    """Transport, capacity or provider authentication failure."""
+
+
 class InvalidProviderEnvelope(AiModelError):
     """HTTP succeeded but the provider envelope is not a JSON object."""
 
@@ -441,10 +445,10 @@ class GeminiModel:
         outcomes: list[str] = []
         try:
             data = self._post(body, outcomes=outcomes)
-        except InvalidProviderEnvelope:
-            proposal = FmProposal(problem="invalid_model_contract")
-        except AiModelError:
+        except ProviderUnavailable:
             proposal = FmProposal(problem="provider_error")
+        except AiModelError:
+            proposal = FmProposal(problem="invalid_model_contract")
         else:
             proposal = parse_fm_provider_response(data)
         for outcome in outcomes:
@@ -509,11 +513,13 @@ class GeminiModel:
 
     def _post(self, body: dict[str, Any], *, outcomes: list[str] | None = None) -> dict[str, Any]:
         last = "erro desconhecido"
+        unavailable = False
         for attempt in range(self._retries + 1):
             try:
                 res = self._client.post(self._url, json=body, headers={"x-goog-api-key": self._key})
             except httpx.HTTPError as exc:  # tempo esgotado, rede: tenta de novo
                 last = f"rede: {type(exc).__name__}"
+                unavailable = True
                 if outcomes is not None:
                     outcomes.append(
                         "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
@@ -541,8 +547,11 @@ class GeminiModel:
                         )
                     return data
                 last = f"http {res.status_code}"
+                unavailable = res.status_code in RETRY_STATUS | {401, 402, 403, 404, 408}
                 if res.status_code not in RETRY_STATUS:
                     break  # chave/modelo/pedido inválido: repetir não adianta
             if attempt < self._retries:
                 self._sleep(1.0 + attempt)
+        if unavailable:
+            raise ProviderUnavailable(last)
         raise AiModelError(last)

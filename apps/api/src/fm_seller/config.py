@@ -101,6 +101,11 @@ class Settings(BaseSettings):
     # houver modelo reserva, tenta nele. Só depois disso a conversa vai para uma pessoa.
     ai_retries: int = Field(default=3, ge=0, le=5)
     ai_fallback_model: str = ""
+    # Optional second provider for institutional text, never enabled by a key alone.
+    ai_openai_fallback_enabled: bool = False
+    ai_openai_api_key: SecretStr = SecretStr("")
+    ai_openai_model: str = ""
+    ai_openai_timeout_seconds: float = Field(default=15.0, ge=1, le=30)
     # Áudio do cliente (WhatsApp): transcrito pelo mesmo modelo e tratado como texto. Desligado
     # por padrão: o áudio é enviado ao Google (suboperador já listado na política de privacidade).
     voice_transcription: bool = False
@@ -252,6 +257,16 @@ class Settings(BaseSettings):
             raise ValueError("FM_PILOT_GREETING_TENANT_ID inválido") from None
         if parsed.int == 0 or str(parsed) != self.pilot_greeting_tenant_id:
             raise ValueError("FM_PILOT_GREETING_TENANT_ID precisa ser UUID canônico")
+        return self
+
+    @model_validator(mode="after")
+    def _openai_fallback_is_configured(self) -> Settings:
+        if self.ai_openai_fallback_enabled and (
+            not self.ai_api_key.get_secret_value().strip()
+            or not self.ai_openai_api_key.get_secret_value().strip()
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", self.ai_openai_model)
+        ):
+            raise ValueError("Reserva OpenAI exige chaves separadas e modelo explícito")
         return self
 
     @model_validator(mode="after")

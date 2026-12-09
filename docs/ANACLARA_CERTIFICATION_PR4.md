@@ -61,6 +61,23 @@ sintéticos unitários e de worker/PostgreSQL adicionados; CI própria pendente.
 Nenhuma transferência ou checkout automático, ativação V2 ou deploy.
 A lógica V2 tem fluxo distinto e requer avaliação própria. Gate 0 NO-GO.
 
+### Reserva de IA — decisão do Diretor em 09/12/2026
+
+Por decisão expressa de simplificação, reutilizar a porta e o fallback existentes:
+Gemini primeiro; OpenAI/GPT segundo para texto institucional, legado e V2;
+contingência interna ao falhar. Sem novo serviço, novo Core ou mudança de
+autoridade. Preservar demais tenants e áudio. Reserva opt-in, desligada por
+padrão; credenciais separadas, modelo explícito, timeout e uma requisição por
+tentativa, sem retry adicional na OpenAI. Rejeição de contrato não é motivo para
+contornar a governança. API e worker recebem configuração; nenhum uso pago,
+ativação ou deploy. A integração real e a avaliação de privacidade e orçamento
+ficam pendentes antes da habilitação. Modelo final não selecionado.
+Variáveis: FM_AI_OPENAI_FALLBACK_ENABLED, FM_AI_OPENAI_API_KEY,
+FM_AI_OPENAI_MODEL e FM_AI_OPENAI_TIMEOUT_SECONDS.
+CI #632 falhou no Ruff format de commercial_authority.py; formatação corrigida
+neste checkpoint. Novos testes simulados de ambos os provedores; exigir CI
+integral do novo SHA antes de avançar. Gate 0 continua NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |

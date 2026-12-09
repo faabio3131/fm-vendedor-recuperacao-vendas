@@ -142,6 +142,25 @@ class FallbackAiModel:
         return getattr(self._primary, name)
 
 
+class InstitutionalFallbackAiModel(FallbackAiModel):
+    """Reuse the existing fallback and isolate the second provider to institutional text."""
+
+    def __init__(self, primary: AiModel, fallback: AiModel, general: AiModel) -> None:
+        super().__init__(primary, fallback)
+        self._general = general
+
+    def reply(self, ctx: AiContext) -> AiReply:
+        from fm_seller.ai.gemini import ProviderUnavailable
+
+        if not ctx.fm_portfolio:
+            return self._general.reply(ctx)
+        try:
+            return self._primary.reply(ctx)
+        except ProviderUnavailable:
+            log.warning("provedor institucional indisponível; usando reserva")
+            return self._fallback.reply(ctx)
+
+
 def build_ai_model(settings: Settings) -> AiModel:
     """Gemini se houver chave (exceto em teste); senão simulador em dev/teste e nada em produção."""
     key = settings.ai_api_key.get_secret_value()
@@ -160,9 +179,22 @@ def build_ai_model(settings: Settings) -> AiModel:
 
         primary = make(settings.ai_model)
         reserve = settings.ai_fallback_model.strip()
+        general: AiModel = primary
         if reserve and reserve != settings.ai_model:
-            return FallbackAiModel(primary, make(reserve))
-        return primary
+            general = FallbackAiModel(primary, make(reserve))
+        if settings.ai_openai_fallback_enabled:
+            from fm_seller.ai.openai import OpenAIModel
+
+            return InstitutionalFallbackAiModel(
+                primary,
+                OpenAIModel(
+                    settings.ai_openai_api_key.get_secret_value(),
+                    model=settings.ai_openai_model,
+                    timeout=settings.ai_openai_timeout_seconds,
+                ),
+                general,
+            )
+        return general
     if settings.env in ("dev", "test"):
         return SimulatedAiModel()
     return UnavailableAiModel()
