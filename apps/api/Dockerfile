@@ -3,7 +3,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-COPY start-api.sh ./start-api.sh
+COPY --chmod=0444 start-api.sh ./start-api.sh
 RUN pip install --no-cache-dir .
 RUN useradd --system --uid 10001 app
 USER app

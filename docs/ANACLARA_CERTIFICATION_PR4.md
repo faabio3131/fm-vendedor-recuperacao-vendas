@@ -269,6 +269,48 @@ nem configuração real OpenAI. Sem instância dedicada verificada, não
 redirecionar webhook, reaproveitar sessão ativa ou liberar V2 global.
 Gate 0 NO-GO até o fechamento dos critérios restantes.
 
+### Homologação técnica Contabo — 09/12/2026
+
+CI [#642](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48349509565)
+do checkpoint documental c121c5a0dff6bb812fc435223d99f7df3e5f627f:
+PASS; demais workflows do SHA também PASS. A execução de homologação
+usa o código funcional 9e3a10040993520bc808e518cb926762f907d2e6,
+não o novo HEAD documental.
+
+Composição independente construída, PostgreSQL e bootstrap aprovados.
+As primeiras retomadas falharam por árvore esperada incompleta, expectativa
+de 32 migrations (baseline do backup anterior, não da candidata) e leitura
+da configuração Compose. Corrigidas sem desabilitar gates: SHA/árvore,
+33 migrations até 0033_fm_turn_response.sql e checksums individuais,
+papel sem BYPASSRLS e invariantes RLS PASS. Configuração validada em memória
+com timeout e sem imprimir credenciais.
+
+A etapa health revelou duas causas distintas: API encerrada com código 2
+porque o umask 077 no checkout deixou start-api.sh em modo 0600,
+inacessível ao usuário app UID 10001; Web respondeu HTTP 200 na rede
+interna, mas Docker não efetivou o port binding em rede exclusivamente
+internal. Evidências confirmadas no servidor via Commander. Reparação
+operacional verificada: camada derivada da imagem candidata altera somente
+a permissão do script para 0444, preserva seu SHA-256 e o usuário não-root,
+não modifica código, dependências, banco ou Worker. Compose override muda
+apenas a imagem da API. Redes continuam internas; proxy de socket
+transitório systemd exclusivamente em 127.0.0.1:18300, sem exposição pública.
+API/Web, heartbeat Worker, loopback e identidade/saúde dos containers
+de produção antes/depois PASS. Marcador HML_PUBLICACAO_TECNICA_PRONTA
+confirmado no terminal pelo Commander. Ambiente test sintético, sem
+credenciais reais de IA, envio ou canais ativos; não é homologação real
+nem publicação no domínio comercial. Proxy transitório precisa ser
+revalidado após reboot ou mudança de IP da Web.
+
+Correção permanente nesta PR: COPY --chmod=0444 do entrypoint no Dockerfile
+e gate CI de build e leitura não-root com origem 0600. Nova CI exigida.
+Não atribuir ao novo SHA a evidência operacional do 9e3a1004 reparado.
+Próximo: reconciliar catálogo e configurar instância de homologação
+WhatsApp dedicada e acesso autenticado/TLS; validar provedor real,
+orçamento e destinatário autorizado antes de habilitar transporte.
+Sem merge, promoção, modificação de produção ou envio real.
+Gate 0 NO-GO para release definitivo; F09 somente ao final.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -278,11 +320,11 @@ Gate 0 NO-GO até o fechamento dos critérios restantes.
 | F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | CI #641 PASS; HOMOLOGAÇÃO REAL PENDENTE | Correções locais e V2, preço sem IA, seleção de produto e auditoria exata passaram. Publicação controlada da candidata aprovada antes do teste real; exigir ambiente e transporte isolados, sem liberar tenant de produção. |
+| F06 / A03 — WhatsApp | HOMOLOGAÇÃO TÉCNICA PASS; REAL PENDENTE | Candidata 9e3a1004 em composição isolada, API/Web/Worker e banco aprovados. CI #641: preço local e auditoria PASS. Exigir catálogo reconciliado, provedor/instância separados, TLS, destinatário e telemetria antes de envio real. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #641 PASS | 1505 API + 96 E2E, SHA 9e3a1004; segurança, NPM e contrato Contabo PASS. Checkpoint documental posterior exige CI própria antes de merge. |
+| F08 — CI cumulativa | CI #641 E #642 PASS NOS RESPECTIVOS SHAs | 1505 API + 96 E2E no 9e3a1004; c121c5a documental também aprovado. Correção permanente de imagem e novo gate exigem CI própria antes de merge. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
-| F10 — Lançamento | RECUPERAÇÃO OFF-HOST PASS; RELEASE PENDENTE | Novo backup, AGE, hashes, 32 migrations, sessions vazia, RLS, bloqueio de leitura sem escopo e limpeza PASS. Falta confirmar publicação controlada e critérios finais de lançamento. Gate 0 NO-GO. |
+| F10 — Lançamento | RECUPERAÇÃO OFF-HOST E HOMOLOGAÇÃO TÉCNICA PASS; RELEASE PENDENTE | Backup original com 32 migrations restaurado externamente; composição sintética com 33 migrations e health PASS. Preservar evidências e concluir homologação real e demais critérios finais. Gate 0 NO-GO. |
 
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
 sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01

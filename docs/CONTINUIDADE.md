@@ -46,15 +46,19 @@ CI #641 PASS: 1505 API + 96 E2E no SHA 9e3a1004.
 Novo backup corrigido e recuperação off-host aprovada em 09/12 às 13h14
 BRT: 32 migrations, sessions vazia, RLS, leitura sem escopo bloqueada,
 checksums e limpeza PASS. Evidências privadas conferidas pelo Commander.
-O Diretor autorizou publicação controlada para homologação antes do
-teste WhatsApp. Executor de composição separada preparado no Windows,
-sintaxe validada, aguardando execução autenticada e comprovação de
-health/heartbeat no VPS. Usar a candidata imutável 9e3a1004; não instalar
-código de SHA sem CI. Inicialmente modo test, tenant e banco sintéticos,
-Web loopback, canais desligados. Não confundir preparação com deploy
-efetivo, nem liberar tráfego real antes de confirmar instância de teste
-separada, HTTPS/OAuth, credenciais e restrição do destinatário.
-Depois F06/F07, F09 e release governado.
+CI #642 PASS no checkpoint documental c121c5a. Homologação técnica
+9e3a1004 concluída na Contabo em 09/12 pelo Commander: 33 migrations
+com checksums, RLS, API/Web, heartbeat Worker, loopback e produção
+preservada PASS. Corrigidos umask 077 (entrypoint 0600 ilegível ao app)
+por camada de imagem apenas de permissão 0444, e ausência de publicação
+de porta em rede internal por proxy systemd transitório só em loopback.
+Ambiente sintético test, redes internas e canais/IA reais desligados.
+Correção definitiva do Dockerfile e gate CI de imagem nesta PR; exigir
+CI própria e não atribuir ao HEAD novo o ensaio operacional anterior.
+Retomar F06/F07: reconciliar catálogo, acesso HTTPS/OAuth, instância
+dedicada de WhatsApp, restrição ao destinatário autorizado e credenciais
+de IA/orçamento. Não confundir laboratório com domínio comercial nem
+liberar tráfego real sem esses controles. Depois F09 e release governado.
 Por decisão do Diretor, certificação independente F09 somente ao final da
 construção; não dispensa gate antes de release. Gate 0 NO-GO.
 

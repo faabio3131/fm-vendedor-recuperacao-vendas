@@ -19,6 +19,11 @@ jobs:
       PGPASSWORD: ci_admin_only
     steps:
       - uses: actions/checkout@v4
+      - name: API image non-root entrypoint with restrictive checkout
+        run: |
+          chmod 0600 apps/api/start-api.sh
+          docker build --tag fm-seller-api-permission-ci apps/api
+          docker run --rm --network none --entrypoint sh fm-seller-api-permission-ci -c 'test "$(id -u)" = 10001 && test -r /app/start-api.sh && test "$(stat -c %a /app/start-api.sh)" = 444 && sh -n /app/start-api.sh'
       - name: Backup offsite synthetic security test
         run: bash scripts/ops/selftest_backup_offsite.sh
       - uses: actions/setup-python@v5

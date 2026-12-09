@@ -79,11 +79,15 @@ registrada não contém OpenAI; chave do painel não habilita a reserva.
 Novo teste humano no legado repetiu preços NFCore após pergunta Essencial.
 Correção candidata reutiliza catálogo antes de qualquer fornecedor no
 legado e V2, com regressões e evidência de zero tentativas. CI #641 PASS:
-1505 API + 96 E2E no SHA 9e3a1004. Falta publicação controlada e
-homologação real isolada. O Diretor autorizou a publicação para homologação;
-executor separado preparado, não executado/comprovado. Canais e IA real
-desligados no primeiro provisionamento, sem banco ou credencial de cliente.
-F09 ao final.
+1505 API + 96 E2E no SHA 9e3a1004; CI #642 documental também PASS.
+Homologação técnica isolada executada e aprovada em 09/12: 33 migrations,
+RLS, API/Web/Worker, loopback e produção preservada. Corrigidos entrypoint
+ilegível devido a umask 077 e port binding ausente em rede internal,
+sem abrir porta pública. Imagem candidata com camada só de permissão;
+correção Dockerfile e gate CI permanentes exigem nova CI. Falta homologação
+real: catálogo reconciliado, instância separada, acesso autenticado/TLS,
+restrição ao destinatário e provedor de IA/orçamento. Canais e IA real
+desligados no laboratório. F09 ao final.
 
 ## F10 — recuperação off-host, 09/12/2026
 
