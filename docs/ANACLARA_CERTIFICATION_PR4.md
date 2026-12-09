@@ -311,6 +311,46 @@ orçamento e destinatário autorizado antes de habilitar transporte.
 Sem merge, promoção, modificação de produção ou envio real.
 Gate 0 NO-GO para release definitivo; F09 somente ao final.
 
+### Recuperação da inteligência nos sites — 09/12/2026
+
+Consulta READ ONLY na Contabo pelo Commander confirmou production
+d3a892d1: quatro sites ativos, slugs fm, nfcore, ironfit, kordena, cada um
+com identidade/tenant próprio. Conhecimentos ativos/ofertas ativas:
+FM 12/6, NFCore 23/4, Iron Fit 23/8, Kordena 21/2, institucional
+95/11 (81 projeções: FM 12, Iron Fit 23, NFCore 24, Kordena 22;
+14 originais AV). Planos e IA habilitados nos cinco tenants.
+Gemini configurado, reserva OpenAI ausente/desligada, V2 desligada.
+Não foram excluídos conhecimentos. Não copiar credenciais nem mover dados.
+
+Ensaio somente leitura contra o matcher da production: as perguntas
+originais "O que e o NFCore?" e "O que e a Kordena?" não eram resolvidas
+mesmo estando cadastradas; exigência de duas palavras de conteúdo.
+A V2 descartava as 14 perguntas originais AV por falta de prefixo.
+O limite legado de 40 não explica as falhas dessas quatro bases menores.
+Correção: correspondência exata normalizada e inequívoca de FAQ
+informativa, sem valores/links livres; reutilização dos 14 títulos
+originais revisados AV com respostas do banco (não duplicar as respostas);
+novas projeções explicitamente rotuladas, desconhecidos excluídos.
+V2 reaproveita a autoridade comercial e o outbox/auditoria existentes;
+FAQ reconhecida não consome chamada externa. Preços/checkout continuam
+nos renderizadores e validações próprios. Fallback Gemini → OpenAI
+estendido aos quatro sites oficiais somente quando opt-in ativo, mapa
+único autorizado e origem específica cadastrada; demais tenants e
+áudio preservados. Não altera widget/API pública, RLS ou schema.
+Preservar o mapeamento dos sites de produto. A reconciliação do slug fm
+para V2 deve usar o planner A02 existente, revisão e autorização
+específica; não mover histórico nem reconfigurar produção nesta etapa.
+
+CI #643 (48411333124, 88472a9a): 1504 API PASS, uma asserção antiga
+de COPY start-api.sh falhou após a normalização de permissões; E2E
+não executado. Web, auditoria, NPM PASS. Corrigida a asserção para
+exigir COPY --chmod=0444, sem retirar o ensaio real não-root.
+Novos testes direcionados: FAQ curta e ambiguidade, projeção AV,
+quatro sites com dados separados e reserva por escopo. CI própria
+obrigatória; nenhuma chamada paga, merge, deploy ou alteração de dados
+real nesta execução. Homologação de provedores, sites e WhatsApp
+ainda pendente. Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -322,7 +362,7 @@ Gate 0 NO-GO para release definitivo; F09 somente ao final.
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
 | F06 / A03 — WhatsApp | HOMOLOGAÇÃO TÉCNICA PASS; REAL PENDENTE | Candidata 9e3a1004 em composição isolada, API/Web/Worker e banco aprovados. CI #641: preço local e auditoria PASS. Exigir catálogo reconciliado, provedor/instância separados, TLS, destinatário e telemetria antes de envio real. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #641 E #642 PASS NOS RESPECTIVOS SHAs | 1505 API + 96 E2E no 9e3a1004; c121c5a documental também aprovado. Correção permanente de imagem e novo gate exigem CI própria antes de merge. |
+| F08 — CI cumulativa | CI #643 FAIL; NOVA CI PENDENTE | 1504 API PASS, uma asserção antiga de Dockerfile corrigida. E2E não executado. Nova CI exigida para correções de conhecimento e reserva web. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
 | F10 — Lançamento | RECUPERAÇÃO OFF-HOST E HOMOLOGAÇÃO TÉCNICA PASS; RELEASE PENDENTE | Backup original com 32 migrations restaurado externamente; composição sintética com 33 migrations e health PASS. Preservar evidências e concluir homologação real e demais critérios finais. Gate 0 NO-GO. |
 

@@ -15,7 +15,12 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from fm_seller.ai import portfolio, usage
-from fm_seller.ai.fm_cognition import FmTurn, resolve_catalogue_price, run_fm_cognition
+from fm_seller.ai.fm_cognition import (
+    FmTurn,
+    resolve_catalogue_price,
+    resolve_registered_knowledge,
+    run_fm_cognition,
+)
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import connected_whatsapp_provider, window_open
@@ -27,6 +32,25 @@ from fm_seller.services import audit
 
 FM_SITE = "fm"
 FM_ORIGINS = frozenset(("https://fmtecnologiaia.com.br", "https://www.fmtecnologiaia.com.br"))
+FM_MANAGED_WEB_ORIGINS = {
+    "fm": FM_ORIGINS,
+    "nfcore": frozenset(("https://nfcore.com.br", "https://www.nfcore.com.br")),
+    "ironfit": frozenset(("https://ironfitcore.com.br", "https://www.ironfitcore.com.br")),
+    "kordena": frozenset(("https://kordenaia.com.br", "https://www.kordenaia.com.br")),
+}
+
+
+def managed_web_site(cfg: Settings | None, tenant_id: uuid.UUID) -> str | None:
+    """The explicit FM fallback opt-in covers only uniquely mapped official web tenants."""
+    if cfg is None or not cfg.web_chat_enabled or not cfg.ai_openai_fallback_enabled:
+        return None
+    matches = [slug for slug, mapped in cfg.web_chat_tenant_map.items() if mapped == str(tenant_id)]
+    if len(matches) != 1:
+        return None
+    site = matches[0]
+    if not FM_MANAGED_WEB_ORIGINS.get(site, frozenset()).intersection(cfg.web_chat_allowed_origins):
+        return None
+    return site
 
 
 def institutional_tenant(cfg: Settings | None) -> str | None:
@@ -374,6 +398,11 @@ def handle_fm_turn(
         explicit_human=explicit_human,
     )
     local = resolve_catalogue_price(turn) if ready else None
+    source = "catalogue" if local is not None else "cognition"
+    if local is None and ready:
+        local = resolve_registered_knowledge(turn)
+        if local is not None:
+            source = "knowledge"
     result = local if local is not None else run_fm_cognition(model if ready else None, turn)
     if result.attempts:
         # One successful governed reply counts as one reply under the plan;
@@ -397,5 +426,5 @@ def handle_fm_turn(
         attempts=result.attempts,
         fallback=result.fallback,
         violations=violations,
-        source="catalogue" if local is not None else "cognition",
+        source=source,
     )

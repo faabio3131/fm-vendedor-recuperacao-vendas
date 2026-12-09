@@ -579,7 +579,7 @@ def test_free_blueprint_has_no_quoted_shell_command_and_the_dockerfile_starts_th
     assert api_command == []
     dockerfile = (ROOT / "apps/api/Dockerfile").read_text(encoding="utf-8")
     assert 'CMD ["sh", "/app/start-api.sh"]' in dockerfile
-    assert "COPY start-api.sh" in dockerfile
+    assert "COPY --chmod=0444 start-api.sh ./start-api.sh" in dockerfile
 
 
 def test_start_script_bootstraps_only_when_asked_then_serves_on_the_render_port(

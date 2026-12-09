@@ -39,6 +39,7 @@ class AiContext:
     knowledge: tuple[tuple[str, str], ...] = ()
     fm_portfolio: bool = False
     assisted_sale: bool = False
+    fm_managed_web: bool = False  # server-authorized FM site, not general subscribers
 
 
 @dataclass(frozen=True)
@@ -152,7 +153,7 @@ class InstitutionalFallbackAiModel(FallbackAiModel):
     def reply(self, ctx: AiContext) -> AiReply:
         from fm_seller.ai.gemini import ProviderUnavailable
 
-        if not ctx.fm_portfolio:
+        if not (ctx.fm_portfolio or ctx.fm_managed_web):
             return self._general.reply(ctx)
         try:
             return self._primary.reply(ctx)

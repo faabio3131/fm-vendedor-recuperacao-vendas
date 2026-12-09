@@ -16,10 +16,12 @@ from pydantic import UUID4, BaseModel, Field
 
 from fm_seller.ai.fm_governance import commercial_content_violation
 from fm_seller.ai.fm_operational import (
+    FM_MANAGED_WEB_ORIGINS,
     FM_ORIGINS,
     FM_SITE,
     institutional_scope,
     institutional_tenant,
+    managed_web_site,
 )
 from fm_seller.ai.model import AiModel
 from fm_seller.ai.seller import handle_conversation_now, handle_institutional_web_now
@@ -321,6 +323,17 @@ def chat(body: WebChatIn, request: Request) -> WebChatOut:
         with db.tx(tenant_id=tenant_id) as conn:
             return _institutional_chat(conn, cfg, request.app.state.ai_model, tenant_id, body)
 
+    # The reserve's scope is the configured FM site/tenant pair, never a body flag.
+    managed_site = managed_web_site(cfg, tenant_id)
+    if managed_site is not None:
+        origin = request.headers.get("origin", "")
+        if (
+            body.site != managed_site
+            or origin not in FM_MANAGED_WEB_ORIGINS[managed_site]
+            or origin not in cfg.web_chat_allowed_origins
+        ):
+            raise forbidden("Origem institucional não autorizada.")
+
     # Legacy path for ordinary tenants and for a disabled activation flag.
     message_id = uuid.uuid4().hex
     with db.tx(tenant_id=tenant_id) as conn:
@@ -331,7 +344,7 @@ def chat(body: WebChatIn, request: Request) -> WebChatOut:
             text=body.message,
             message_id=message_id,
         )
-    handle_conversation_now(db, request.app.state.ai_model, tenant_id, conv_id)
+    handle_conversation_now(db, request.app.state.ai_model, tenant_id, conv_id, pilot_settings=cfg)
     with db.tx(tenant_id=tenant_id) as conn:
         result = latest_reply(conn, conv_id)
     if result is None:

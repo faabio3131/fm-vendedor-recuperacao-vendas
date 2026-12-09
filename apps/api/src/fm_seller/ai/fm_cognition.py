@@ -575,6 +575,46 @@ def resolve_catalogue_price(turn: FmTurn) -> FmCognitionResult | None:
     return FmCognitionResult(clarification, 0, 0, 0, True, ("av_catalog_unverified",))
 
 
+def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
+    """Reuse the approved local FAQ, with the same commercial authority as AI proposals."""
+    if turn.institutional_authorized is not True:
+        raise ValueError("institutional FM scope required")
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    question = turn.inbound_texts[0]
+    if portfolio.av_price_plan(question) is not None:
+        return None
+    memory = _bound_memory(turn)
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    current = portfolio.mentioned(question)
+    focus = current or previous
+    if len(focus) > 1:
+        return None
+    label = next(iter(focus)) if focus else "FM"
+    items = tuple(
+        (title, answer)
+        for product, title, answer in fm_knowledge.labelled_faqs(turn.knowledge)
+        if product == label and title != portfolio.PRICE_QUESTION
+    )
+    answer = fm_knowledge.exact_registered_answer(question, items)
+    if answer is None or answer.count("?") > 1:
+        return None
+    products = (label,) if label in portfolio.PRODUCTS else ()
+    governed = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            answer,
+            "product_explanation" if products else "institutional_fm",
+            products,
+            (),
+            "none",
+            bool(previous and previous != set(products)),
+        ),
+    )
+    return FmCognitionResult(governed, 0, 0, 0, False) if governed.ok else None
+
+
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     """One proposal plus at most one corrective proposal. Return, never execute.
 

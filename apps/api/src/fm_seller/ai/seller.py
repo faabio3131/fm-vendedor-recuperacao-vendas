@@ -22,9 +22,15 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from fm_seller.ai import commercial_authority as commercial
-from fm_seller.ai import portfolio, usage
+from fm_seller.ai import fm_knowledge, portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
-from fm_seller.ai.fm_operational import handle_fm_turn, institutional_scope, institutional_tenant
+from fm_seller.ai.fm_cognition import FmTurn, resolve_registered_knowledge
+from fm_seller.ai.fm_operational import (
+    handle_fm_turn,
+    institutional_scope,
+    institutional_tenant,
+    managed_web_site,
+)
 from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
 from fm_seller.channels.manual_attendance import resume_expired
@@ -224,6 +230,9 @@ def knowledge_reply(question: str, items: Sequence[tuple[str, str]]) -> str | No
     pergunta cadastrada apareça na do cliente. Se houver dúvida ou empate, devolve None e o
     modelo (que também recebe a base) decide. O texto vem do cadastro do cliente.
     """
+    exact = fm_knowledge.exact_registered_answer(question, items)
+    if exact is not None:
+        return exact
     asked = _content_words(question)
     if len(asked) < 2:
         return None
@@ -1037,6 +1046,7 @@ def handle_conversation_now(
     conv_id: uuid.UUID,
     *,
     now: datetime | None = None,
+    pilot_settings: Settings | None = None,
 ) -> str:
     """Processa UMA conversa já na hora, fora do ciclo do worker: usada pelo canal "web", que
     precisa devolver a resposta na própria requisição HTTP, não por fila. Mesma trava de linha
@@ -1044,7 +1054,9 @@ def handle_conversation_now(
     outra chamada concorrente desta função para a mesma conversa; se outro processo já pegou a
     linha, devolve "ignored" em vez de esperar."""
     with db.tx(tenant_id=tenant_id) as conn:
-        return _handle_conversation(conn, model, tenant_id, conv_id, now or datetime.now(UTC))
+        return _handle_conversation(
+            conn, model, tenant_id, conv_id, now or datetime.now(UTC), pilot_settings=pilot_settings
+        )
 
 
 def handle_institutional_web_now(
@@ -1426,6 +1438,23 @@ def _handle_conversation(
             enqueue_text(conn, tenant_id, conv_id, "bot", answer)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
+        if len(inbound) == 1:
+            local = resolve_registered_knowledge(
+                FmTurn(
+                    institutional_authorized=True,
+                    inbound_texts=(inbound[0]["body"],),
+                    now_iso=now.isoformat(),
+                    knowledge=portfolio_items,
+                )
+            )
+            if local is not None:
+                enqueue_text(conn, tenant_id, conv_id, "bot", local.governed.final_text)
+                conn.execute(
+                    "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                    "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                    (conv_id, tenant_id),
+                )
+                return "replied"
         if product is not None:
             offer_rows = [o for o in offer_rows if portfolio.offer_product(o) == product]
 
@@ -1812,6 +1841,9 @@ def _handle_conversation(
         knowledge=knowledge,
         fm_portfolio=fm_portfolio,
         assisted_sale=fm_portfolio and (product not in portfolio.SELLABLE or not offer_rows),
+        fm_managed_web=(
+            locked["channel"] == "web" and managed_web_site(pilot_settings, tenant_id) is not None
+        ),
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

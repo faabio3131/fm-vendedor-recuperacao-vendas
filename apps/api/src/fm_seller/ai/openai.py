@@ -203,7 +203,11 @@ class OpenAIModel:
         return result
 
     def reply(self, ctx: AiContext) -> AiReply:
-        if not ctx.fm_portfolio or not ctx.history or ctx.history[-1][0] != "customer":
+        if (
+            not (ctx.fm_portfolio or ctx.fm_managed_web)
+            or not ctx.history
+            or ctx.history[-1][0] != "customer"
+        ):
             raise AiModelError("OpenAI reserve requires institutional customer scope")
         projected = replace(
             ctx,

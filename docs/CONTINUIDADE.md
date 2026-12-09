@@ -174,3 +174,16 @@ testes reais da seção 4 de `docs/LANCAMENTO_MVP.md`.
 - Nunca declarar sucesso sem verificação; marcar como "não confirmado" o que não foi visto com conta real.
 - Cada PR só entra no `main` com o CI verde e com a aprovação do Fábio (nos prompts mestres, a autorização dele
   para o merge está escrita no próprio prompt).
+
+### Checkpoint — conhecimentos e canais FM (09/12/2026)
+
+READ ONLY Contabo: FM 12/6, NFCore 23/4, Iron Fit 23/8, Kordena 21/2
+(conhecimentos/ofertas); institucional 95/11, 81 projeções e 14 originais
+AV. Todos ativos. Gemini configurado, reserva OpenAI e V2 desligadas.
+Não reconstruir ou importar cegamente: as bases estão preservadas.
+Correção de correspondência exata, projeção AV e reserva para sites
+oficiais (mapa e origem específicos, opt-in). Preservar demais tenants,
+schema, histórico e contratos. CI #643: 1504 PASS/1 falha da asserção
+Dockerfile; ajuste para COPY --chmod=0444 e regressões direcionadas.
+Nova CI e homologação dos sites/WhatsApp ainda necessárias; usar planner
+A02 existente para mapping FM, com aprovação. Sem merge/deploy.

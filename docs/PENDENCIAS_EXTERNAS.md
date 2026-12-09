@@ -140,3 +140,14 @@ antes de abrir para clientes.
   - Preços consultados em 07/10/2026 (por 1 milhão de tokens, entrada e saída): Gemini 3.8 Flash US$ 0,75 e 3,75 (preço promocional até 31/12/2026; de 01/01/2027 sobe para US$ 1,50 e 7,50); Gemini 3.1 Flash-Lite US$ 0,25 e 1,50; Gemini 3.5 Flash-Lite US$ 0,30 e 2,50; GPT-5.6 Luna US$ 0,20 e 1,20 (preço de terceiros: a página oficial da OpenAI bloqueou a consulta; conferir antes de decidir). Estimativa por 1.000 respostas (2.000 tokens de entrada e 300 de saída, suposição): 3.8 Flash cerca de US$ 2,60; Luna cerca de US$ 0,76.
   - **Não usar o Gemini 2.5 Flash-Lite**: desligamento anunciado para 16/10/2026 na API de desenvolvedor (20/10 na Vertex), com relatos de 404 desde julho.
   - Decisão por qualidade, não só preço: o `ai-eval` mede segurança e obediência (preço ou link inventado, opt-out, passar para uma pessoa), não poder de venda. Plano: rodar o `ai-eval` em 3.8 Flash, 3.1 Flash-Lite e Luna, e uma pessoa ler conversas lado a lado. Decidir antes de 31/12/2026.
+
+### Checkpoint sites FM — 09/12/2026
+
+Bases reais conferidas sem escrita: FM 12, NFCore 23, Iron Fit 23,
+Kordena 21, institucional 95 (14 originais AV + 81 projeções).
+Reutilização em código, sem recadastro, com escopo e autoridades
+existentes. Falta nova CI, configuração governada das duas credenciais
+(não copiar do cadastro legado), homologação do fallback com chamadas
+limitadas e dos quatro sites com sessões sintéticas, reconciliação A02
+do mapping FM antes de ativar V2 Web, e WhatsApp dedicado. Não alterar
+produção até os gates e autorizações. F09 independente ao final.

@@ -200,3 +200,18 @@ def test_openai_smoke_real_adapter_contract(
     report = capsys.readouterr().out
     assert KEY not in report and GOOD["reply_text"] not in report
     assert ("RESULTADO: OK" in report) is available
+
+
+def test_official_web_uses_reserve_without_institutional_portfolio_prompt() -> None:
+    primary = Server(httpx.Response(503))
+    second = Server(response({"text": "Atendimento conforme configuração.", "handoff": False}))
+    ctx = replace(
+        CTX,
+        fm_portfolio=False,
+        fm_managed_web=True,
+        knowledge=(("Como funciona?", "Atendimento conforme configuração."),),
+    )
+    reply = chain(primary, second).reply(ctx)
+    assert reply.text == "Atendimento conforme configuração."
+    prompt = json.dumps(second.request(), ensure_ascii=False)
+    assert "Atendimento conforme configuração." in prompt and "FM_NEEDS" not in prompt

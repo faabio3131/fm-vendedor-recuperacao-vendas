@@ -19,6 +19,7 @@ from fm_seller.ai.fm_cognition import (
     FmTurn,
     parse_fm_provider_response,
     resolve_catalogue_price,
+    resolve_registered_knowledge,
     run_fm_cognition,
 )
 from fm_seller.ai.gemini import RESPONSE_SCHEMA, GeminiModel
@@ -784,3 +785,25 @@ def test_v2_counts_each_transport_attempt_without_inventing_usage(
     assert contexts[0]["transport_attempts"] == 3
     assert contexts[0]["usage_unreported_attempts"] == 2
     assert "sensitive-placeholder" not in str(contexts)
+
+
+def test_registered_knowledge_reuses_legacy_av_and_respects_scope() -> None:
+    knowledge = (
+        ("O que é o AtendeVendeIA e o que ele faz?", "Atendimento conforme configuração."),
+        ("FMPORTFOLIO:NFCore | O que é o NFCore?", "Plataforma de inteligência fiscal."),
+        ("TENANT_OTHER | Privado", "other-tenant-secret"),
+        ("FMPORTFOLIO:Kordena | O que é a Kordena?", "Veja https://bad.example."),
+    )
+    for question, expected in (
+        (knowledge[0][0], knowledge[0][1]),
+        ("O que e o NFCore?", knowledge[1][1]),
+    ):
+        result = resolve_registered_knowledge(turn(question, knowledge=knowledge))
+        assert result is not None and result.governed.final_text == expected
+        assert (result.attempts, result.tokens_in, result.tokens_out) == (0, 0, 0)
+    assert resolve_registered_knowledge(turn("O que é a Kordena?", knowledge=knowledge)) is None
+    assert resolve_registered_knowledge(turn("Privado", knowledge=knowledge)) is None
+    server = Server(ok())
+    run_fm_cognition(server.model(), turn("Explique o AtendeVendeIA", knowledge=knowledge))
+    projected = json.dumps(server.projected(), ensure_ascii=False)
+    assert knowledge[0][1] in projected and "other-tenant-secret" not in projected
