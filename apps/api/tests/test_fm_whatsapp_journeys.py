@@ -169,7 +169,8 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             process()
             assert "https://pay.cakto.com.br/test-Growth-anual" in send()
         elif scenario in ("nfcore", "kordena"):
-            inbound("Quais os valores do " + ("NFCore" if scenario == "nfcore" else "Kordena") + "?")
+            product = "NFCore" if scenario == "nfcore" else "Kordena"
+            inbound(f"Quais os valores do {product}?")
             process()
             body = send()
             assert "não está disponível para contratação" in body and "https://" not in body
@@ -189,6 +190,4 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         if scenario == "human":
             assert detail.json()["status"] == "human"
         assert client.get(f"/v1/inbox/{other_conv}").status_code == 404
-    assert env.sql(
-        "SELECT count(*) FROM messages WHERE tenant_id=%s", (other,)
-    ) == [(0,)]
+    assert env.sql("SELECT count(*) FROM messages WHERE tenant_id=%s", (other,)) == [(0,)]

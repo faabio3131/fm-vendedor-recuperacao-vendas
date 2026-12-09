@@ -327,6 +327,18 @@ interpretado pelo webhook de produção como atendimento manual. Não executar.
 Não mudar produção, não desativar proteções e não comprar recursos.
 Gate 0 NO-GO.
 
+### Correção de lint das jornadas F06 — 08/12/2026
+
+A [CI 48200532257](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48200532257)
+no SHA `24d9fff9ff02e8c513bc915f1ab9d11430a6b4db` interrompeu o job API em Ruff E501, linha 172 de
+`tests/test_fm_whatsapp_journeys.py`: 101 caracteres para o limite de 100.
+Web e auditoria de dependências 48200532253 passaram; Pytest e E2E não foram
+executados nesse SHA. A correção separa o nome do produto da interpolação
+da pergunta e normaliza a formatação da asserção final, sem alterar
+as entradas, os sete cenários, as asserções ou a implementação de produção.
+Novo HEAD requer CI integral. F06 real continua pendente; não declarar
+os sete cenários aprovados até os resultados oficiais. Gate 0 NO-GO.
+
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
