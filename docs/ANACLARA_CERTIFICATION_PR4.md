@@ -136,6 +136,33 @@ formatação da seleção do adaptador no teste, com if/else equivalente;
 nenhuma asserção removida ou alterada. Nova CI integral obrigatória.
 Gate 0 NO-GO; sem merge, deploy ou chamadas reais.
 
+### F10 — falha de exclusão de sessões descoberta em restauração off-host real (09/12/2026)
+
+CI #636 no SHA 3634f351: 1494 API + 96 E2E PASS, auditoria e NPM PASS.
+O ensaio off-host autorizado reutilizou o dump protegido previamente verificado
+de 08/12. Cifra AGE na origem, transferência autenticada, manifesto e digest
+cifrado conferidos, digest do fluxo decifrado igual ao original. PostgreSQL
+16.15 separado no Windows, 32 migrations (última 0032_clean_contact_names.sql)
+e RLS forçada PASS. A restauração física ocorreu; o aceite falhou porque
+sessions não estava vazia. Ambiente temporário encerrado e removido.
+A evidência local anterior não prova exclusão de sessões e não pode ser
+reutilizada como certificação F10. A cópia cifrada permanece protegida e
+não deve ser usada como candidata de release; nenhum dado de sessão,
+credencial ou caminho privado foi publicado.
+
+Causa de engenharia: FORCE RLS não restringe papéis superuser/BYPASSRLS.
+Confiar apenas nas políticas para excluir sessões do dump é insuficiente.
+Correção candidata nos dois caminhos ativos: pg_dump com
+--exclude-table-data=public.sessions; rejeição de entrada TABLE DATA para
+sessions no TOC antes da restauração, inclusive ao reutilizar marcador
+antigo do executor; verificação de tabela restaurada vazia. Regressões
+com sessão sintética existente e arquivo legado rejeitado antes de
+mutação; ensaio offsite cifrado e testes do executor estendidos.
+Nova CI exigida. Instalação governada do executor corrigido e novo
+backup/restore real ainda pendentes; nenhuma mudança no banco ou
+serviços de produção, nem revogação de sessões, foi efetuada.
+F10 e Gate 0 permanecem NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
@@ -149,7 +176,7 @@ Gate 0 NO-GO; sem merge, deploy ou chamadas reais.
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
 | F08 — CI cumulativa | CI #634 PASS NO CHECKPOINT ANTERIOR; NOVA CI PENDENTE | CI 48226890224: 1488 API + 96 E2E PASS, auditoria e NPM PASS. Exigir CI própria dos novos ensaios V2 e diagnóstico OpenAI. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
-| F10 — Lançamento | BACKUP/RESTORE LOCAL PASS; OFFSITE PENDENTE | Prova real local em 08/12; falta offsite cifrado e recuperação off-host, preflight, rollback, autorizações por SHA. Gate 0 NO-GO. |
+| F10 — Lançamento | OFFSITE RESTAURADO; CERTIFICAÇÃO REPROVADA | Cifra, SHA-256, PostgreSQL 16.15, 32 migrations e RLS PASS; sessions não vazia. Exigir backup novo sem dados de sessões, CI, executor corrigido e restauração off-host integral. Gate 0 NO-GO. |
 
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
 sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01

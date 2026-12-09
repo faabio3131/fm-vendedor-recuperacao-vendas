@@ -22,7 +22,14 @@ literal e diagnóstico sintético OpenAI exigem CI própria. CI #635 falhou
 no Ruff E501 (linha de 101 caracteres); corrigida a formatação do teste,
 sem mudar as asserções. Confirmar nova CI integral. O cadastro ai_model
 não ativa a reserva institucional. Diagnóstico pago exige autorização.
-Depois, F10 offsite e homologação real controlada quando disponível.
+CI #636 no SHA 3634f351: 1494 API + 96 E2E PASS. Prioridade atual F10:
+backup cifrado recuperado fora do VPS; PostgreSQL 16.15, 32 migrations
+e RLS PASS, mas sessão restaurada indevidamente. Certificação FAIL.
+Correção dos dois caminhos ativos para exclusão explícita de dados de
+sessions e validação do TOC publicada nesta candidata; exigir nova CI,
+executor corrigido governado e novo ensaio real. Não reutilizar a
+evidência local anterior como prova de exclusão. Ver matriz oficial.
+Depois, homologação real controlada quando disponível.
 Por decisão do Diretor, certificação independente F09 somente ao final da
 construção; não dispensa gate antes de release. Gate 0 NO-GO.
 

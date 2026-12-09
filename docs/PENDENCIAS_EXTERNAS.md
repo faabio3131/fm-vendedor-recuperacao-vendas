@@ -71,6 +71,15 @@ reconciliação da AnaClara.
 | C5 | Cadastrar ofertas (preço e link https) | PENDENTE por cliente | Sem ofertas ativas o vendedor IA passa a conversa para uma pessoa |
 | C6 | Messenger e Instagram: página do Facebook e conta profissional do Instagram ligadas ao app Meta; ID, token de acesso e segredo do app cadastrados na central de conexões; URL de callback e token de verificação colados na Meta | PENDENTE por cliente | Permissões de mensagens e a revisão do app pela Meta podem ser exigidas fora do modo de teste: **a verificar**. Envio real exige `FM_WHATSAPP_LIVE` |
 
+## F10 — recuperação off-host, 09/12/2026
+
+Ensaio real: transporte cifrado, checksums, 32 migrations e RLS aprovados.
+Aceite reprovado por dados de sessions no arquivo legado; banco temporário
+eliminado. Correção candidata dos caminhos ativos, CI própria pendente.
+Novo backup com exclusão explícita, validação do executor e recuperação
+isolada integral ainda exigidos. Não reutilizar o arquivo anterior como
+backup certificado nem divulgar seu conteúdo. Nenhuma mudança de produção.
+
 ## Testes que só podem ser feitos com as contas
 
 1. WhatsApp real: handshake do webhook, assinatura, mensagem recebida, resposta, status de entrega, "SAIR"; **teste da conexão** (token, número, conta) e **envio de texto e de template** (formato do corpo conferido contra a resposta real).

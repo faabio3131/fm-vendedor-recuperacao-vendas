@@ -12,6 +12,7 @@ echo sessions
 STUB
 cat >"$root/bin/pg_dump" <<'STUB'
 #!/usr/bin/env bash
+[[ " $* " == *' --exclude-table-data=public.sessions '* ]] || exit 14
 while (( $# )); do
   if [[ "$1" == "--file" ]]; then
     shift

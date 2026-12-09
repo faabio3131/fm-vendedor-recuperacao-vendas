@@ -352,17 +352,44 @@ def scratch_db() -> Iterator[str]:
     drop_db(name)
 
 
+def seed_backup_session(env: Env) -> str:
+    """Create a synthetic session visible to its user, not just a policy definition."""
+    identity = uuid.uuid4()
+    with psycopg.connect(env.admin_url) as conn:
+        conn.execute("SELECT set_config('app.system', 'on', true)")
+        conn.execute(
+            "INSERT INTO users (id, google_sub, email) VALUES (%s, %s, %s)",
+            (identity, f"backup-{identity}", unique_email("backup")),
+        )
+        conn.execute("SELECT set_config('app.user_id', %s, true)", (str(identity),))
+        conn.execute(
+            "INSERT INTO sessions (user_id, token_hash, expires_at) "
+            "VALUES (%s, %s, now() + interval '1 hour')",
+            (identity, f"synthetic-{identity}"),
+        )
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
+    return str(identity)
+
+
 @needs_pg_tools
 def test_backup_and_restore_roundtrip_keeps_data_and_rls(
     ops: tuple[Env, Database], scratch_db: str, tmp_path: Path
 ) -> None:
     env, db = ops
     open_case_with_steps(env, db)
+    seed_backup_session(env)
     done = run_script("backup.sh", str(tmp_path), FM_DATABASE_ADMIN_URL=env.admin_url)
     assert done.returncode == 0, done.stderr
     dumps = list(tmp_path.glob("fm_seller_*.dump"))
     assert len(dumps) == 1
     assert oct(dumps[0].stat().st_mode & 0o777) == "0o600"
+    pg_restore = shutil.which("pg_restore")
+    assert pg_restore
+    toc = subprocess.run(  # noqa: S603
+        [pg_restore, "--list", str(dumps[0])], check=True, capture_output=True, text=True
+    ).stdout
+    assert "TABLE public sessions " in toc
+    assert "TABLE DATA public sessions " not in toc
 
     res = run_script(
         "restore_check.sh",
@@ -374,6 +401,42 @@ def test_backup_and_restore_roundtrip_keeps_data_and_rls(
     assert "OK: restauração verificada." in res.stdout
     assert "recovery_cases=1" in res.stdout and "tenants=1" in res.stdout
     assert "RLS ativada e forçada" in res.stdout
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
+
+
+@needs_pg_tools
+def test_restore_rejects_legacy_session_archive_before_mutation(
+    ops: tuple[Env, Database], scratch_db: str, tmp_path: Path
+) -> None:
+    env, db = ops
+    open_case_with_steps(env, db)
+    user_id = seed_backup_session(env)
+    pg_dump = shutil.which("pg_dump")
+    pg_restore = shutil.which("pg_restore")
+    assert pg_dump and pg_restore
+    legacy = tmp_path / "legacy.dump"
+    dump = subprocess.run(  # noqa: S603
+        [
+            pg_dump, "--format=custom", "--no-owner", "--enable-row-security",
+            "--file", str(legacy), env.admin_url,
+        ],
+        env={**os.environ, "PGOPTIONS": f"-c app.system=on -c app.user_id={user_id}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dump.returncode == 0, dump.stderr
+    toc = subprocess.run(  # noqa: S603
+        [pg_restore, "--list", str(legacy)], check=True, capture_output=True, text=True
+    ).stdout
+    assert "TABLE DATA public sessions " in toc
+    result = run_script("restore_check.sh", str(legacy), RESTORE_DATABASE_URL=scratch_db)
+    assert result.returncode == 1 and "dados de sessions" in result.stderr
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+        ).fetchone() == (0,)
 
 
 @needs_pg_tools
@@ -388,6 +451,7 @@ def test_encrypted_offsite_roundtrip_real_tools(
     """Real age/rclone/PostgreSQL; only synthetic data and local disposable storage."""
     env, db = ops
     open_case_with_steps(env, db)
+    seed_backup_session(env)
     keygen = shutil.which("age-keygen")
     bash = shutil.which("bash")
     assert keygen and bash
@@ -451,6 +515,8 @@ def test_encrypted_offsite_roundtrip_real_tools(
     assert "encrypted offsite backup restored and verified" in restored.stdout
     assert "recovery_cases=1" in restored.stdout and "tenants=1" in restored.stdout
     assert "RLS ativada e forçada" in restored.stdout
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
 
 
 @needs_pg_tools

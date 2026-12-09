@@ -79,16 +79,24 @@ perform_backup_restore() (
   echo "Creating RLS-safe production backup (protected host only; session rows excluded)."
   docker exec -e PGOPTIONS='-c app.system=on' "$db" \
     pg_dump -U fm_owner -d "$db_name" --format=custom --no-owner \
-      --enable-row-security > "$backup"
+      --enable-row-security --exclude-table-data=public.sessions > "$backup"
   [[ -s "$backup" ]] || { echo "Empty backup" >&2; exit 1; }
   toc="$(docker exec -i "$db" pg_restore --list < "$backup")"
   [[ "$toc" == *"TABLE public schema_migrations"* ]] || { echo "Backup missing schema_migrations" >&2; exit 1; }
+  if grep -Eq '(^|[[:space:]])TABLE DATA public sessions([[:space:]]|$)' <<<"$toc"; then
+    echo "Backup contains session data; refusing restoration" >&2
+    exit 1
+  fi
   docker exec "$db" psql -X -U fm_owner -d postgres -v ON_ERROR_STOP=1 \
     -c "CREATE DATABASE $testdb" >/dev/null
   restore_created=1
   docker exec -i -e PGOPTIONS='-c app.system=on' "$db" \
     pg_restore -U fm_owner --exit-on-error --no-owner --enable-row-security \
     --dbname "$testdb" < "$backup" >/dev/null
+  local restored_sessions
+  restored_sessions="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -Atc \
+    'SELECT count(*) FROM public.sessions')"
+  [[ "$restored_sessions" == "0" ]] || { echo "Restored sessions must be empty" >&2; exit 1; }
   bad_rls="$(backup_invariant_sql | docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -At)"
   [[ -z "$bad_rls" ]] || { echo "RLS invariant failed after restore" >&2; exit 1; }
   restored_last="$(docker exec "$db" psql -X -v ON_ERROR_STOP=1 -U fm_owner -d "$testdb" -Atc \
@@ -137,6 +145,13 @@ if [[ "$mode" == "backup-restore" ]]; then
     [[ "$recorded" =~ ^[0-9a-f]{64}$ && "$(sha256sum "$backup" | cut -d ' ' -f 1)" == "$recorded" ]] || {
       echo "Existing backup evidence checksum mismatch" >&2; exit 1;
     }
+    # An old checksum marker alone is not sufficient evidence of session exclusion.
+    existing_toc="$(docker exec -i "$db" pg_restore --list < "$backup")"
+    [[ "$existing_toc" == *"TABLE public schema_migrations"* ]] || exit 1
+    if grep -Eq '(^|[[:space:]])TABLE DATA public sessions([[:space:]]|$)' <<<"$existing_toc"; then
+      echo "Existing backup contains session data; create a new certified backup" >&2
+      exit 1
+    fi
     echo "BACKUP_RESTORE_ALREADY_VERIFIED:$sha sha256=$recorded"
     exit 0
   fi
