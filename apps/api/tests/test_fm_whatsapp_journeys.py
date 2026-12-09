@@ -126,15 +126,16 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert fake.sent[-1]["number"] == s.phone
             assert s.replies()[-1][2] == "sent"
             if receipt:
+                receipt_data = {"keyId": provider_id, "status": "READ"}
                 event = {
                     "event": "messages.update",
                     "instance": instance,
-                    "data": {"keyId": provider_id, "status": "READ"},
+                    "data": receipt_data,
                 }
                 assert client.post(path, json=event).status_code == 401
                 assert client.post(path, json=event, headers=headers).status_code == 200
                 assert client.post(path, json=event, headers=headers).status_code == 200
-                event["data"]["status"] = "SERVER_ACK"
+                receipt_data["status"] = "SERVER_ACK"
                 assert client.post(path, json=event, headers=headers).status_code == 200
                 assert s.replies()[-1][2] == "read"
             assert flush_outbox(db, env.box, sender).sent == 0

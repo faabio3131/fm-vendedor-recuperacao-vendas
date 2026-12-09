@@ -339,6 +339,19 @@ as entradas, os sete cenários, as asserções ou a implementação de produçã
 Novo HEAD requer CI integral. F06 real continua pendente; não declarar
 os sete cenários aprovados até os resultados oficiais. Gate 0 NO-GO.
 
+### Correção de tipagem do recibo F06 — 08/12/2026
+
+[CI 48212669585](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48212669585)
+no SHA `f4c27bdc2313b80801db4f87cc06892a270ce903`: Ruff PASS e Web PASS; mypy strict reprovou
+na linha 137 de `tests/test_fm_whatsapp_journeys.py` (Collection[str]
+não permite atribuição indexada). Pytest e E2E não executados.
+O dicionário do recibo foi separado em variável com tipo inferido
+dict[str, str], preservando a estrutura JSON e a sequência READ, replay,
+SERVER_ACK atrasado e confirmação de monotonicidade. Sem casts adicionais,
+type: ignore ou relaxamento de regras. Não altera código de produção.
+Novo SHA exige nova CI integral; os sete testes continuam pendentes.
+Gate 0 NO-GO; nenhum envio real ou deploy.
+
 ## Descoberta dos widgets — histórico de 07/12 (main anterior às candidatas)
 
 O runbook histórico indica quatro repositórios. Leitura de main em 07/12/2026:
