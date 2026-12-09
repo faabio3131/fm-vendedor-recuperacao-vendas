@@ -198,7 +198,9 @@ def ask(
 
 
 @pytest.mark.parametrize("catalogue_matches", [True, False])
-def test_legacy_current_plan_price_overrides_stale_nfcore(s: Setup, catalogue_matches: bool) -> None:
+def test_legacy_current_plan_price_overrides_stale_nfcore(
+    s: Setup, catalogue_matches: bool
+) -> None:
     cfg = s.cfg(institutional_cognition_v2_enabled=False)
     model = SimulatedAiModel(forced=AiReply("Resposta que não deve ser utilizada."))
     s.incoming("Quais os valores do NFCore?")
