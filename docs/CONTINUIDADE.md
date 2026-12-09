@@ -41,6 +41,29 @@ matriz. Não ativar flags ou enviar mensagens de teste sem autorização especí
 Consultar `docs/CONTABO_PRODUCTION_PULL.md` e os procedimentos governados atuais,
 não presumir que os planos antigos de Render ou Hetzner continuam vigentes.
 
+## Acesso administrativo Contabo — procedimento de continuidade (09/12/2026)
+
+O Diretor determinou preservar o comando de SSH utilizado em 08/12, sem
+improvisar outro acesso. O comando exato e o hostname esperado estão no documento
+operacional privado `ATENDEVENDEIA_ACESSO_CONTABO.md`, em
+`%USERPROFILE%\Documents\FM Tecnologia\DOCS` no Windows do Diretor.
+Arquivo criado e linha exata verificada pelo Desktop Commander em 09/12.
+Não publicar endereço real, senha ou conteúdo de chave privada no GitHub.
+
+- Usar Windows PowerShell/Terminal, SSH na porta 22 e identidade administrativa
+  existente, com `ConnectTimeout=10`, `StrictHostKeyChecking=yes` e
+  `IdentitiesOnly=yes`. Não misturar identidades de outros SaaS.
+- Se aparecer `Enter passphrase for key`, o Diretor informa a passphrase da chave
+  local diretamente no terminal; se aparecer solicitação de password do usuário
+  root, trata-se da senha root. Nunca solicitar credenciais no chat.
+- Confirmar o hostname contra o documento privado antes de qualquer operação.
+  A nova autenticação em 09/12 ainda não foi confirmada; recusa de autenticação
+  não autoriza recriar chave, desabilitar verificação de host ou alterar firewall.
+- F10: primeiro recuperar acesso, depois verificar destino de backup cifrado
+  off-host e PostgreSQL de recuperação isolado. O Diretor informou possuir
+  backup automático Contabo contratado; não restaurar sobre o VPS em produção
+  para obter evidência. Sem transferir dados reais a destinos não verificados.
+
 ## Conversa de origem (cloud)
 
 Link da sessão do Engenheiro Sênior que construiu os Blocos 1 a 10C:
