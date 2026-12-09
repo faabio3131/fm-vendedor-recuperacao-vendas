@@ -75,7 +75,8 @@ reconciliação da AnaClara.
 
 Ensaio real: transporte cifrado, checksums, 32 migrations e RLS aprovados.
 Aceite reprovado por dados de sessions no arquivo legado; banco temporário
-eliminado. Correção candidata dos caminhos ativos, CI própria pendente.
+eliminado. Correção candidata dos caminhos ativos; CI #638 reprovada
+apenas na formatação Ruff, corrigida sem alterar os testes. Nova CI pendente.
 Novo backup com exclusão explícita, validação do executor e recuperação
 isolada integral ainda exigidos. Não reutilizar o arquivo anterior como
 backup certificado nem divulgar seu conteúdo. Nenhuma mudança de produção.

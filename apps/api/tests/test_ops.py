@@ -418,8 +418,13 @@ def test_restore_rejects_legacy_session_archive_before_mutation(
     legacy = tmp_path / "legacy.dump"
     dump = subprocess.run(  # noqa: S603
         [
-            pg_dump, "--format=custom", "--no-owner", "--enable-row-security",
-            "--file", str(legacy), env.admin_url,
+            pg_dump,
+            "--format=custom",
+            "--no-owner",
+            "--enable-row-security",
+            "--file",
+            str(legacy),
+            env.admin_url,
         ],
         env={**os.environ, "PGOPTIONS": f"-c app.system=on -c app.user_id={user_id}"},
         capture_output=True,

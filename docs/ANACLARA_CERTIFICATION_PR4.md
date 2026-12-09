@@ -163,6 +163,17 @@ backup/restore real ainda pendentes; nenhuma mudança no banco ou
 serviços de produção, nem revogação de sessões, foi efetuada.
 F10 e Gate 0 permanecem NO-GO.
 
+### Checkpoint CI #638 — 09/12/2026
+
+CI [#638](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48302170290)
+no SHA 692d0f79c533cb0dca5ddf6658a24f11d69a8787:
+Ruff check PASS; Ruff format FAIL exclusivamente em tests/test_ops.py:421,
+lista de argumentos de pg_dump. Web, dependências, isolamento NPM e contrato
+do executor Contabo PASS; operação release corretamente ignorada.
+Mypy, Pytest e E2E não executados. Aplicada a formatação exata indicada no
+log do Ruff 0.17.6; nenhuma asserção, argumento ou política alterados.
+Exigir nova CI integral. F10 e Gate 0 NO-GO; sem instalação, backup novo ou deploy.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
