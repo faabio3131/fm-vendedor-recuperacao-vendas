@@ -78,6 +78,27 @@ CI #632 falhou no Ruff format de commercial_authority.py; formatação corrigida
 neste checkpoint. Novos testes simulados de ambos os provedores; exigir CI
 integral do novo SHA antes de avançar. Gate 0 continua NO-GO.
 
+### Checkpoint de segurança da reserva OpenAI — 09/12/2026
+
+CI #633 (48225836215, SHA b99f1f32d1cb6da6bb9201983663b23c96507753):
+Ruff, mypy, Web, auditoria de dependências e isolamento NPM PASS;
+Pytest 1485 PASS, 1 FAIL; E2E não executado. A allowlist exata de módulos
+de rede detectou o novo adaptador ai/openai.py. Revisão do adaptador:
+destino HTTPS fixo api.openai.com/v1/chat/completions, sem redirects,
+sem proxy de ambiente, sem URL configurável por tenant, chave apenas
+no cabeçalho, ativação opt-in. Atualizada somente a entrada explícita
+da allowlist; acrescentadas regressões de redirect e destino fixo.
+Não alterar o detector nem remover as outras exigências de segurança.
+Nova CI obrigatória; nenhuma certificação real ou deploy.
+
+O cadastro legado de Modelo de IA próprio (ai_model / ai.custom_key)
+continua separado da configuração FM_AI_OPENAI_* do provedor institucional.
+Salvar a chave nesse cadastro não habilita o fallback nem comprova a
+conexão. O testador de produção permanece honestamente não disponível
+para esse cadastro; não marcar conexão como confirmada sem integração real.
+Não copiar credenciais entre autoridades, nem registrar valores ou
+identificadores privados. Gate 0 NO-GO.
+
 ### Ordem de execução e matriz de aceite
 
 | Etapa | Situação | Critério de fechamento e próxima ação |

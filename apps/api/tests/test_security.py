@@ -310,6 +310,7 @@ def test_only_known_modules_call_out_to_the_network() -> None:
     }
     assert found == {
         "ai/gemini.py",  # base FM_AI_BASE_URL, da plataforma
+        "ai/openai.py",  # HTTPS fixo da OpenAI; sem redirects, proxy de ambiente ou URL do tenant
         "auth/google.py",  # certificados do Google, endereço fixo
         "channels/meta_api.py",  # FM_META_GRAPH_BASE, da plataforma
         "channels/evolution.py",  # Evolution HTTPS e chave da plataforma (ADR-0006)

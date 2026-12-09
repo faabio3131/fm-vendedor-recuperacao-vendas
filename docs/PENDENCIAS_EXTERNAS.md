@@ -26,6 +26,9 @@ identificação do plano Essencial. Correção interna no backend #172: CI #630
 falhou no mypy antes dos testes; nova CI integral e reteste real ainda exigidos.
 CI #631 verde no checkpoint da correção de preços; CI #632 falhou no Ruff format.
 A reserva OpenAI foi autorizada como segunda opção de texto institucional.
+CI #633: 1485 PASS, 1 FAIL na allowlist de rede; E2E não executado.
+Nova candidata inclui entrada específica revisada e regressões de destino fixo.
+Cadastro ai_model não ativa o provedor institucional.
 Faltam CI do novo checkpoint, modelo/chave real, crédito, privacidade e orçamento
 aprovados e homologação controlada dos dois fornecedores. Nova regressão real de
 seleção contextual de opções jurídicas: correção candidata, nova CI e reteste

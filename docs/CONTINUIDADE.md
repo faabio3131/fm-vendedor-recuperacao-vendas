@@ -16,7 +16,10 @@ apenas para homologação controlada; os dois commits recuperados do Work
 foram publicados nas branches das PRs #172 e #32. Não reconstruir.
 O próximo bloco deve seguir a ordem de fechamento dos achados registrada
 na matriz, com checkpoints publicados, CI por SHA e evidência real separada.
-Prioridade imediata: F06/A03 e F08; concluir CI da regressão contextual e da
+Prioridade imediata: F06/A03 e F08; CI #633: 1485 PASS, 1 FAIL na allowlist
+exata de rede. Adaptador OpenAI revisado; entrada específica e regressões de
+redirect/destino fixo acrescentadas; nova CI obrigatória. O cadastro ai_model
+não ativa a reserva institucional. Concluir CI da regressão contextual e da
 reserva OpenAI autorizada pelo Diretor, sem ativação paga. Ver checkpoint na matriz.
 Nova regressão de seleção de opções no
 atendimento jurídico legado. CI #631 verde para o checkpoint anterior, não

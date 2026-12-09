@@ -78,6 +78,27 @@ def test_outage_uses_reserve_and_same_governance(status: int) -> None:
     assert "null" in schema["schema"]["properties"]["selected_plan_key"]["type"]
 
 
+def test_redirect_cannot_forward_secret_to_another_host() -> None:
+    server = Server(
+        httpx.Response(307, headers={"Location": "https://untrusted.example.test/collect"})
+    )
+    result = reserve(server).reply_fm(FmModelContext("{}", ()))
+    assert result.problem == "invalid_model_contract"
+    assert len(server.requests) == 1
+    assert str(server.requests[0].url) == "https://api.openai.com/v1/chat/completions"
+
+
+def test_model_identifier_cannot_change_network_destination() -> None:
+    server = Server(response(GOOD))
+    model = OpenAIModel(
+        KEY, model="https://untrusted.example.test", transport=httpx.MockTransport(server)
+    )
+    result = model.reply_fm(FmModelContext("{}", ()))
+    assert result.output is not None
+    assert len(server.requests) == 1
+    assert str(server.requests[0].url) == "https://api.openai.com/v1/chat/completions"
+
+
 def test_contract_rejection_does_not_switch_provider() -> None:
     primary = Server(ok({**GOOD, "commercial_action": "invalid"}), ok())
     second = Server()
