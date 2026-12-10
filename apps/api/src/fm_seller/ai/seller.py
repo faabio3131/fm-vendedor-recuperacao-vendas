@@ -79,6 +79,8 @@ _HUMAN_COMMAND = re.compile(
 )
 _HUMAN_SHORT = re.compile(r"^(?:atendimento humano|" + _HUMAN_TARGET + r")(?: por favor)?$")
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
+KORDENA_PERIOD_QUESTION = "Qual periodicidade do Kordena você prefere: mensal ou anual?"
+_KORDENA_PERIOD_QUESTION_NORM = normalize(KORDENA_PERIOD_QUESTION).strip("?!., ")
 FM_TECHNICAL_FALLBACK = (
     "Não consegui consultar essa informação agora. "
     "Pode tentar novamente ou pedir atendimento humano?"
@@ -755,6 +757,14 @@ def close_sale_reply(
         or ((strict_iron or strict_kordena) and "link" in words)
     )
     offered = "enviar o link" in prev or "envie o link" in prev
+    # Bare period answer to the delivered Kordena checkout clarification.
+    kordena_period = (
+        strict_kordena
+        and _KORDENA_PERIOD_QUESTION_NORM in prev
+        and short in {"mensal", "anual", "o mensal", "o anual", "plano mensal", "plano anual"}
+    )
+    if kordena_period:
+        wants = True
     if not wants and not (offered and short in _CHECKOUT_YES | _CHOOSE_OFFER):
         return None
     usable = [
@@ -809,7 +819,7 @@ def close_sale_reply(
     if strict_kordena:
         if not usable:
             return portfolio.sale_blocked("Kordena")
-        return "Qual periodicidade do Kordena você prefere: mensal ou anual?"
+        return KORDENA_PERIOD_QUESTION
     names = [str(o["name"]) for o in usable]
     if len(names) >= 2:
         return "Ótimo! Qual você quer levar: " + ", ".join(names[:-1]) + f" ou {names[-1]}?"

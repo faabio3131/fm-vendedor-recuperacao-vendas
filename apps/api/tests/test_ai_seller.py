@@ -590,10 +590,15 @@ def test_fm_portfolio_legacy_sells_kordena_by_period(s: Setup, db: Database) -> 
     model = UnavailableAiModel()
     for question, expected, forbidden in (
         ("Manda o link do Kordena", "mensal ou anual", "pay.cakto.com.br"),
-        ("Manda o link do Kordena anual", "kordena-anual", "kordena-mensal"),
+        ("anual", "kordena-anual", "kordena-mensal"),
+        ("Manda o link do Kordena mensal", "kordena-mensal", "kordena-anual"),
     ):
         s.say(question)
         assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
         answer = s.outbound()[-1][1]
         assert expected in answer
         assert forbidden not in answer
+        # The period answer only binds to a reply the provider actually sent.
+        s.env.sql(
+            "UPDATE messages SET status='sent' WHERE tenant_id=%s AND direction='out'", (s.tid,)
+        )
