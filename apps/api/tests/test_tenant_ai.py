@@ -251,3 +251,12 @@ def test_iron_fit_tier_follows_the_number_of_students() -> None:
     # Not about a gym or Iron Fit: leave it to the normal flow.
     assert resolve_iron_tier(turn("Minha escola de inglês tem 280 alunos")) is None
     assert resolve_iron_tier(turn("O Kordena serve para 280 alunos?")) is None
+    # A substantive request keeps going to the governed flow.
+    assert (
+        resolve_iron_tier(
+            turn("Tenho uma academia com 280 alunos e quero o Iron Fit Growth anual, manda o link")
+        )
+        is None
+    )
+    assert resolve_iron_tier(turn("Tenho academia com 280 alunos, tem controle de acesso?")) is None
+    assert resolve_iron_tier(turn("Tenho uma academia com 280 alunos")) is not None

@@ -274,3 +274,14 @@ em falha de provedor. Modelo padrão `gpt-6-luna` (campo opcional "Modelo" no pa
 HTTP 200 e resposta válida. Falha de provedor gera mensagem honesta de instabilidade
 (na segunda vez oferece atendimento humano) em vez da pergunta genérica. Escopo do teste:
 sintético (MockTransport); chamada real em produção ainda não comprovada.
+
+### Bateria real de 10/12 e correções da PR #177 (10/12/2026)
+
+Produção `f1b1c3f`: o Diretor testou 15 perguntas no WhatsApp da FM (real). A IA
+responde com a chave do painel. Falhas: receita de bolo respondida, Pix caindo na
+contingência, respostas longas com ressalvas, 280 alunos sem indicação de plano,
+silêncio nas perguntas 13 a 15 (limite de 10 respostas/hora com adiamento mudo) e
+áudio sem resposta (transcrição depende do Gemini, sem crédito). Decisão do Diretor:
+juntar as correções e fazer uma única promoção, só após testes e aprovação.
+Correções na PR #177 (detalhes na matriz PR4). Próxima ação: CI verde, aprovação do
+Diretor, merge, promoção e repetição da bateria real.

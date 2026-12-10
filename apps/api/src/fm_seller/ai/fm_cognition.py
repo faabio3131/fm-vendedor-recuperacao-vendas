@@ -710,6 +710,15 @@ def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
 
 
 _GYM = re.compile(r"\bacademias?\b|\bstudio\b|\bbox\b|\bcrossfit\b")
+_SIZING = re.compile(
+    r"\bplanos?\b|\bqual\b|\bquanto\b|\bvalor|\bpreco|\bindica|\bideal\b|\bmelhor\b|"
+    r"\bserve\b|\batende\b"
+)
+# A request the tier shortcut cannot fully answer goes to the governed flow.
+_NOT_SIZING = re.compile(
+    r"\b(?:start|growth|scale|enterprise|link|mensal|anual|contratar|assinar|comprar|"
+    r"checkout|pagar|como funciona|funcionalidade|recurso)"
+)
 
 
 def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
@@ -726,10 +735,13 @@ def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
     count = portfolio.student_count(question)
     if count is None:
         return None
+    phrase = " ".join(normalize(question).split())
+    if _NOT_SIZING.search(phrase) or ("?" in question and not _SIZING.search(phrase)):
+        return None
     memory = _bound_memory(turn)
     current = portfolio.mentioned(question)
     previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
-    gym = bool(_GYM.search(" ".join(normalize(question).split())))
+    gym = bool(_GYM.search(phrase))
     if current - {"Iron Fit Core"} or not (
         "Iron Fit Core" in current or gym or previous == {"Iron Fit Core"}
     ):

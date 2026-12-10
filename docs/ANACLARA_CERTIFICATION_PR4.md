@@ -995,3 +995,32 @@ real em produção e leitura da chave pelo worker no VPS não comprovadas.
 Pendências: CI dos quatro workflows no HEAD; após aprovação do Diretor,
 merge e promoção; então "Testar conexão" no painel e uma pergunta real no
 WhatsApp da FM. Próxima ação: aguardar CI e a decisão de merge/promoção.
+
+### Bateria real de 10/12 e correções — PR #177 (10/12/2026)
+
+Base: produção `f1b1c3f` (PR #176). Bateria **real** de 15 perguntas no WhatsApp da FM
+feita pelo Diretor em 10/12 (16h08–16h23 BRT). Resultado: 1, 3, 4, 6, 12 OK; 2 e 8
+longas; 5 (receita) fora de escopo respondida; 7 (Pix) contingência robótica; 11
+(280 alunos) sem indicação; 13–15 sem resposta por `MAX_BOT_REPLIES_PER_HOUR=10` com
+adiamento mudo; 9 (áudio) sem transcrição (Gemini sem crédito).
+
+Correções nesta candidata (escopo: tenant institucional da FM, caminho V2):
+- Limite por hora do WhatsApp institucional: 40; ao atingir, um aviso ao cliente por
+  janela e mensagens preservadas para a reabertura. Web inalterada.
+- Prompt: 2–3 frases, sem ressalvas genéricas, escopo só FM, uso do dado informado
+  pelo cliente; rótulo da matriz "DISPONÍVEL" sem sufixo.
+- Pix/dados de pagamento: recusa fixa segura; contingência mais humana.
+- Primeiro contato (nenhuma resposta anterior do bot): apresentação fixa e
+  "Com quem eu falo?"; saudação isolada respondida sem modelo; essa pergunta passa a
+  valer como evidência de nome.
+- Iron Fit por alunos: faixas publicadas em ironfitcore.com.br/#planos, informadas
+  pelo Diretor (Start ≤100, Growth ≤300, Scale ≤700, Enterprise ≤1.500; acima,
+  Enterprise sob consulta). Preços apenas das ofertas cadastradas. Atalho só para
+  pedido de indicação/porte, sem plano nomeado, link ou período.
+
+Evidência: Ruff, format, mypy e Pytest integral locais PASS no SHA de referência
+`b2ca64e` + revisões desta PR; testes **sintéticos** em `tests/test_tenant_ai.py` e
+jornadas atualizadas. Limitações: nada disso foi verificado no WhatsApp real; áudio
+segue dependente do Gemini. Pendências: CI dos quatro workflows no HEAD; aprovação do
+Diretor; merge e promoção única; repetir a bateria real. Próxima ação: aguardar CI e a
+decisão do Diretor.
