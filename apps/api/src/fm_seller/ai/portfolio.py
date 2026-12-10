@@ -276,7 +276,7 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
 # plans page (ironfitcore.com.br/#planos, confirmed by Fábio on 10/12/2026).
 # Prices never come from here: only from the registered Cakto offers.
 IRON_TIER_MAX_STUDENTS = (("Start", 100), ("Growth", 300), ("Scale", 700), ("Enterprise", 1500))
-_STUDENTS = re.compile(r"\b(\d{1,3}(?:\.\d{3})+|\d+)\s*(mil\s+)?alunos?\b")
+_STUDENTS = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)\s*(mil\s+)?alunos?\b")
 
 
 def student_count(text: str) -> int | None:
@@ -285,7 +285,10 @@ def student_count(text: str) -> int | None:
     if len(found) != 1:
         return None
     digits, thousand = found[0]
-    count = int(digits.replace(".", "")) * (1000 if thousand else 1)
+    if "," in digits and not thousand:
+        return None  # "1,5 alunos" is not a head count
+    value = float(digits.replace(".", "").replace(",", "."))
+    count = round(value * (1000 if thousand else 1))
     return count if 0 < count <= 100_000 else None
 
 

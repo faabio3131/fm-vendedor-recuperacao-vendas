@@ -229,6 +229,8 @@ def test_iron_fit_tier_follows_the_number_of_students() -> None:
     assert portfolio.student_count("Tenho uma academia com uns 280 alunos") == 280
     assert portfolio.student_count("são 1.200 alunos") == 1200
     assert portfolio.student_count("2 mil alunos") == 2000
+    assert portfolio.student_count("academia com 1,5 mil alunos") == 1500
+    assert portfolio.student_count("0,3 mil alunos") == 300
     assert [portfolio.iron_tier_for_students(n) for n in (80, 280, 301, 1500)] == [
         ("Start", 100),
         ("Growth", 300),
