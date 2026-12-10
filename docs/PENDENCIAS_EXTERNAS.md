@@ -178,3 +178,28 @@ Não reutilizar chaves de produção nem capturar segredos de interfaces.
 WhatsApp real exige transporte/instância dedicados e restrição ao número
 de teste já autorizado; canais reais continuam desligados. F07 real,
 auditoria F09 e release pendentes. Gate 0 NO-GO.
+
+### Reserva OpenAI — diagnóstico real aprovado (10/12/2026)
+
+Resultado sanitizado do executor privado conferido diretamente no Windows:
+status PASS, árvore fonte funcional 7511248102c58f48fb47dc8bf1821a209e85b398
+(candidata bdc4bc27306e4ca2378488d9904727c57b7c44a1), modelo gpt-6-luna,
+uma chamada real OpenAI, HTTP 200, 3133 tokens de entrada e 176 de saída
+(total 3309), uma tentativa semântica, governança aprovada, sem fallback
+interno e sem erro. Gemini 503 foi simulado, com uma tentativa simulada:
+o ensaio prova a troca automática para o adaptador real OpenAI e a
+aceitação da proposta institucional; não prova indisponibilidade real
+do Gemini nem execução da reserva pela composição Contabo em operação.
+A credencial foi fornecida pelo Diretor em entrada oculta e mantida
+somente na memória do processo; não foi persistida nem publicada.
+Não repetir esse diagnóstico pago. Não solicitar a chave pelo chat.
+CI documental #648 PASS no ef42c7472063d0d4ac42fc32433aa2d3b4f5d5d3
+(https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48463557429);
+quatro workflows aprovados. Imagem funcional e quatro canais Web locais
+já aprovados; não reconstruir, não recadastrar dados nem repetir ensaios.
+Falta regularizar/homologar Gemini, provisionar ambas as credenciais
+em homologação com orçamento e egress governados, certificar o fallback
+no runtime e a telemetria financeira, validar chats públicos e transporte
+WhatsApp dedicado sob os controles da matriz. Nenhuma ativação de
+provedor no servidor, envio, alteração de produção ou promoção neste
+checkpoint. F09 ao final; Gate 0 NO-GO para release.
