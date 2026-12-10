@@ -135,7 +135,7 @@ def test_whatsapp_turn_uses_the_saved_panel_key(s: Setup, monkeypatch: pytest.Mo
     platform = Server()
     assert s.process(platform.model()) == "replied"
     assert seen == [{"provider_name": "openAI", "api_key": KEY}]
-    assert s.replies()[-1][1] == GOOD["reply_text"]
+    assert s.replies()[-1][1].endswith(GOOD["reply_text"] + " Com quem eu falo?")
     assert len(panel.requests) == 1 and not platform.requests
 
 
@@ -191,3 +191,63 @@ def test_hourly_cap_is_40_and_never_silent(s: Setup) -> None:
         "SELECT count(*) FROM messages WHERE conversation_id=%s AND direction='in' AND NOT handled",
         (s.conv,),
     ) == [(1,)]
+
+
+def test_new_conversation_greeting_introduces_and_asks_the_name(s: Setup) -> None:
+    from fm_seller.ai.fm_cognition import first_contact_greeting
+
+    s.incoming("Oi, boa tarde")
+    platform = Server()
+    assert s.process(platform.model()) == "replied"
+    assert s.replies()[-1][1] == first_contact_greeting()
+    assert "AnaClara" in first_contact_greeting() and first_contact_greeting().endswith("?")
+    assert not platform.requests  # a greeting never depends on the model
+
+
+def test_introduction_wraps_a_first_answer_once() -> None:
+    from fm_seller.ai.fm_cognition import FIRST_CONTACT_INTRO, introduce_first_contact
+    from fm_seller.ai.fm_governance import GovernedResult
+
+    answer = GovernedResult(True, "Olá! O Iron Fit organiza alunos e matrículas.")
+    wrapped = introduce_first_contact(answer).final_text
+    assert (
+        wrapped
+        == f"{FIRST_CONTACT_INTRO} O Iron Fit organiza alunos e matrículas. Com quem eu falo?"
+    )
+    named = GovernedResult(True, "O Iron Fit organiza alunos.", detected_name="Camila")
+    assert introduce_first_contact(named).final_text.endswith("organiza alunos.")
+    already = GovernedResult(True, "Sou a AnaClara! Qual o seu ramo?")
+    assert introduce_first_contact(already).final_text == "Sou a AnaClara! Qual o seu ramo?"
+    handoff = GovernedResult(True, "Vou chamar a equipe.", handoff=True)
+    assert introduce_first_contact(handoff) is handoff
+
+
+def test_iron_fit_tier_follows_the_number_of_students() -> None:
+    from fm_seller.ai import portfolio
+    from fm_seller.ai.fm_cognition import resolve_iron_tier
+
+    assert portfolio.student_count("Tenho uma academia com uns 280 alunos") == 280
+    assert portfolio.student_count("são 1.200 alunos") == 1200
+    assert portfolio.student_count("2 mil alunos") == 2000
+    assert [portfolio.iron_tier_for_students(n) for n in (80, 280, 301, 1500)] == [
+        ("Start", 100),
+        ("Growth", 300),
+        ("Scale", 700),
+        ("Enterprise", 1500),
+    ]
+    assert portfolio.iron_tier_for_students(1501) is None
+
+    outcome = resolve_iron_tier(turn("Tenho uma academia com 280 alunos, qual plano do Iron Fit?"))
+    assert outcome is not None and not outcome.fallback and outcome.attempts == 0
+    text = outcome.governed.final_text
+    assert "plano indicado do Iron Fit é o Growth" in text
+    # Prices come from the registered offers (test catalogue: Growth = 124,45 in both periods).
+    assert "até 300 alunos: R$ 124,45/mês ou R$ 124,45/ano" in text
+    assert text.endswith("Prefere o mensal ou o anual?") and "https://" not in text
+
+    big = resolve_iron_tier(turn("Minha rede de academias tem 3 mil alunos"))
+    assert big is not None and "Enterprise" in big.governed.final_text
+    assert "sob consulta" in big.governed.final_text
+    # Not about a gym or Iron Fit: leave it to the normal flow.
+    assert resolve_iron_tier(turn("Minha escola de inglês tem 280 alunos")) is None
+    assert resolve_iron_tier(turn("O Kordena serve para 280 alunos?")) is None

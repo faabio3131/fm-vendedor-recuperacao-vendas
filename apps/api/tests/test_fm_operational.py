@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg import IntegrityError
 
 from fm_seller.ai import fm_operational, usage
+from fm_seller.ai.fm_cognition import FIRST_CONTACT_INTRO
 from fm_seller.ai.fm_operational import institutional_scope, institutional_tenant
 from fm_seller.ai.model import AiModel, AiReply, SimulatedAiModel
 from fm_seller.ai.seller import _handle_conversation, run_ai_replies
@@ -243,7 +244,11 @@ def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s
     # Use the real worker entry point, with the same tenant-bound transaction.
     run_ai_replies(s.db, server.model(), pilot_settings=s.cfg(), box=s.env.box)
     rows = s.replies()
-    assert len(rows) == 1 and rows[0][2] == "queued" and rows[0][1] == GOOD["reply_text"]
+    assert (
+        len(rows) == 1
+        and rows[0][2] == "queued"
+        and rows[0][1] == f"{FIRST_CONTACT_INTRO} {GOOD['reply_text']}"
+    )
     assert server.projected()["current_inbound"][0] == "Meu nome é Camila, vc atende?"
     assert server.projected()["history"] == []
     assert s.projection()["response_message_id"] == str(rows[0][0])

@@ -679,7 +679,10 @@ def _name_evidenced(
             delivered
             and _phrase(message) == _phrase(name)
             and bool(
-                re.search(r"\b(?:seu nome|como posso cham|como devo cham)", _phrase(previous_bot))
+                re.search(
+                    r"\b(?:seu nome|como posso cham|como devo cham|com quem (?:eu )?falo)",
+                    _phrase(previous_bot),
+                )
             )
         )
         or bool(

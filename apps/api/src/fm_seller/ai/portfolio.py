@@ -272,6 +272,55 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
     ]
 
 
+# Student ceilings of each Iron Fit Core tier, as published on the official
+# plans page (ironfitcore.com.br/#planos, confirmed by Fábio on 10/12/2026).
+# Prices never come from here: only from the registered Cakto offers.
+IRON_TIER_MAX_STUDENTS = (("Start", 100), ("Growth", 300), ("Scale", 700), ("Enterprise", 1500))
+_STUDENTS = re.compile(r"\b(\d{1,3}(?:\.\d{3})+|\d+)\s*(mil\s+)?alunos?\b")
+
+
+def student_count(text: str) -> int | None:
+    """Approximate number of students the customer stated, if exactly one."""
+    found = _STUDENTS.findall(" ".join(text.lower().split()))
+    if len(found) != 1:
+        return None
+    digits, thousand = found[0]
+    count = int(digits.replace(".", "")) * (1000 if thousand else 1)
+    return count if 0 < count <= 100_000 else None
+
+
+def iron_tier_for_students(count: int) -> tuple[str, int] | None:
+    """Smallest tier that covers the count; None above Enterprise (sob consulta)."""
+    return next(((tier, top) for tier, top in IRON_TIER_MAX_STUDENTS if count <= top), None)
+
+
+def iron_tier_prices(tier: str, offers: Sequence[Mapping[str, Any]]) -> tuple[int, int] | None:
+    """Monthly and annual cents of one tier, only from active checkout offers."""
+    prices: list[int] = []
+    for period in ("mensal", "anual"):
+        expected = f"iron fit {tier.lower()} {period}"
+        matches = [
+            o
+            for o in offers
+            if offer_product(o) == "Iron Fit Core"
+            and o.get("active") is not False
+            and " ".join(normalize(str(o.get("name") or "")).split()) == expected
+        ]
+        if len(matches) != 1:
+            return None
+        cents = matches[0].get("price_cents")
+        if (
+            not checkout_allowed(matches[0])
+            or not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or matches[0].get("currency") != "BRL"
+        ):
+            return None
+        prices.append(cents)
+    return prices[0], prices[1]
+
+
 def kordena_plan_selection(
     text: str, offers: Sequence[Mapping[str, Any]]
 ) -> list[Mapping[str, Any]]:

@@ -30,6 +30,7 @@ from fm_seller.ai.fm_governance import (
     sanitize_detected_name,
     validate_and_compose,
 )
+from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 FM_SCHEMA_VERSION = "fm-cognition-v2"
@@ -97,6 +98,9 @@ FM_SYSTEM_RULES = (
     "bancário ou de pagamento sem repetir esses termos; a contratação é só pelo "
     "checkout oficial. Cite produto que o cliente não perguntou só se resolver a "
     "necessidade dele, em uma frase.\n"
+    "Se first_contact for verdadeiro, não se apresente nem pergunte o nome: o sistema "
+    "já abre a conversa com a apresentação e pergunta o nome; responda só à dúvida, "
+    "sem fazer pergunta.\n"
     "Quando o cliente informar um dado (ramo, porte, número de alunos, clientes ou "
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
@@ -235,6 +239,7 @@ class FmTurn:
     prior_bot_delivered: bool = False
     last_inbound_id: str = ""
     explicit_human: bool = False
+    first_contact: bool = False
 
 
 @dataclass(frozen=True)
@@ -467,6 +472,7 @@ def _project(turn: FmTurn, memory: Mapping[str, Any]) -> FmModelContext:
             else None
         ),
         "current_inbound": [_safe_text(text) for text in turn.inbound_texts],
+        "first_contact": turn.first_contact,
     }
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     if len(encoded) > MAX_CONTEXT_CHARS:
@@ -489,6 +495,50 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
         last_inbound_id=turn.last_inbound_id,
         explicit_human=turn.explicit_human,
     )
+
+
+FIRST_CONTACT_INTRO = "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA."
+FIRST_CONTACT_NAME_QUESTION = "Com quem eu falo?"
+_LEADING_HELLO = re.compile(
+    r"^\s*(?:ol[aá]|oi)(?:[\s,]+[A-ZÀ-Ú][\wà-ú]*)?\s*[!.,]\s*", re.IGNORECASE
+)
+
+
+def first_contact_greeting() -> str:
+    return f"{FIRST_CONTACT_INTRO} {FIRST_CONTACT_NAME_QUESTION}"
+
+
+def _without_introduction(text: str) -> str:
+    """The delivered question as the model wrote it, before the opening wrapper."""
+    text = text.strip()
+    if text.startswith(FIRST_CONTACT_INTRO):
+        text = text[len(FIRST_CONTACT_INTRO) :].strip()
+    if text.endswith(" " + FIRST_CONTACT_NAME_QUESTION):
+        text = text[: -len(FIRST_CONTACT_NAME_QUESTION)].strip()
+    return text
+
+
+def introduce_first_contact(governed: GovernedResult) -> GovernedResult:
+    """Open a new conversation with AnaClara's introduction and ask the name.
+
+    Wraps an already governed answer; never changes prices, links or facts.
+    The name is not asked again when the customer already gave it.
+    """
+    if not governed.ok or governed.handoff or not governed.final_text.strip():
+        return governed
+    text = governed.final_text.strip()
+    if "anaclara" not in normalize(text).replace(" ", ""):
+        rest = _LEADING_HELLO.sub("", text, count=1)
+        rest = rest[:1].upper() + rest[1:]
+        text = f"{FIRST_CONTACT_INTRO} {rest}".strip()
+    if governed.detected_name is None and "?" not in text:
+        text = f"{text} {FIRST_CONTACT_NAME_QUESTION}"
+    if text == governed.final_text:
+        return governed
+    memory = dict(governed.updated_memory)
+    if "response_sha256" in memory:
+        memory["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+    return replace(governed, final_text=text, updated_memory=memory)
 
 
 PAYMENT_DATA_REFUSAL = (
@@ -659,6 +709,72 @@ def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
     return FmCognitionResult(governed, 0, 0, 0, False) if governed.ok else None
 
 
+_GYM = re.compile(r"\bacademias?\b|\bstudio\b|\bbox\b|\bcrossfit\b")
+
+
+def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
+    """Recommend the Iron Fit tier from the stated number of students.
+
+    The tier ceilings are the published plan facts and the prices are the
+    registered offers; the model never estimates either.
+    """
+    if turn.institutional_authorized is not True:
+        raise ValueError("institutional FM scope required")
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    question = turn.inbound_texts[0]
+    count = portfolio.student_count(question)
+    if count is None:
+        return None
+    memory = _bound_memory(turn)
+    current = portfolio.mentioned(question)
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    gym = bool(_GYM.search(" ".join(normalize(question).split())))
+    if current - {"Iron Fit Core"} or not (
+        "Iron Fit Core" in current or gym or previous == {"Iron Fit Core"}
+    ):
+        return None
+    tier = portfolio.iron_tier_for_students(count)
+    if tier is None:
+        base = (
+            "Para uma operação desse tamanho, o indicado do Iron Fit é o plano Enterprise, "
+            "com condição sob consulta."
+        )
+        extra = "Se quiser, escreva atendimento humano que a equipe da FM monta a proposta."
+    else:
+        name, top = tier
+        prices = portfolio.iron_tier_prices(name, turn.offers)
+        if prices is None:
+            return None
+        base = f"Para o porte da sua academia, o plano indicado do Iron Fit é o {name}."
+        ceiling = f"{top:,}".replace(",", ".")
+        extra = (
+            f"Ele atende até {ceiling} alunos: {format_brl(prices[0])}/mês "
+            f"ou {format_brl(prices[1])}/ano. Prefere o mensal ou o anual?"
+        )
+    governed = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            base,
+            "plan_inquiry",
+            ("Iron Fit Core",),
+            (),
+            "none",
+            bool(previous and previous != {"Iron Fit Core"}),
+        ),
+    )
+    if not governed.ok:
+        return None
+    text = f"{governed.final_text.strip()} {extra}"
+    updated = dict(governed.updated_memory)
+    if "response_sha256" in updated:
+        updated["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
+    return FmCognitionResult(
+        replace(governed, final_text=text, updated_memory=updated), 0, 0, 0, False
+    )
+
+
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     """One proposal plus at most one corrective proposal. Return, never execute.
 
@@ -706,7 +822,8 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     " ".join(normalize(turn.inbound_texts[0]).split())
                 )
                 is not None
-                and normalize(proposal.output.reply_text) == normalize(turn.previous_bot)
+                and normalize(proposal.output.reply_text)
+                == normalize(_without_introduction(turn.previous_bot))
             ):
                 # A delivered question answered by a quantified choice must not
                 # be echoed verbatim. The same authority still validates the retry.
