@@ -203,3 +203,20 @@ real da contingência e dos canais. Sem promoção de produção.
 ### CI #646 e ativação técnica isolada — 09/12/2026
 
 SHA funcional `bdc4bc27306e4ca2378488d9904727c57b7c44a1`, árvore `9bcfea64d519226d0f7d0faf4ac940e15f4f51ad`. [CI #646](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48423171149) PASS; demais três workflows do SHA PASS. Executor remoto com checksum conferido, saída 0: HML_CERTIFIED_IMAGE_PREFLIGHT_PASS, HML_ONLY_API_WORKER_IMAGES_CHANGED_PASS, HML_API_WEB_READY_PASS, HML_FRESH_WORKER_HEARTBEAT_PASS, HML_KNOWLEDGE_SMOKE_PASS, HML_PRODUCTION_DB_WEB_UNCHANGED_PASS e HML_BDC4BC27_ACTIVATED. Ativação somente no laboratório, sem rebuild. Não repetir ativação. Próximo gate: credenciais próprias de homologação, modelos autorizados e teto de consumo explícito, privacidade e saída restrita aos provedores. Gemini primário, OpenAI reserva; homologação real e chats pendentes. WhatsApp exige transporte separado e restrição ao destinatário autorizado. Gate 0 NO-GO para release; sem merge ou promoção. Novo HEAD documental exige CI própria.
+
+### Homologação comercial local — 10/12/2026
+
+CI #646 funcional bdc4bc27 e CI #647 documental c66bd4aa PASS.
+Imagem certificada já ativa, não reconstruir. Quatro sites no laboratório
+com tenants e FAQs exclusivamente sintéticos: FM V2, NFCore, Iron Fit e
+Kordena HTTP 200, respostas cadastradas, zero chamadas/tokens; produção,
+Web, banco e redes internas preservados. Overlay privado de Web aplicado.
+Ver evidência e critérios na matriz PR4. Não executar novamente seed/overlay
+sem reconciliar o estado atual. Teste real da reserva OpenAI preparado em
+terminal privado (entrada oculta, uma chamada, modelo gpt-6-luna,
+1024 tokens de saída, Gemini 503 simulado, sem dados reais); aguarda
+credencial, resultado ainda não comprovado. Gemini pendente de
+regularização; não habilitar fallback real sem as duas credenciais,
+egress e orçamento. Evolution/WhatsApp desligados: exigir instância
+dedicada e destinatário anteriormente autorizado. Sem merge/deploy.
+Novo checkpoint documental exige CI própria.

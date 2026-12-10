@@ -376,14 +376,14 @@ anteriores, Web, banco e produção. Gate 0 NO-GO.
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
 | --- | --- | --- |
-| F01 / A01 — Gemini real | BLOQUEADOR ALTO | Diagnosticar disponibilidade/cota, validar modelo autorizado e fallback em isolamento; jornada V2 de preços HTTP 200, guardas e orçamento comprovados. Não repetir chamadas indiscriminadamente. |
+| F01 / A01 — Gemini real | REGULARIZAÇÃO DO PROVEDOR PENDENTE; DIAGNÓSTICO OPENAI PRONTO | Gemini permanece Plano A; aguardar regularização e credenciais próprias. Diagnóstico privado OpenAI de uma chamada real com falha Gemini simulada, pronto para entrada protegida da chave. Não confundir com contingência real ativada. |
 | F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
-| F03 / A02 — Mapeamento Web | HOMOLOGAÇÃO ISOLADA COM BACKUP REAL PASS | Ensaio de 08/12 preservou as 14 conversas reais, RLS, remapeamento FM-only, retry, rollback e mapa de produção inalterado. Modelo simulado; ativação real exige autorização. |
+| F03 / A02 — Mapeamento Web | BACKUP REAL E QUATRO CANAIS LOCAIS PASS | Ensaio de 08/12 preservou histórico, RLS, remapeamento FM-only, retry e rollback. Em 10/12: mapa sintético local de quatro tenants; FM V2 e três sites legado HTTP 200, resposta cadastrada, zero tokens. Domínios públicos e provedores reais pendentes; produção intacta. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
 | F05 — Evolution | CONEXÃO REAL OPEN E HISTÓRICO CONFIRMADOS | Evidência agregada de recebimento/entrega/leitura na versão legada; F06 exige jornadas V2 controladas e classificação de falhas históricas. |
-| F06 / A03 — WhatsApp | HOMOLOGAÇÃO TÉCNICA PASS; REAL PENDENTE | Candidata 9e3a1004 em composição isolada, API/Web/Worker e banco aprovados. CI #641: preço local e auditoria PASS. Exigir catálogo reconciliado, provedor/instância separados, TLS, destinatário e telemetria antes de envio real. |
+| F06 / A03 — WhatsApp | HOMOLOGAÇÃO TÉCNICA E WEB LOCAL PASS; WHATSAPP REAL PENDENTE | SHA funcional bdc4bc27 e quatro sites sintéticos locais PASS. Evolution/WhatsApp permanecem desligados. Exigir instância e credenciais separadas, TLS, restrição ao destinatário já autorizado, catálogo e telemetria antes do envio real. |
 | F07 / A04 — Telemetria e segurança | CORREÇÃO E CI INTERNA PASS; CONCILIAÇÃO REAL PENDENTE | Métricas por tentativa e uso não reportado, sem supor custo zero; conciliar faturamento real e revisar evidências finais. CI cumulativa verde; ensaio com imagem legada emitiu aviso TestClient, sem falha. |
-| F08 — CI cumulativa | CI #645 PASS; BUILD CONTABO FAIL; NOVA CI PENDENTE | 1509 API + 96 E2E no 5c14d407. Corrigida incompatibilidade COPY --chmod com builder legado; gate de imagem reproduz DOCKER_BUILDKIT=0. Exigir CI do novo SHA. |
+| F08 — CI cumulativa | CI #646 FUNCIONAL E #647 DOCUMENTAL PASS | 1509 API + 96 E2E no bdc4bc27, quatro workflows aprovados; build legado e ativação Contabo PASS. CI #647 no c66bd4aa documental PASS. Novo checkpoint de evidências exige CI própria, sem reconstruir a imagem funcional. |
 | F09 — Auditoria final | POSTERGADA PARA O FECHAMENTO, POR DECISÃO DO DIRETOR | Após todos os blocos internos e evidências exigidas, atualizar pacote pelos deltas, manifesto e parecer vinculado aos SHAs finais; fechar achados antes do release. |
 | F10 — Lançamento | RECUPERAÇÃO OFF-HOST E HOMOLOGAÇÃO TÉCNICA PASS; RELEASE PENDENTE | Backup original com 32 migrations restaurado externamente; composição sintética com 33 migrations e health PASS. Preservar evidências e concluir homologação real e demais critérios finais. Gate 0 NO-GO. |
 
@@ -851,3 +851,50 @@ usada somente no ensaio. Gate 0 permanece NO-GO.
 ### CI #646 e ativação técnica isolada — 09/12/2026
 
 SHA funcional `bdc4bc27306e4ca2378488d9904727c57b7c44a1`, árvore `9bcfea64d519226d0f7d0faf4ac940e15f4f51ad`. [CI #646](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48423171149) PASS; demais três workflows do SHA PASS. Executor remoto com checksum conferido, saída 0: HML_CERTIFIED_IMAGE_PREFLIGHT_PASS, HML_ONLY_API_WORKER_IMAGES_CHANGED_PASS, HML_API_WEB_READY_PASS, HML_FRESH_WORKER_HEARTBEAT_PASS, HML_KNOWLEDGE_SMOKE_PASS, HML_PRODUCTION_DB_WEB_UNCHANGED_PASS e HML_BDC4BC27_ACTIVATED. Ativação somente no laboratório, sem rebuild. Não repetir ativação. Próximo gate: credenciais próprias de homologação, modelos autorizados e teto de consumo explícito, privacidade e saída restrita aos provedores. Gemini primário, OpenAI reserva; homologação real e chats pendentes. WhatsApp exige transporte separado e restrição ao destinatário autorizado. Gate 0 NO-GO para release; sem merge ou promoção. Novo HEAD documental exige CI própria.
+
+### Homologação comercial local — 10/12/2026
+
+SHA funcional bdc4bc27306e4ca2378488d9904727c57b7c44a1, árvore
+9bcfea64d519226d0f7d0faf4ac940e15f4f51ad. CI #646 PASS (1509 API/PostgreSQL
++ 96 E2E); CI documental #647 PASS no c66bd4aa488dfbef9fe8be86b188dc4d722f3f84
+([execução](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48444361212)).
+Comparação desses SHAs: apenas documentação. Não reconstruir imagem.
+
+Preflight real no laboratório confirmou API/Worker bdc4bc27 ativos, ready,
+redes internas, configuração test, Gemini/OpenAI sem credenciais,
+reserva e Evolution desligadas. Executor local com checksum
+aa8ab939e231ab09d0a1190d22282d9c367c27b4a2f133c5840ff844063ec2c8
+verificado e saída 0. Foram preparados quatro tenants exclusivamente
+sintéticos no PostgreSQL isolado (reutilizado o tenant institucional,
+três tenants de produto separados). Overlay privado altera somente
+FM_WEB_CHAT_ENABLED, FM_WEB_CHAT_TENANTS e FM_WEB_CHAT_ORIGINS de API/Worker.
+Web e banco preservados; rollback de configuração disponível. Mapa FM
+reconciliado no laboratório, sem alteração do mapa de produção.
+
+Ensaio HTTP pelo loopback da Web instalada:
+- FM: endpoint V2, FAQ original AV, resposta cadastrada, recibo e request_id.
+- NFCore, Iron Fit Core e Kordena: endpoint legado, FAQ própria, HTTP 200.
+- Todos: HML_SITE_LOCAL_PASS; HML_FOUR_SITES_ZERO_TOKENS_PASS.
+- HML_WEB_ONLY_CONFIGURATION_DELTA_PASS, HML_WEB_LOCAL_READY_PASS,
+  HML_WEB_LOCAL_PRODUCTION_UNCHANGED_PASS, HML_FOUR_SITE_LOCAL_READY.
+Nenhum cliente real, nenhum envio, nenhuma chamada paga, nenhum acesso
+ao domínio público. Não atribuir esse ensaio à IA real ou ao widget no
+navegador público. Não repetir o setup sintético sem reconciliar o marcador
+operacional privado e o overlay ativo.
+
+OpenAI: chave anterior do diagnóstico não foi persistida; não há credencial
+configurada no laboratório nem no ambiente Windows consultado. Preparado
+diagnóstico privado da reserva com a árvore fonte funcional certificada
+7511248102c58f48fb47dc8bf1821a209e85b398, modelo gpt-6-luna, entrada oculta
+em terminal visível do operador, uma chamada HTTP real no máximo,
+1024 tokens máximos de saída, destino exato api.openai.com, store=false,
+sem banco ou dados pessoais. Gemini 503 simulado nesse diagnóstico;
+não é teste da disponibilidade real do Gemini. Preflight de fonte e
+dependências PASS. Chave ainda não fornecida e nenhum resultado pago
+confirmado nesta execução. Não coletar chave do navegador/chat/produção,
+nem repetir chamada automaticamente. Gemini aguarda regularização do
+provedor. Ativação do fallback da aplicação exige ambas as credenciais,
+orçamento e egress controlados; não usar chave fictícia em operação real.
+WhatsApp mantém transporte desligado até comprovar instância dedicada,
+destinatário já autorizado e guardas. F07 real, F09 final e release
+permanecem pendentes. Gate 0 NO-GO. Novo HEAD documental exige CI própria.
