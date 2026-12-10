@@ -150,6 +150,7 @@ def test_real_fm_commercial_flow_uses_safe_explanation_without_model(
         ),
     )
     settings = Settings.model_construct(
+        institutional_cognition_v2_whatsapp=False,
         pilot_greeting_enabled=False,
         pilot_demo_enabled=False,
         pilot_greeting_tenant_id=s.tid,
@@ -181,6 +182,7 @@ def test_other_subscriber_uses_model_for_contextual_question(env: Env, db: Datab
         )
     )
     settings = Settings.model_construct(
+        institutional_cognition_v2_whatsapp=False,
         pilot_greeting_enabled=False,
         pilot_demo_enabled=False,
         pilot_greeting_tenant_id=str(uuid.uuid4()),
@@ -222,6 +224,7 @@ def test_actual_retail_and_reports_dialogue_uses_grounded_fm_answer(
     )
     model = SimulatedAiModel()
     settings = Settings.model_construct(
+        institutional_cognition_v2_whatsapp=False,
         pilot_greeting_enabled=False,
         pilot_demo_enabled=False,
         pilot_greeting_tenant_id=s.tid,

@@ -60,6 +60,16 @@ def managed_web_site(cfg: Settings | None, tenant_id: uuid.UUID) -> str | None:
 def institutional_tenant(cfg: Settings | None) -> str | None:
     if cfg is None or cfg.institutional_cognition_v2_enabled is not True:
         return None
+    return _canonical_tenant(cfg)
+
+
+def _whatsapp_default_tenant(cfg: Settings | None) -> str | None:
+    if cfg is None or cfg.institutional_cognition_v2_whatsapp is not True:
+        return None
+    return _canonical_tenant(cfg)
+
+
+def _canonical_tenant(cfg: Settings) -> str | None:
     try:
         parsed = uuid.UUID(cfg.pilot_greeting_tenant_id)
     except (ValueError, AttributeError, TypeError):
@@ -68,6 +78,9 @@ def institutional_tenant(cfg: Settings | None) -> str | None:
 
 
 def institutional_scope(cfg: Settings | None, tenant_id: uuid.UUID, channel: str) -> bool:
+    if channel == "whatsapp":
+        canonical_whatsapp = institutional_tenant(cfg) or _whatsapp_default_tenant(cfg)
+        return canonical_whatsapp is not None and str(tenant_id) == canonical_whatsapp
     canonical = institutional_tenant(cfg)
     if canonical is None or str(tenant_id) != canonical or cfg is None:
         return False

@@ -41,6 +41,8 @@ class Env:
             web_origin=ORIGIN,
             public_base_url="https://api.example.test",
             rate_limit_enabled=False,  # os testes de abuso ligam o limite no próprio app
+            # Legacy-path tests opt out; v2 tests enable it explicitly.
+            institutional_cognition_v2_whatsapp=False,
         )
 
     def tenant(self, name: str, email: str, plan: str = "fase-1", role: str = "owner") -> str:
