@@ -98,6 +98,39 @@ _LINK_PROMISE = re.compile(
     r"\b(?:vou|irei|vamos)\s+(?:te\s+)?(?:enviar|mandar|passar)\s+o\s+link\b|\bte\s+(?:envio|mando|passo)\s+o\s+link\b",
     re.IGNORECASE,
 )
+# Qualquer oferta de envio de link ("posso te enviar o link", "quer que eu envie o link?").
+_LINK_OFFER = re.compile(
+    r"\b(?:enviar|envie|envio|mandar|mande|mando|passar|passe|passo)\s+(?:te\s+)?"
+    r"(?:o\s+)?link\b",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"[^.!?\n]+")
+_PERIOD_WORDS = {
+    "mensal": re.compile(r"\b(?:anual|anuais|por ano|ao ano)\b|/\s*ano\b", re.IGNORECASE),
+    "anual": re.compile(r"\b(?:mensal|mensais|por m[eê]s|ao m[eê]s)\b|/\s*m[eê]s\b", re.IGNORECASE),
+}
+_OFFER_PERIOD = re.compile(r"\((mensal|anual)\)", re.IGNORECASE)
+
+
+def _https(url: object) -> bool:
+    return isinstance(url, str) and url.strip().startswith("https://")
+
+
+def _price_misattributed(raw: str, offer_name: str) -> bool:
+    """True quando {preco} aparece mais de uma vez ou na mesma frase do outro período.
+
+    Cada resposta carrega um único offer_id, então um segundo {preco} (por exemplo,
+    "R$ 297/mês ou a anual por {preco}") repetiria o valor do plano errado.
+    """
+    if raw.count("{preco}") > 1:
+        return True
+    period = _OFFER_PERIOD.search(offer_name)
+    if period is None:
+        return False
+    other = _PERIOD_WORDS[period.group(1).lower()]
+    return any(
+        "{preco}" in sentence and other.search(sentence) for sentence in _SENTENCE.findall(raw)
+    )
 
 
 @dataclass
@@ -267,10 +300,20 @@ def render_reply(reply: AiReply, offers: dict[str, tuple[str, str, str]]) -> str
         return None  # prometeu enviar o link sem anexá-lo: nunca vai para o cliente
     if "{" in _PLACEHOLDER.sub("", raw) or "}" in _PLACEHOLDER.sub("", raw):
         return None  # marcador desconhecido ou chave solta: nunca vai para o cliente
+    if _LINK_OFFER.search(_PLACEHOLDER.sub("", raw)) and not (
+        _https(offers[reply.offer_id][2])
+        if reply.offer_id in offers
+        else any(_https(entry[2]) for entry in offers.values())
+    ):
+        return None  # ofereceu link sem link de pagamento cadastrado: promessa vazia
     if _PLACEHOLDER.search(raw):
         if reply.offer_id is None or reply.offer_id not in offers:
             return None
         name, price, link = offers[reply.offer_id]
+        if "{link}" in raw and not _https(link):
+            return None
+        if _price_misattributed(raw, name):
+            return None
         values = {"oferta": name, "preco": price, "link": f"\n{link}\n"}
         raw = _PLACEHOLDER.sub(lambda m: values[m.group(1)], raw)
         # Link sempre sozinho na linha: pontuação colada a ele quebra o toque no WhatsApp.

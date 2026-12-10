@@ -602,3 +602,38 @@ def test_fm_portfolio_legacy_sells_kordena_by_period(s: Setup, db: Database) -> 
         s.env.sql(
             "UPDATE messages SET status='sent' WHERE tenant_id=%s AND direction='out'", (s.tid,)
         )
+
+
+def test_render_reply_refuses_second_price_or_other_period_for_one_offer() -> None:
+    # Caso real (site Iron Fit, 10/12/2026): o Growth mensal (R$ 297) foi repetido
+    # como preço anual (o cadastrado é R$ 2.964/ano).
+    offers = {
+        "gm": ("Iron Fit Growth (mensal)", "R$ 297,00", "https://pay.example/gm"),
+        "ga": ("Iron Fit Growth (anual)", "R$ 2.964,00", "https://pay.example/ga"),
+    }
+    assert (
+        render_reply(
+            AiReply("O {oferta} sai por {preco}/mês, ou a anual por {preco}.", "gm"), offers
+        )
+        is None
+    )
+    assert render_reply(AiReply("O Growth fica {preco} no plano anual.", "gm"), offers) is None
+    assert render_reply(AiReply("O {oferta} custa {preco} por mês.", "ga"), offers) is None
+    ok = render_reply(AiReply("O {oferta} custa {preco}. Prefere o anual?", "gm"), offers)
+    assert ok == "O Iron Fit Growth (mensal) custa R$ 297,00. Prefere o anual?"
+    ok = render_reply(AiReply("No anual, o {oferta} sai por {preco}.", "ga"), offers)
+    assert ok == "No anual, o Iron Fit Growth (anual) sai por R$ 2.964,00."
+
+
+def test_render_reply_refuses_link_offer_without_registered_payment_link() -> None:
+    no_link = {"x": ("Iron Fit Growth (mensal)", "R$ 297,00", "")}
+    assert render_reply(AiReply("Posso te enviar o link assim que decidir.", "x"), no_link) is None
+    assert render_reply(AiReply("Quer que eu envie o link?", None), no_link) is None
+    assert render_reply(AiReply("Pague por aqui: {link}", "x"), no_link) is None
+    assert render_reply(AiReply("O {oferta} custa {preco}.", "x"), no_link) == (
+        "O Iron Fit Growth (mensal) custa R$ 297,00."
+    )
+    with_link = {"x": ("N", "R$ 1,00", "https://a.example")}
+    assert render_reply(AiReply("Quer que eu envie o link?", None), with_link) == (
+        "Quer que eu envie o link?"
+    )
