@@ -264,6 +264,7 @@ def build_system_prompt(ctx: AiContext) -> str:
             "Atendimento institucional da FM Tecnologia IA. Use o conhecimento do produto "
             "e seus planos. Não atribua recursos de um SaaS a outro. "
             "NFCore e Kordena são plataformas SaaS, não produtos meramente informativos. "
+            "O Kordena está liberado para venda quando houver checkout Cakto cadastrado. "
             "A contratação pelo canal ainda não foi liberada: esta restrição é comercial, "
             "não descreve a natureza dos produtos. Explique suas funcionalidades normalmente. "
             "Na apresentação geral do NFCore, destaque Motor Fiscal Próprio, Reforma Tributária, "

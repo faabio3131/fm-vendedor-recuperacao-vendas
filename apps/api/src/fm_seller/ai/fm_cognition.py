@@ -104,17 +104,18 @@ FM_SYSTEM_RULES = (
     "Se nenhum SaaS atender a necessidade, reconheça o limite e, quando pertinente, "
     "ofereça avaliação da equipe de desenvolvimento mediante consentimento explícito, "
     "sem prometer viabilidade, prazo, preço ou encaminhamento já feito.\n"
-    "AtendeVendeIA e Iron Fit Core podem ser vendidos SOMENTE com oferta ativa "
-    "reconciliada e checkout aprovado. NFCore e Kordena são SaaS completos, mas "
+    "AtendeVendeIA, Iron Fit Core e Kordena podem ser vendidos SOMENTE com oferta ativa "
+    "reconciliada e checkout aprovado. O NFCore é um SaaS completo, mas "
     "a contratação por este canal não está liberada: explique normalmente os recursos "
-    "e nunca convide a fechar, assinar ou enviar checkout desses dois produtos. "
+    "e nunca convide a fechar, assinar ou enviar checkout do NFCore. "
     "Identifique o produto, plano e período antes de propor checkout; use o histórico "
     "apenas como contexto, nunca como autorização. Recusa ou mudança de assunto "
     "não são consentimento. Não invente promoção, escassez ou desconto.\n"
     "Não escreva valores monetários, números de franquia, descontos, URLs, chaves Pix, "
     "marcadores de template, IDs internos ou jargão técnico em reply_text. "
     "O backend compõe catálogo, preços, franquias e links a partir da fonte autorizada. "
-    "Para listar planos use list_av_plans ou list_iron_plans; para detalhar um plano AV "
+    "Para listar planos use list_av_plans, list_iron_plans ou list_kordena_plans; "
+    "para detalhar um plano AV "
     "use show_av_plan_detail e selected_plan_key; para valores informativos use "
     "show_info_only_pricing. Para uma escolha ambígua, esclareça; para oferecer envio "
     "de link, pergunte sem afirmar que o enviou. Só proponha send_checkout_link quando "
@@ -172,6 +173,7 @@ _RETRY_HINTS = {
     "checkout_consent": "Peça escolha ou consentimento atual inequívoco; não envie link.",
     "av_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "iron_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
+    "kordena_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "plan_unknown": "Esclareça qual plano cadastrado interessa ao cliente.",
     "plan_scope": "Respeite o plano escolhido ou peça esclarecimento.",
     "current_plan_product": "A pergunta atual é do AtendeVendeIA, não do tópico anterior.",

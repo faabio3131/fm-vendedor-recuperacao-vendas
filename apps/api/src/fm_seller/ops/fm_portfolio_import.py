@@ -82,7 +82,14 @@ def project_answer(label: str, question: str, answer: str, prices: str) -> str:
             "governança, auditoria e integração por APIs e webhooks, com validação humana "
             "aplicável."
         )
-    if label in ("NFCore", "Kordena"):
+    if label == "Kordena":
+        # Owner decision 10/12/2026: Kordena is for sale; checkout comes only from
+        # the registered Cakto offer, never from FAQ prose.
+        if q.startswith("quanto custa"):
+            return prices + ". A contratação usa o checkout cadastrado do plano escolhido."
+        if q.startswith("como falo com a equipe"):
+            return "Você pode tirar suas dúvidas e contratar por aqui."
+    if label == "NFCore":
         if q.startswith("quanto custa"):
             return prices + ". " + UNAVAILABLE
         if q in ("tem teste gratis", "como funciona o teste gratis da kordena"):
@@ -102,7 +109,8 @@ def project_answer(label: str, question: str, answer: str, prices: str) -> str:
     if label == "FM" and q == "quanto custam os produtos da fm":
         return (
             "Consulte os planos do produto desejado. AtendeVendeIA e Iron Fit Core "
-            "têm contratação pela Cakto; NFCore e Kordena são informativos. "
+            "AtendeVendeIA, Iron Fit Core e Kordena têm contratação pela Cakto; "
+            "o NFCore é informativo. "
             "Não há desconto de lançamento confirmado neste atendimento."
         )
     if label == "Iron Fit Core" and q == "quais sao os planos e precos do iron fit":
@@ -149,7 +157,14 @@ def build_plan(conn: Conn, target: uuid.UUID, sources: dict[str, uuid.UUID]) -> 
                 row["category"] = PREFIX + label
                 _require(checkout_allowed(row), "non-Cakto Iron Fit checkout")
                 offers.append(row)
-        elif label in ("NFCore", "Kordena"):
+        elif label == "Kordena":
+            # Copy only offers that already have an approved Cakto checkout. Until
+            # the Cakto product exists, Kordena stays sellable but without a link.
+            for row in rows:
+                if checkout_allowed({**row, "category": PREFIX + label}):
+                    row["category"] = PREFIX + label
+                    offers.append(row)
+        elif label == "NFCore":
             knowledge.append(
                 {
                     "question": f"{PREFIX}{label} | {PRICE_QUESTION}",

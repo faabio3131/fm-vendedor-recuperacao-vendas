@@ -387,7 +387,7 @@ def test_backend_catalogue_and_checkout_consent_across_delivered_turns() -> None
         {**GOOD, "reply_text": "Já agendei sua reunião."},
         {**GOOD, "reply_text": "Qual sua dúvida? Qual seu ramo?"},
         {**GOOD, "capability_ids": ["iron.access"]},
-        {**GOOD, "capability_ids": ["av.schedule"]},
+        {**GOOD, "capability_ids": ["av.fiscal"]},
         {**GOOD, "selected_offer_id": "invented"},
         {**GOOD, "commercial_action": "handoff_human", "handoff_reason": "reembolso"},
         {

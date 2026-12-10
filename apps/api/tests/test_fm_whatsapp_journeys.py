@@ -66,6 +66,22 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         "INSERT INTO knowledge_items(tenant_id,question,answer,active) VALUES(%s,%s,%s,true)",
         (s.tid, "FMPORTFOLIO:Kordena | Planos e valores cadastrados", "R$ 150,00"),
     )
+    if scenario == "kordena":
+        # Kordena is for sale (owner decision 10/12/2026); prices come from Cakto offers.
+        for period, cents in (("mensal", 15000), ("anual", 150000)):
+            s.ids[f"kordena-{period}"] = str(
+                env.sql(
+                    "INSERT INTO offers(tenant_id,name,category,price_cents,currency,"
+                    "payment_url,active) VALUES(%s,%s,%s,%s,'BRL',%s,true) RETURNING id",
+                    (
+                        s.tid,
+                        f"Kordena ({period})",
+                        "FMPORTFOLIO:Kordena",
+                        cents,
+                        f"https://pay.cakto.com.br/test-kordena-{period}",
+                    ),
+                )[0][0]
+            )
     other = uuid.UUID(env.tenant("Other synthetic", unique_email("other")))
     with db.tx(tenant_id=other) as conn:
         _, other_conv = upsert_conversation(conn, other, s.phone, "")
@@ -125,8 +141,27 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
                 }
             )
         )
-    elif scenario in ("nfcore", "kordena"):
+    elif scenario == "nfcore":
         server = Server(ok(proposal))
+    elif scenario == "kordena":
+        server = Server(
+            ok(
+                {
+                    **proposal,
+                    "intent": "plan_inquiry",
+                    "commercial_action": "list_kordena_plans",
+                    "reply_text": "Estes são os planos do Kordena. Qual período você prefere?",
+                }
+            ),
+            ok(
+                {
+                    **s.checkout(),
+                    "products_in_focus": ["Kordena"],
+                    "capability_ids": [],
+                    "selected_offer_id": s.ids["kordena-mensal"],
+                }
+            ),
+        )
     else:
         server = Server()
     model: AiModel
@@ -270,13 +305,20 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             inbound("Quero o Growth anual, manda o link")
             process()
             assert "https://pay.cakto.com.br/test-Growth-anual" in send()
-        elif scenario in ("nfcore", "kordena"):
-            product = "NFCore" if scenario == "nfcore" else "Kordena"
-            inbound(f"Quais os valores do {product}?")
+        elif scenario == "nfcore":
+            inbound("Quais os valores do NFCore?")
             process()
             body = send()
             assert "não está disponível para contratação" in body and "https://" not in body
-            assert ("R$ 100,00" if scenario == "nfcore" else "R$ 150,00") in body
+            assert "R$ 100,00" in body
+        elif scenario == "kordena":
+            inbound("Quais os valores do Kordena?")
+            process()
+            body = send()
+            assert "R$ 150,00" in body and "R$ 1.500,00" in body and "https://" not in body
+            inbound("Quero o Kordena mensal, manda o link")
+            process()
+            assert "https://pay.cakto.com.br/test-kordena-mensal" in send()
         else:
             inbound("Quero falar com um atendente")
             process()

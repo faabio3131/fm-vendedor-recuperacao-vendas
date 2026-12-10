@@ -150,7 +150,7 @@ CAPABILITIES = (
     Capability(
         "av.crm",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "crm",
             "cadastro de clientes",
@@ -170,7 +170,7 @@ CAPABILITIES = (
     Capability(
         "av.schedule",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "agenda",
             "agendamento",
@@ -187,7 +187,7 @@ CAPABILITIES = (
     Capability(
         "av.catalog",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "catalogo de servicos",
             "registro de servicos",
@@ -205,7 +205,7 @@ CAPABILITIES = (
     Capability(
         "av.finance",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "financeiro",
             "recebimentos",
@@ -222,7 +222,7 @@ CAPABILITIES = (
     Capability(
         "av.omnichannel",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("central de atendimentos", "instagram", "messenger", "varios canais", "multicanal"),
         "central de atendimentos, histórico e operação assistida",
         "cada canal depende de configuração, autorização e homologação próprias",
@@ -288,7 +288,7 @@ CAPABILITIES = (
     Capability(
         "iron.members",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("matricula", "matriculas", "alunos", "cadastro de alunos", "gestao de academia"),
         "gestão de academias, alunos, matrículas e equipe",
         "confirmar versão operacional e capacidades do plano",
@@ -297,7 +297,7 @@ CAPABILITIES = (
     Capability(
         "iron.reception",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("recepcao", "balcao", "mensalidades", "caixa da academia"),
         "recepção, cobrança, recibos e operação de caixa da academia",
         "a confirmação financeira depende da fonte autorizada",
@@ -306,7 +306,7 @@ CAPABILITIES = (
     Capability(
         "iron.training",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("treino", "treinos", "equipamentos", "prescricao", "exercicios"),
         "equipamentos e gestão de treinos",
         "prescrição exige profissional habilitado; IA e integrações dependem de liberação",
@@ -315,7 +315,7 @@ CAPABILITIES = (
     Capability(
         "iron.access",
         IRON,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("catraca", "catracas", "controle de acesso", "qr code", "portaria"),
         "controle de acesso, terminal e QR",
         "confirmar hardware, integração e homologação antes de contratar",
@@ -324,7 +324,7 @@ CAPABILITIES = (
     Capability(
         "iron.partners",
         IRON,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("wellhub", "totalpass", "android", "ios"),
         "integrações de benefícios e distribuição móvel",
         "não afirmar ativação nem compatibilidade sem prova do ambiente e do plano",
@@ -333,7 +333,7 @@ CAPABILITIES = (
     Capability(
         "kordena.orders",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("pedidos", "pdv", "mesas", "comandas", "garcom", "kds", "cozinha", "cardapio"),
         "pedidos, PDV, salão, mesas, comandas e produção por setor",
         "confirmar liberação operacional e configuração do estabelecimento",
@@ -342,7 +342,7 @@ CAPABILITIES = (
     Capability(
         "kordena.stock",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("estoque", "ingredientes", "validade", "cmv", "receitas", "insumos"),
         "estoque e indicadores financeiros da operação alimentar",
         "confirmar o fluxo disponível e a fonte dos indicadores",
@@ -351,7 +351,7 @@ CAPABILITIES = (
     Capability(
         "kordena.delivery",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("delivery", "entregas", "motoboy", "expedicao"),
         "delivery próprio e coordenação de expedição",
         "mapas, rotas e integrações exigem configuração e evidência próprias",
@@ -360,7 +360,7 @@ CAPABILITIES = (
     Capability(
         "kordena.core",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("gerente ia", "gerente inteligente", "gestao de restaurante", "crm", "financeiro"),
         "Gerente IA com visão da operação, CRM e financeiro do restaurante",
         "ações sensíveis dependem de política, permissão e confirmação humana",
@@ -369,7 +369,7 @@ CAPABILITIES = (
     Capability(
         "kordena.integrations",
         KORDENA,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("ifood", "99food", "keeta", "pagbank", "mercado pago", "google maps"),
         "integrações com canais, mapas e provedores de pagamento",
         "confirmar provedor, credenciais e homologação; não prometer integração ativa",

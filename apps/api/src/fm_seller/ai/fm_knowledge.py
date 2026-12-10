@@ -23,8 +23,8 @@ FM_INSTITUTIONAL_DOSSIER = (
     "com Motor Fiscal Próprio, Reforma Tributária, Core Cognitivo Fiscal e Sentinela; "
     "não garante economia, elegibilidade nem cobertura universal. Kordena — gestão "
     "inteligente de restaurantes e estabelecimentos de alimentação, concebida como "
-    "gerente geral inteligente. AtendeVendeIA e Iron Fit Core: venda somente com "
-    "oferta e checkout aprovados. NFCore e Kordena: esclarecimento comercial, sem "
+    "gerente geral inteligente. AtendeVendeIA, Iron Fit Core e Kordena: venda somente "
+    "com oferta e checkout aprovados. NFCore: esclarecimento comercial, sem "
     "contratação por este canal. Capacidades e condições dependem da matriz e do "
     "catálogo fornecidos. Projetos personalizados: avaliar com a equipe mediante "
     "consentimento, sem promessa de prazo, preço ou viabilidade."
@@ -95,6 +95,8 @@ def format_catalog_summary(
             rows.append({"product": product, "sellable": False, "checkout_ready": False})
             continue
         if product == "Iron Fit Core" and portfolio.iron_catalog_text(offers) is None:
+            continue
+        if product == "Kordena" and portfolio.kordena_catalog_text(offers) is None:
             continue
         for offer in offers:
             if portfolio.offer_product(offer) != product or not portfolio.checkout_allowed(offer):

@@ -49,7 +49,10 @@ def test_catalogue_requires_exact_projection_and_no_informational_checkout() -> 
     assert "projected_knowledge_mismatch" in preflight.catalogue_findings(
         plan, [av, iron], [*knowledge, knowledge[0]]
     )
-    linked = [*knowledge[:-1], (knowledge[-1][0], "https://example.test")]
+    linked = [
+        (q, "https://example.test" if q.startswith("FMPORTFOLIO:NFCore") else a)
+        for q, a in knowledge
+    ]
     assert "informational_pricing_missing_or_linked" in preflight.catalogue_findings(
         plan, [av, iron], linked
     )
