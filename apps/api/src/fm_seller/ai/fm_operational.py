@@ -42,7 +42,11 @@ FM_MANAGED_WEB_ORIGINS = {
 
 def managed_web_site(cfg: Settings | None, tenant_id: uuid.UUID) -> str | None:
     """The explicit FM fallback opt-in covers only uniquely mapped official web tenants."""
-    if cfg is None or not cfg.web_chat_enabled or not cfg.ai_openai_fallback_enabled:
+    if (
+        cfg is None
+        or not cfg.web_chat_enabled
+        or not (cfg.ai_openai_fallback_enabled or cfg.ai_openai_primary_enabled)
+    ):
         return None
     matches = [slug for slug, mapped in cfg.web_chat_tenant_map.items() if mapped == str(tenant_id)]
     if len(matches) != 1:

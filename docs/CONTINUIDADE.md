@@ -245,3 +245,14 @@ no runtime e a telemetria financeira, validar chats públicos e transporte
 WhatsApp dedicado sob os controles da matriz. Nenhuma ativação de
 provedor no servidor, envio, alteração de produção ou promoção neste
 checkpoint. F09 ao final; Gate 0 NO-GO para release.
+
+
+### Retomada prioritária — OpenAI temporária (10/12/2026)
+
+CI #649 e quatro workflows PASS no SHA feca4ed1. Diretor autorizou
+OpenAI primária temporária sem Gemini por restrição financeira.
+Ver matriz PR4 para o novo opt-in exclusivo FM_AI_OPENAI_PRIMARY_ENABLED,
+configuração, escopo e pendências. Nova CI obrigatória antes da troca
+isolada de API/Worker. Preservar Web, banco e homologação local dos quatro
+sites, não repetir diagnóstico pago. Gemini real pendente; certificar
+contingência OpenAI, canais e F09. Gate 0 NO-GO, sem merge ou produção.

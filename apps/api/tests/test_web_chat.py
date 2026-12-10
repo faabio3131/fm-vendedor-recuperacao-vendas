@@ -203,7 +203,10 @@ def test_mixed_fm_web_catalog_lists_prices_and_closes_without_invalid_model(
     ) == [("bot", None)]
 
 
-def test_four_official_sites_keep_their_knowledge_and_reserve_scope(s: WebChatSetup) -> None:
+@pytest.mark.parametrize("provider_flag", ["ai_openai_fallback_enabled", "ai_openai_primary_enabled"])
+def test_four_official_sites_keep_their_knowledge_and_reserve_scope(
+    s: WebChatSetup, provider_flag: str
+) -> None:
     sites = {
         "fm": ("FM Tecnologia", ORIGIN),
         "nfcore": ("NFCore", "https://nfcore.com.br"),
@@ -232,7 +235,7 @@ def test_four_official_sites_keep_their_knowledge_and_reserve_scope(s: WebChatSe
         update={
             "web_chat_tenants": ",".join(f"{k}:{v}" for k, v in mapping.items()),
             "web_chat_origins": ",".join(origin for _, origin in sites.values()),
-            "ai_openai_fallback_enabled": True,
+            provider_flag: True,
         }
     )
     model = SimulatedAiModel(forced=AiReply("Resposta sintética."))

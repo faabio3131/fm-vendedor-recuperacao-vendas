@@ -5,7 +5,7 @@ PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
 Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
 migrations ou o transporte real.
 
-## Estado vigente e cronograma de fechamento — 09/12/2026
+## Estado vigente e cronograma de fechamento — 10/12/2026
 
 **Gate 0: NO-GO.** Não há autorização de merge, migrations, alteração de configuração
 ou deploy. Candidatas em Draft. Não confundir teste sintético com certificação real.
@@ -376,7 +376,7 @@ anteriores, Web, banco e produção. Gate 0 NO-GO.
 
 | Etapa | Situação | Critério de fechamento e próxima ação |
 | --- | --- | --- |
-| F01 / A01 — Gemini real | OPENAI REAL PASS; GEMINI E ATIVAÇÃO PENDENTES | Reserva: HTTP 200, uma chamada, 3133/176 tokens, governança PASS, falha Gemini 503 simulada. Gemini permanece Plano A; regularização, provisionamento seguro das duas chaves e prova no runtime pendentes. Não repetir teste pago nem confundir com ativação da reserva. |
+| F01 / A01 — Provedores reais | OPENAI DIAGNÓSTICO PASS; MODO PRIMÁRIO CANDIDATO; GEMINI PENDENTE | OpenAI: HTTP 200, 3133/176 tokens, governança PASS; Gemini 503 simulado. Diretor optou por OpenAI temporária sem Gemini devido ao pré-pagamento indisponível. CI nova e ativação em homologação, orçamento/egress e contingência no runtime pendentes. Gemini real permanece não certificado. |
 | F02 — Catálogo | EVIDÊNCIA REAL READ-ONLY CONFERIDA | Preservar digest, 81/81 FAQs, 11/11 ofertas e fontes verificadas; revalidar se dados/código mudarem. Não comprar nem importar automaticamente. |
 | F03 / A02 — Mapeamento Web | BACKUP REAL E QUATRO CANAIS LOCAIS PASS | Ensaio de 08/12 preservou histórico, RLS, remapeamento FM-only, retry e rollback. Em 10/12: mapa sintético local de quatro tenants; FM V2 e três sites legado HTTP 200, resposta cadastrada, zero tokens. Domínios públicos e provedores reais pendentes; produção intacta. |
 | F04 / A05 — Widget | CORREÇÃO CI PASS | Teste Chromium de perda de visibilidade entre frames aprovado no checkpoint 0133a8f; não alegar cobertura mobile/Safari real. Revalidar no HEAD final, registrar limitações. |
@@ -388,9 +388,9 @@ anteriores, Web, banco e produção. Gate 0 NO-GO.
 | F10 — Lançamento | RECUPERAÇÃO OFF-HOST E HOMOLOGAÇÃO TÉCNICA PASS; RELEASE PENDENTE | Backup original com 32 migrations restaurado externamente; composição sintética com 33 migrations e health PASS. Preservar evidências e concluir homologação real e demais critérios finais. Gate 0 NO-GO. |
 
 A02 está homologado na cópia real. Priorizar F06/A03 e recuperação offsite (F10),
-sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Retomar A01
-somente após regularização do provedor, conforme decisão do Diretor. Enquanto houver dependência externa, concluir os ensaios internos seguros e
-registrar o bloqueio preciso. A autorização do destinatário para F06 foi concedida em
+sem reabrir A02/F02 ou reconstruir A04/A05 sem defeito concreto. Priorizar A01
+com OpenAI como primária temporária institucional; Gemini real permanece pendente.
+Concluir os ensaios internos seguros e registrar o bloqueio preciso. A autorização do destinatário para F06 foi concedida em
 08/12/2026, exclusivamente para o número de teste já cadastrado. Não implica
 autorização para outros destinatários, remoção de bloqueios de privacidade,
 redirecionamento de webhooks, ativação em produção ou outras cópias de dados.
@@ -923,3 +923,33 @@ no runtime e a telemetria financeira, validar chats públicos e transporte
 WhatsApp dedicado sob os controles da matriz. Nenhuma ativação de
 provedor no servidor, envio, alteração de produção ou promoção neste
 checkpoint. F09 ao final; Gate 0 NO-GO para release.
+
+
+### OpenAI primária temporária — decisão do Diretor (10/12/2026)
+
+CI [#649](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48465027049)
+e quatro workflows PASS no SHA `feca4ed16b8bc0a84748a8f140d76086fd534f7f`.
+O Diretor informou que o pré-pagamento mínimo do Gemini está indisponível
+financeiramente e autorizou avançar sem esse provedor. A tentativa de
+entrada Gemini foi rejeitada pelo formato, sem prova de chamada real.
+Armazenamento da chave OpenAI informado no checkpoint operacional anterior;
+não revalidado no servidor neste bloco. Não pedir nova chave pelo chat.
+A configuração anterior exige as duas chaves e desabilita o adaptador
+sem Gemini. Esta candidata introduz opt-in exclusivo
+`FM_AI_OPENAI_PRIMARY_ENABLED=true`, incompatível com
+`FM_AI_OPENAI_FALLBACK_ENABLED=true`, reutilizando a porta, o adaptador,
+os contratos e a autoridade de catálogo existentes. Sem Gemini, outros
+tenants continuam sem provedor real e áudio permanece dependente de Gemini.
+O modo test continua simulado. A origem e o mapeamento dos quatro sites
+mantêm os guardas existentes; V2 preserva identidade e contingência interna.
+O modo original Gemini -> OpenAI permanece disponível após regularização.
+Não relaxar os gates de piloto, a auditoria ou o preflight Gemini real.
+
+Próximo gate: CI dos quatro workflows no novo SHA; depois construir apenas
+API/Worker da candidata certificada no laboratório, preservar banco/Web,
+conferir segredo existente sem expô-lo, configuração segura não-test,
+egress restrito e teto de consumo explícito. Validar OpenAI -> contingência
+no runtime sem repetir diagnóstico pago aprovado; seguir F06/F07, chats
+dos quatro sites e WhatsApp dedicado com destinatário autorizado.
+Nenhum merge, deploy, chamada paga ou alteração de servidor neste bloco.
+F09 independente ao final; Gemini e Gate 0 de release continuam pendentes.

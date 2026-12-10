@@ -15,6 +15,7 @@ from fm_seller.ai.gemini import AiModelError
 from fm_seller.ai.model import (
     AiContext,
     InstitutionalFallbackAiModel,
+    InstitutionalPrimaryAiModel,
     SimulatedAiModel,
     build_ai_model,
 )
@@ -215,3 +216,76 @@ def test_official_web_uses_reserve_without_institutional_portfolio_prompt() -> N
     assert reply.text == "Atendimento conforme configuração."
     prompt = json.dumps(second.request(), ensure_ascii=False)
     assert "Atendimento conforme configuração." in prompt and "FM_NEEDS" not in prompt
+
+
+def primary_settings() -> Settings:
+    return Settings(
+        env="dev",
+        ai_openai_api_key=SecretStr(KEY),
+        ai_openai_model="synthetic-gpt",
+        ai_openai_primary_enabled=True,
+    )
+
+
+def test_primary_configuration_requires_explicit_mode_and_preserves_test_simulator() -> None:
+    with pytest.raises(ValidationError):
+        Settings(ai_openai_primary_enabled=True)
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_openai_primary_enabled=True,
+            ai_openai_fallback_enabled=True,
+            ai_api_key=SecretStr("synthetic-gemini"),
+            ai_openai_api_key=SecretStr(KEY),
+            ai_openai_model="synthetic-gpt",
+        )
+    with pytest.raises(ValidationError):
+        Settings(
+            ai_openai_primary_enabled=True,
+            ai_openai_api_key=SecretStr(KEY),
+            ai_openai_model="synthetic-gpt",
+            voice_transcription=True,
+        )
+    cfg = primary_settings()
+    assert not cfg.ai_api_key.get_secret_value()
+    assert isinstance(build_ai_model(cfg.model_copy(update={"env": "test"})), SimulatedAiModel)
+    assert isinstance(
+        build_ai_model(cfg.model_copy(update={"ai_openai_primary_enabled": False})),
+        SimulatedAiModel,
+    )
+
+
+@pytest.mark.parametrize("status", [200, 503])
+def test_openai_primary_v2_without_gemini(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    server = Server(response(GOOD) if status == 200 else httpx.Response(status))
+    adapter = reserve(server)
+
+    def factory(key: str, *, model: str, timeout: float) -> OpenAIModel:
+        assert key == KEY and model == "synthetic-gpt" and timeout == 15.0
+        return adapter
+
+    monkeypatch.setattr("fm_seller.ai.openai.OpenAIModel", factory)
+    model = build_ai_model(primary_settings())
+    assert isinstance(model, InstitutionalPrimaryAiModel)
+    assert model.available_for(institutional=True)
+    assert not model.available_for(institutional=False)
+    assert not hasattr(model, "transcribe")
+    with pytest.raises(AiModelError):
+        model.reply(replace(CTX, fm_portfolio=False))
+    assert not server.requests
+    result = run_fm_cognition(model, turn())
+    assert result.governed.ok
+    assert result.fallback is (status == 503)
+    assert len(server.requests) == 1
+    assert (result.tokens_in, result.tokens_out) == ((13, 9) if status == 200 else (0, 0))
+
+
+@pytest.mark.parametrize("managed_web", [False, True])
+def test_openai_primary_legacy_preserves_institutional_scope(managed_web: bool) -> None:
+    answer = "Atendimento conforme configuração." if managed_web else "FM_NEEDS av.attendance"
+    server = Server(response({"text": answer, "handoff": False}))
+    model = InstitutionalPrimaryAiModel(reserve(server), SimulatedAiModel())
+    ctx = replace(CTX, fm_portfolio=not managed_web, fm_managed_web=managed_web)
+    assert model.reply(ctx).text == answer
+    assert len(server.requests) == 1
+    model.reply(replace(ctx, fm_portfolio=False, fm_managed_web=False))
+    assert len(server.requests) == 1

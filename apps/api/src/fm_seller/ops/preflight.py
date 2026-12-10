@@ -84,11 +84,15 @@ def _settings_problems(settings: Settings, report: Report) -> None:
         )
     else:
         report.ok("API e migrations usam usuários de banco diferentes")
+    if settings.ai_openai_primary_enabled and settings.env != "test":
+        report.ok("OpenAI institucional configurada como primária; conexão real não verificada")
     if not settings.ai_api_key.get_secret_value():
         report.bad(
             WARNING,
             "ai_key_missing",
-            "FM_AI_API_KEY vazia: as conversas ficam com uma pessoa (vendedor IA desligado).",
+            "FM_AI_API_KEY vazia: Gemini e recursos gerais dependentes indisponíveis."
+            if settings.ai_openai_primary_enabled
+            else "FM_AI_API_KEY vazia: as conversas ficam com uma pessoa (vendedor IA desligado).",
         )
     if not (settings.platform_cakto_secret or settings.platform_hotmart_hottok):
         report.bad(

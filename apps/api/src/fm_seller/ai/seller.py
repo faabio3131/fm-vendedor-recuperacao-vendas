@@ -31,7 +31,7 @@ from fm_seller.ai.fm_operational import (
     institutional_tenant,
     managed_web_site,
 )
-from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
+from fm_seller.ai.model import AiContext, AiModel, AiReply, InstitutionalPrimaryAiModel, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
 from fm_seller.channels.manual_attendance import resume_expired
 from fm_seller.channels.outbound import HANDOFF_MESSAGE, enqueue_photo, enqueue_text
@@ -1792,7 +1792,15 @@ def _handle_conversation(
 
     # Only real model calls consume ai_replies_per_month; deterministic replies
     # remain governed by outbound/trial metering in the canonical outbox.
-    if not model.available:
+    fm_managed_web = (
+        locked["channel"] == "web" and managed_web_site(pilot_settings, tenant_id) is not None
+    )
+    available = (
+        model.available_for(institutional=fm_portfolio or fm_managed_web)
+        if isinstance(model, InstitutionalPrimaryAiModel)
+        else model.available
+    )
+    if not available:
         if fm_portfolio:
             fallback = commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
             enqueue_text(conn, tenant_id, conv_id, "bot", fallback or FM_TECHNICAL_FALLBACK)
@@ -1841,9 +1849,7 @@ def _handle_conversation(
         knowledge=knowledge,
         fm_portfolio=fm_portfolio,
         assisted_sale=fm_portfolio and (product not in portfolio.SELLABLE or not offer_rows),
-        fm_managed_web=(
-            locked["channel"] == "web" and managed_web_site(pilot_settings, tenant_id) is not None
-        ),
+        fm_managed_web=fm_managed_web,
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

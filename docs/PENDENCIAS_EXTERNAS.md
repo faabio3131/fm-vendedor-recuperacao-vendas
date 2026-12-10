@@ -203,3 +203,13 @@ no runtime e a telemetria financeira, validar chats públicos e transporte
 WhatsApp dedicado sob os controles da matriz. Nenhuma ativação de
 provedor no servidor, envio, alteração de produção ou promoção neste
 checkpoint. F09 ao final; Gate 0 NO-GO para release.
+
+
+### Atualização P2/F01 — 10/12/2026
+
+Gemini permanece pendente de regularização financeira, sem obrigação de
+pagamento para avançar a construção. Diretor autorizou modo primário
+OpenAI institucional temporário; diagnóstico OpenAI real já aprovado,
+novo modo exige CI e homologação isolada, orçamento e egress governados.
+Não atribuir certificação ao Gemini. Ver matriz PR4 para gates de canais,
+certificação independente e autorização específica de release.
