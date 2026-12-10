@@ -86,8 +86,9 @@ def test_evolution_human_late_reply_is_queued_once_sent_and_visible(
     assert first.json()["status"] == "queued"
 
     route, fake = _sender()
+    _isolate_outbox(env, tenant)
     result = flush_outbox(db, env.box, route)
-    assert result.sent == 1  # Shared test DB may have queued messages from other tenants.
+    assert result.sent == 1
     assert fake.sent == [{"number": PHONE, "text": "Posso ajudar."}]
     assert flush_outbox(db, env.box, route).sent == 0
     assert env.sql(
@@ -109,6 +110,7 @@ def test_evolution_does_not_unlock_automatic_bot_or_recovery_after_24_hours(
         (tenant, conv, tenant, conv),
     )
     route, fake = _sender()
+    _isolate_outbox(env, tenant)
     stats = flush_outbox(db, env.box, route)
     assert stats.failed == 2 and stats.sent == 0
     assert fake.sent == []
@@ -280,3 +282,13 @@ def test_legacy_evolution_resume_never_replays_old_human_requests(
         "SELECT handled FROM messages WHERE tenant_id=%s AND provider_message_id=%s",
         (tenant, "evo:fresh-greeting"),
     ) == [(False,)]
+
+
+def _isolate_outbox(env: Env, tenant: str) -> None:
+    """The session DB is shared: queued leftovers of other tests (past the 50-row
+    claim limit) must not starve or pollute this tenant's flush assertions."""
+    env.sql(
+        "UPDATE messages SET status='failed' WHERE direction='out' AND status='queued' "
+        "AND tenant_id<>%s",
+        (tenant,),
+    )

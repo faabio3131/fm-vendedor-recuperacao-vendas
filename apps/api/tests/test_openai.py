@@ -289,3 +289,13 @@ def test_openai_primary_legacy_preserves_institutional_scope(managed_web: bool) 
     assert len(server.requests) == 1
     model.reply(replace(ctx, fm_portfolio=False, fm_managed_web=False))
     assert len(server.requests) == 1
+
+
+def test_legacy_knowledge_titles_keep_registered_capability_ids() -> None:
+    from fm_seller.ai.openai import _safe_knowledge_title
+
+    title = "Iron Fit Core: iron.access [v] kordena.orders https://evil.example.com x.y.example.com"
+    safe = _safe_knowledge_title(title)
+    assert "iron.access" in safe and "kordena.orders" in safe
+    assert "evil.example.com" not in safe and "x.y.example.com" not in safe
+    assert "iron.unknown" not in _safe_knowledge_title("iron.unknown")

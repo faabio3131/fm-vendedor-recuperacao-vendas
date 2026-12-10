@@ -571,3 +571,34 @@ def test_fm_portfolio_rate_limit_preserves_request(s: Setup, db: Database) -> No
     assert "500 respostas de IA" in s.outbound()[-1][1]
     assert run_ai_replies(db, model, now=later, pilot_settings=settings).replied == 0
     assert len(s.outbound()) == MAX_BOT_REPLIES_PER_HOUR + 1
+
+
+def test_fm_portfolio_legacy_sells_kordena_by_period(s: Setup, db: Database) -> None:
+    s.env.sql("UPDATE offers SET active=false WHERE tenant_id=%s", (s.tid,))
+    for period in ("mensal", "anual"):
+        s.env.sql(
+            "INSERT INTO offers (tenant_id,name,category,description,price_cents,payment_url) "
+            "VALUES (%s,%s,'FMPORTFOLIO:Kordena','Oferta sintetica',15000,%s)",
+            (s.tid, f"Kordena ({period})", f"https://pay.cakto.com.br/kordena-{period}"),
+        )
+    for label in ("FM", "Iron Fit Core", "NFCore", "Kordena"):
+        s.env.sql(
+            "INSERT INTO knowledge_items (tenant_id,question,answer) VALUES (%s,%s,%s)",
+            (s.tid, f"FMPORTFOLIO:{label} | O que faz?", "Conhecimento sintetico"),
+        )
+    settings = s.env.settings().model_copy(update={"pilot_greeting_tenant_id": s.tid})
+    model = UnavailableAiModel()
+    for question, expected, forbidden in (
+        ("Manda o link do Kordena", "mensal ou anual", "pay.cakto.com.br"),
+        ("anual", "kordena-anual", "kordena-mensal"),
+        ("Manda o link do Kordena mensal", "kordena-mensal", "kordena-anual"),
+    ):
+        s.say(question)
+        assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
+        answer = s.outbound()[-1][1]
+        assert expected in answer
+        assert forbidden not in answer
+        # The period answer only binds to a reply the provider actually sent.
+        s.env.sql(
+            "UPDATE messages SET status='sent' WHERE tenant_id=%s AND direction='out'", (s.tid,)
+        )
