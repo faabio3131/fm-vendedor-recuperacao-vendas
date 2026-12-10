@@ -27,6 +27,7 @@ from dataclasses import replace
 from typing import Any
 
 import httpx
+from opentelemetry import metrics
 
 from fm_seller.ai.fm_cognition import (
     FM_RESPONSE_SCHEMA,
@@ -39,6 +40,8 @@ from fm_seller.ai.model import AiContext, AiReply
 from fm_seller.contact_names import clean_name
 
 log = logging.getLogger("fm_seller.ai")
+
+transport_counter = metrics.get_meter(__name__).create_counter("fm.gemini.v2.transport.attempts")
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -148,6 +151,14 @@ class AiModelError(RuntimeError):
     """Falha ao obter resposta do modelo (rede, cota, bloqueio, formato). Vai para uma pessoa."""
 
 
+class ProviderUnavailable(AiModelError):
+    """Transport, capacity or provider authentication failure."""
+
+
+class InvalidProviderEnvelope(AiModelError):
+    """HTTP succeeded but the provider envelope is not a JSON object."""
+
+
 PILOT_GREETING_RULES = (
     "Você é uma assistente virtual da FM Tecnologia IA, falando português do Brasil. "
     "Esta interação é um piloto autorizado para saudação, não é venda nem campanha. "
@@ -253,6 +264,7 @@ def build_system_prompt(ctx: AiContext) -> str:
             "Atendimento institucional da FM Tecnologia IA. Use o conhecimento do produto "
             "e seus planos. Não atribua recursos de um SaaS a outro. "
             "NFCore e Kordena são plataformas SaaS, não produtos meramente informativos. "
+            "O Kordena está liberado para venda quando houver checkout Cakto cadastrado. "
             "A contratação pelo canal ainda não foi liberada: esta restrição é comercial, "
             "não descreve a natureza dos produtos. Explique suas funcionalidades normalmente. "
             "Na apresentação geral do NFCore, destaque Motor Fiscal Próprio, Reforma Tributária, "
@@ -431,12 +443,17 @@ class GeminiModel:
             },
         }
         started = time.monotonic()
+        outcomes: list[str] = []
         try:
-            data = self._post(body)
+            data = self._post(body, outcomes=outcomes)
+        except ProviderUnavailable:
+            proposal = FmProposal(problem="provider_error")
         except AiModelError:
-            # Transport errors contain no trustworthy provider usage.
-            return FmProposal(problem="provider_error")
-        proposal = parse_fm_provider_response(data)
+            proposal = FmProposal(problem="invalid_model_contract")
+        else:
+            proposal = parse_fm_provider_response(data)
+        for outcome in outcomes:
+            transport_counter.add(1, {"model": self.model, "outcome": outcome})
         log.info(
             "gemini institutional v2",
             extra={
@@ -445,7 +462,11 @@ class GeminiModel:
                     "ms": round((time.monotonic() - started) * 1000),
                     "tokens_in": proposal.tokens_in,
                     "tokens_out": proposal.tokens_out,
+                    "transport_attempts": len(outcomes),
+                    "transport_outcomes": outcomes,
+                    "usage_unreported_attempts": sum(item != "usage_reported" for item in outcomes),
                     "accepted_contract": proposal.output is not None,
+                    "problem": proposal.problem,
                 }
             },
         )
@@ -491,25 +512,47 @@ class GeminiModel:
             _count(usage.get("candidatesTokenCount")) + _count(usage.get("thoughtsTokenCount")),
         )
 
-    def _post(self, body: dict[str, Any]) -> dict[str, Any]:
+    def _post(self, body: dict[str, Any], *, outcomes: list[str] | None = None) -> dict[str, Any]:
         last = "erro desconhecido"
+        unavailable = False
         for attempt in range(self._retries + 1):
             try:
                 res = self._client.post(self._url, json=body, headers={"x-goog-api-key": self._key})
             except httpx.HTTPError as exc:  # tempo esgotado, rede: tenta de novo
                 last = f"rede: {type(exc).__name__}"
+                unavailable = True
+                if outcomes is not None:
+                    outcomes.append(
+                        "timeout" if isinstance(exc, httpx.TimeoutException) else "network"
+                    )
             else:
+                if outcomes is not None:
+                    outcomes.append(f"http_{res.status_code}")
                 if res.status_code == 200:
                     try:
                         data = res.json()
                     except ValueError:
-                        raise AiModelError("resposta não é JSON") from None
+                        raise InvalidProviderEnvelope("resposta não é JSON") from None
                     if not isinstance(data, dict):
-                        raise AiModelError("resposta fora do formato")
+                        raise InvalidProviderEnvelope("resposta fora do formato")
+                    if outcomes is not None:
+                        usage = data.get("usageMetadata")
+                        outcomes[-1] = (
+                            "usage_reported"
+                            if isinstance(usage, dict)
+                            and all(
+                                type(usage.get(k)) is int and usage[k] >= 0
+                                for k in ("promptTokenCount", "candidatesTokenCount")
+                            )
+                            else "usage_unreported"
+                        )
                     return data
                 last = f"http {res.status_code}"
+                unavailable = res.status_code in RETRY_STATUS | {401, 402, 403, 404, 408}
                 if res.status_code not in RETRY_STATUS:
                     break  # chave/modelo/pedido inválido: repetir não adianta
             if attempt < self._retries:
                 self._sleep(1.0 + attempt)
+        if unavailable:
+            raise ProviderUnavailable(last)
         raise AiModelError(last)

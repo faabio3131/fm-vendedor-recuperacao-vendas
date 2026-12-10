@@ -30,7 +30,10 @@ if [[ "$gaps" != "$expected_gaps" ]]; then
 fi
 
 # --no-owner: quem restaura vira dono (use o papel fm_owner). Grants (fm_app) são mantidos.
-pg_dump --format=custom --no-owner --enable-row-security --file "$out" "$FM_DATABASE_ADMIN_URL"
+# Superusers and BYPASSRLS roles can read sessions even with FORCE RLS.
+# Preserve the table schema but never include authentication session rows.
+pg_dump --format=custom --no-owner --enable-row-security \
+  --exclude-table-data=public.sessions --file "$out" "$FM_DATABASE_ADMIN_URL"
 
 # Conferência mínima: o arquivo precisa listar o conteúdo e conter a tabela de migrations.
 # With pipefail, grep -q may exit before pg_restore finishes writing the TOC,
@@ -43,6 +46,11 @@ fi
 if [[ "$toc" != *"TABLE public schema_migrations"* ]]; then
   echo "ERRO: backup gerado mas sem a tabela schema_migrations; descartando $out" >&2
   rm -f "$out"
+  exit 1
+fi
+if grep -Eq '(^|[[:space:]])TABLE DATA public sessions([[:space:]]|$)' <<<"$toc"; then
+  echo "ERRO: backup contém entrada de dados de sessions; arquivo rejeitado." >&2
+  rm -f -- "$out"
   exit 1
 fi
 echo "Backup gerado: $out ($(wc -c <"$out") bytes)"

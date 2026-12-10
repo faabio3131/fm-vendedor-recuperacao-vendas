@@ -179,6 +179,82 @@ def test_stuck_outbox_and_send_failures(ops: tuple[Env, Database]) -> None:
     assert health.check(db, SimulatedSender(), now=now) == []
 
 
+def test_http_web_replies_are_not_background_transport_backlog(
+    ops: tuple[Env, Database],
+) -> None:
+    env, db = ops
+    tid = open_case_with_steps(env, db)
+    now = NOW + timedelta(hours=1)
+    beat(env, now)
+    env.sql("DELETE FROM recovery_steps")
+    conversations = dict(
+        env.sql(
+            "INSERT INTO conversations (tenant_id, contact_id, channel) "
+            "SELECT c.tenant_id,c.id,ch.channel FROM contacts c "
+            "CROSS JOIN (VALUES ('web'),('whatsapp'),('messenger')) AS ch(channel) "
+            "WHERE c.tenant_id=%s RETURNING channel,id",
+            (tid,),
+        )
+    )
+    env.sql(
+        "INSERT INTO messages (tenant_id,conversation_id,direction,author,body,status,created_at) "
+        "SELECT %s,%s,'out','bot','synthetic','queued',%s "
+        "FROM generate_series(1,79)",
+        (tid, conversations["web"], now - timedelta(days=2)),
+    )
+    assert health.check(db, SimulatedSender(), now=now) == []
+    for channel in ("whatsapp", "messenger"):
+        env.sql(
+            "INSERT INTO messages "
+            "(tenant_id,conversation_id,direction,author,body,status,created_at) "
+            "VALUES (%s,%s,'out','bot','synthetic','queued',%s)",
+            (tid, conversations[channel], now - timedelta(minutes=11)),
+        )
+        found = health.check(db, SimulatedSender(), now=now)
+        assert codes(found) == {"fila_saida_parada"}
+        assert health.exit_code(found) == 2
+        assert found[0].message.startswith("1 ")
+        env.sql(
+            "DELETE FROM messages WHERE conversation_id=%s",
+            (conversations[channel],),
+        )
+    assert env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND status='queued'",
+        (conversations["web"],),
+    ) == [(79,)]
+
+
+def test_web_receipts_do_not_mask_external_transport_failures(
+    ops: tuple[Env, Database],
+) -> None:
+    env, db = ops
+    tid = open_case_with_steps(env, db)
+    now = NOW + timedelta(hours=1)
+    beat(env, now)
+    env.sql("DELETE FROM recovery_steps")
+    conversations = dict(
+        env.sql(
+            "INSERT INTO conversations (tenant_id,contact_id,channel) "
+            "SELECT c.tenant_id,c.id,ch.channel FROM contacts c "
+            "CROSS JOIN (VALUES ('web'),('whatsapp')) AS ch(channel) "
+            "WHERE c.tenant_id=%s RETURNING channel,id",
+            (tid,),
+        )
+    )
+    for channel, status, count in (("web", "delivered", 40), ("whatsapp", "failed", 5)):
+        env.sql(
+            "INSERT INTO messages "
+            "(tenant_id,conversation_id,direction,author,body,status,created_at) "
+            "SELECT %s,%s,'out','bot','synthetic',%s,%s FROM generate_series(1,%s)",
+            (tid, conversations[channel], status, now - timedelta(minutes=1), count),
+        )
+    assert codes(health.check(db, SimulatedSender(), now=now)) == {"falhas_de_envio"}
+    # A web failure is not an external provider send failure, either.
+    env.sql("UPDATE messages SET status='failed' WHERE conversation_id=%s", (conversations["web"],))
+    env.sql("DELETE FROM messages WHERE conversation_id=%s", (conversations["whatsapp"],))
+    assert health.check(db, SimulatedSender(), now=now) == []
+
+
 def test_failed_events_and_templates_waiting(ops: tuple[Env, Database]) -> None:
     env, db = ops
     tid = open_case_with_steps(env, db)
@@ -269,11 +345,30 @@ def run_script(name: str, *args: str, **env: str) -> subprocess.CompletedProcess
 @pytest.fixture
 def scratch_db() -> Iterator[str]:
     """Banco vazio para a restauração; devolve a URL do dono."""
-    name = f"fm_restore_{uuid.uuid4().hex[:8]}"
+    name = f"restore_test_{uuid.uuid4().hex[:8]}"
     with psycopg.connect(f"{OWNER}/postgres", autocommit=True) as conn:
         conn.execute(f'CREATE DATABASE "{name}"')
     yield f"{OWNER}/{name}"
     drop_db(name)
+
+
+def seed_backup_session(env: Env) -> str:
+    """Create a synthetic session visible to its user, not just a policy definition."""
+    identity = uuid.uuid4()
+    with psycopg.connect(env.admin_url) as conn:
+        conn.execute("SELECT set_config('app.system', 'on', true)")
+        conn.execute(
+            "INSERT INTO users (id, google_sub, email) VALUES (%s, %s, %s)",
+            (identity, f"backup-{identity}", unique_email("backup")),
+        )
+        conn.execute("SELECT set_config('app.user_id', %s, true)", (str(identity),))
+        conn.execute(
+            "INSERT INTO sessions (user_id, token_hash, expires_at) "
+            "VALUES (%s, %s, now() + interval '1 hour')",
+            (identity, f"synthetic-{identity}"),
+        )
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (1,)
+    return str(identity)
 
 
 @needs_pg_tools
@@ -282,11 +377,19 @@ def test_backup_and_restore_roundtrip_keeps_data_and_rls(
 ) -> None:
     env, db = ops
     open_case_with_steps(env, db)
+    seed_backup_session(env)
     done = run_script("backup.sh", str(tmp_path), FM_DATABASE_ADMIN_URL=env.admin_url)
     assert done.returncode == 0, done.stderr
     dumps = list(tmp_path.glob("fm_seller_*.dump"))
     assert len(dumps) == 1
     assert oct(dumps[0].stat().st_mode & 0o777) == "0o600"
+    pg_restore = shutil.which("pg_restore")
+    assert pg_restore
+    toc = subprocess.run(  # noqa: S603
+        [pg_restore, "--list", str(dumps[0])], check=True, capture_output=True, text=True
+    ).stdout
+    assert "TABLE public sessions " in toc
+    assert "TABLE DATA public sessions " not in toc
 
     res = run_script(
         "restore_check.sh",
@@ -298,6 +401,127 @@ def test_backup_and_restore_roundtrip_keeps_data_and_rls(
     assert "OK: restauração verificada." in res.stdout
     assert "recovery_cases=1" in res.stdout and "tenants=1" in res.stdout
     assert "RLS ativada e forçada" in res.stdout
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
+
+
+@needs_pg_tools
+def test_restore_rejects_legacy_session_archive_before_mutation(
+    ops: tuple[Env, Database], scratch_db: str, tmp_path: Path
+) -> None:
+    env, db = ops
+    open_case_with_steps(env, db)
+    user_id = seed_backup_session(env)
+    pg_dump = shutil.which("pg_dump")
+    pg_restore = shutil.which("pg_restore")
+    assert pg_dump and pg_restore
+    legacy = tmp_path / "legacy.dump"
+    dump = subprocess.run(  # noqa: S603
+        [
+            pg_dump,
+            "--format=custom",
+            "--no-owner",
+            "--enable-row-security",
+            "--file",
+            str(legacy),
+            env.admin_url,
+        ],
+        env={**os.environ, "PGOPTIONS": f"-c app.system=on -c app.user_id={user_id}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dump.returncode == 0, dump.stderr
+    toc = subprocess.run(  # noqa: S603
+        [pg_restore, "--list", str(legacy)], check=True, capture_output=True, text=True
+    ).stdout
+    assert "TABLE DATA public sessions " in toc
+    result = run_script("restore_check.sh", str(legacy), RESTORE_DATABASE_URL=scratch_db)
+    assert result.returncode == 1 and "dados de sessions" in result.stderr
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+        ).fetchone() == (0,)
+
+
+@needs_pg_tools
+@pytest.mark.skipif(
+    not all(shutil.which(cmd) for cmd in ("age", "age-keygen", "rclone"))
+    and not os.environ.get("FM_REQUIRE_PG_TOOLS"),
+    reason="age/rclone não instalados",
+)
+def test_encrypted_offsite_roundtrip_real_tools(
+    ops: tuple[Env, Database], scratch_db: str, tmp_path: Path
+) -> None:
+    """Real age/rclone/PostgreSQL; only synthetic data and local disposable storage."""
+    env, db = ops
+    open_case_with_steps(env, db)
+    seed_backup_session(env)
+    keygen = shutil.which("age-keygen")
+    bash = shutil.which("bash")
+    assert keygen and bash
+    identity = tmp_path / "recovery-identity"
+    subprocess.run(  # noqa: S603
+        [keygen, "-o", str(identity)], check=True, capture_output=True, text=True
+    )
+    recipient = subprocess.run(  # noqa: S603
+        [keygen, "-y", str(identity)], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    remote_dir = tmp_path / "local-remote"
+    remote_dir.mkdir()
+    remote = f":local:{remote_dir}"
+
+    def run_offsite(name: str, **variables: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603
+            [bash, str(SCRIPTS / name)],
+            env={**os.environ, "RCLONE_CONFIG": os.devnull, **variables},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    backup = run_offsite(
+        "backup_offsite.sh",
+        FM_DATABASE_ADMIN_URL=env.admin_url,
+        AGE_RECIPIENT=recipient,
+        RCLONE_REMOTE=remote,
+    )
+    assert backup.returncode == 0, backup.stdout + backup.stderr
+    assert "SHA256 readback verified" in backup.stdout
+    encrypted = list(remote_dir.glob("*.dump.age"))
+    assert len(encrypted) == 1
+    blob = encrypted[0]
+    manifest = blob.with_suffix(".age.sha256")
+    assert set(remote_dir.iterdir()) == {blob, manifest}
+    ciphertext = blob.read_bytes()
+    assert ciphertext.startswith(b"age-encryption.org/v1\n")
+    expected = manifest.read_text(encoding="ascii")
+    restore_env = {
+        "BACKUP_REMOTE_OBJECT": f"{remote}/{blob.name}",
+        "AGE_IDENTITY_FILE": str(identity),
+        "RESTORE_DATABASE_URL": scratch_db,
+        "SOURCE_DATABASE_URL": env.admin_url,
+    }
+    # A correct digest with the wrong name must not authenticate any object.
+    manifest.write_text(expected.replace(blob.name, "other.dump.age"), encoding="ascii")
+    rejected = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert rejected.returncode == 1 and "checksum mismatch" in rejected.stderr
+    manifest.write_text(expected, encoding="ascii")
+    blob.write_bytes(ciphertext + b"tampered")
+    rejected = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert rejected.returncode == 1 and "checksum mismatch" in rejected.stderr
+    blob.write_bytes(ciphertext)
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute(
+            "SELECT count(*) FROM pg_tables WHERE schemaname='public'"
+        ).fetchone() == (0,)
+    restored = run_offsite("restore_offsite_check.sh", **restore_env)
+    assert restored.returncode == 0, restored.stdout + restored.stderr
+    assert "encrypted offsite backup restored and verified" in restored.stdout
+    assert "recovery_cases=1" in restored.stdout and "tenants=1" in restored.stdout
+    assert "RLS ativada e forçada" in restored.stdout
+    with psycopg.connect(scratch_db) as conn:
+        assert conn.execute("SELECT count(*) FROM sessions").fetchone() == (0,)
 
 
 @needs_pg_tools

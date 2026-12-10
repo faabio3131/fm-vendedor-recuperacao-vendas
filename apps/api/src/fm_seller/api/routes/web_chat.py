@@ -9,17 +9,19 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
+from pydantic import UUID4, BaseModel, Field
 
 from fm_seller.ai.fm_governance import commercial_content_violation
 from fm_seller.ai.fm_operational import (
+    FM_MANAGED_WEB_ORIGINS,
     FM_ORIGINS,
     FM_SITE,
     institutional_scope,
     institutional_tenant,
+    managed_web_site,
 )
 from fm_seller.ai.model import AiModel
 from fm_seller.ai.seller import handle_conversation_now, handle_institutional_web_now
@@ -49,6 +51,24 @@ class WebChatOut(BaseModel):
     reply: str
     handoff: bool
     reply_id: uuid.UUID | None = None
+
+
+class WebChatV2In(WebChatIn):
+    request_id: UUID4
+
+
+class WebChatV2Out(WebChatOut):
+    protocol: Literal["fm-web-v2"] = "fm-web-v2"
+    request_id: UUID4
+
+
+@router.post("/web/chat/v2", response_model=WebChatV2Out, response_model_exclude_none=True)
+def chat_v2(body: WebChatV2In, request: Request) -> WebChatV2Out:
+    cfg: Settings = request.app.state.settings
+    if body.site != FM_SITE or not cfg.institutional_cognition_v2_enabled:
+        raise AppError(409, "protocol_unavailable", "Protocolo institucional indisponível.")
+    result = chat(body, request)
+    return WebChatV2Out(**result.model_dump(), request_id=body.request_id)
 
 
 def _strong_session(value: str) -> bool:
@@ -303,6 +323,17 @@ def chat(body: WebChatIn, request: Request) -> WebChatOut:
         with db.tx(tenant_id=tenant_id) as conn:
             return _institutional_chat(conn, cfg, request.app.state.ai_model, tenant_id, body)
 
+    # The reserve's scope is the configured FM site/tenant pair, never a body flag.
+    managed_site = managed_web_site(cfg, tenant_id)
+    if managed_site is not None:
+        origin = request.headers.get("origin", "")
+        if (
+            body.site != managed_site
+            or origin not in FM_MANAGED_WEB_ORIGINS[managed_site]
+            or origin not in cfg.web_chat_allowed_origins
+        ):
+            raise forbidden("Origem institucional não autorizada.")
+
     # Legacy path for ordinary tenants and for a disabled activation flag.
     message_id = uuid.uuid4().hex
     with db.tx(tenant_id=tenant_id) as conn:
@@ -313,7 +344,7 @@ def chat(body: WebChatIn, request: Request) -> WebChatOut:
             text=body.message,
             message_id=message_id,
         )
-    handle_conversation_now(db, request.app.state.ai_model, tenant_id, conv_id)
+    handle_conversation_now(db, request.app.state.ai_model, tenant_id, conv_id, pilot_settings=cfg)
     with db.tx(tenant_id=tenant_id) as conn:
         result = latest_reply(conn, conv_id)
     if result is None:

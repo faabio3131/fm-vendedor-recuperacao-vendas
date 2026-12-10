@@ -16,7 +16,7 @@ from typing import Any
 from fm_seller.ai import portfolio
 from fm_seller.recovery.optout import normalize
 
-VERSION = "fm-commercial-2026-12-06.2"
+VERSION = "fm-commercial-2026-12-09.1"
 AV = "AtendeVendeIA"
 IRON = "Iron Fit Core"
 NF = "NFCore"
@@ -150,7 +150,7 @@ CAPABILITIES = (
     Capability(
         "av.crm",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "crm",
             "cadastro de clientes",
@@ -170,7 +170,7 @@ CAPABILITIES = (
     Capability(
         "av.schedule",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "agenda",
             "agendamento",
@@ -187,7 +187,7 @@ CAPABILITIES = (
     Capability(
         "av.catalog",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "catalogo de servicos",
             "registro de servicos",
@@ -205,7 +205,7 @@ CAPABILITIES = (
     Capability(
         "av.finance",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         (
             "financeiro",
             "recebimentos",
@@ -222,7 +222,7 @@ CAPABILITIES = (
     Capability(
         "av.omnichannel",
         AV,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("central de atendimentos", "instagram", "messenger", "varios canais", "multicanal"),
         "central de atendimentos, histórico e operação assistida",
         "cada canal depende de configuração, autorização e homologação próprias",
@@ -288,7 +288,7 @@ CAPABILITIES = (
     Capability(
         "iron.members",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("matricula", "matriculas", "alunos", "cadastro de alunos", "gestao de academia"),
         "gestão de academias, alunos, matrículas e equipe",
         "confirmar versão operacional e capacidades do plano",
@@ -297,7 +297,7 @@ CAPABILITIES = (
     Capability(
         "iron.reception",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("recepcao", "balcao", "mensalidades", "caixa da academia"),
         "recepção, cobrança, recibos e operação de caixa da academia",
         "a confirmação financeira depende da fonte autorizada",
@@ -306,7 +306,7 @@ CAPABILITIES = (
     Capability(
         "iron.training",
         IRON,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("treino", "treinos", "equipamentos", "prescricao", "exercicios"),
         "equipamentos e gestão de treinos",
         "prescrição exige profissional habilitado; IA e integrações dependem de liberação",
@@ -315,7 +315,7 @@ CAPABILITIES = (
     Capability(
         "iron.access",
         IRON,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("catraca", "catracas", "controle de acesso", "qr code", "portaria"),
         "controle de acesso, terminal e QR",
         "confirmar hardware, integração e homologação antes de contratar",
@@ -324,7 +324,7 @@ CAPABILITIES = (
     Capability(
         "iron.partners",
         IRON,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("wellhub", "totalpass", "android", "ios"),
         "integrações de benefícios e distribuição móvel",
         "não afirmar ativação nem compatibilidade sem prova do ambiente e do plano",
@@ -333,7 +333,7 @@ CAPABILITIES = (
     Capability(
         "kordena.orders",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("pedidos", "pdv", "mesas", "comandas", "garcom", "kds", "cozinha", "cardapio"),
         "pedidos, PDV, salão, mesas, comandas e produção por setor",
         "confirmar liberação operacional e configuração do estabelecimento",
@@ -342,7 +342,7 @@ CAPABILITIES = (
     Capability(
         "kordena.stock",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("estoque", "ingredientes", "validade", "cmv", "receitas", "insumos"),
         "estoque e indicadores financeiros da operação alimentar",
         "confirmar o fluxo disponível e a fonte dos indicadores",
@@ -351,7 +351,7 @@ CAPABILITIES = (
     Capability(
         "kordena.delivery",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("delivery", "entregas", "motoboy", "expedicao"),
         "delivery próprio e coordenação de expedição",
         "mapas, rotas e integrações exigem configuração e evidência próprias",
@@ -360,7 +360,7 @@ CAPABILITIES = (
     Capability(
         "kordena.core",
         KORDENA,
-        State.INTERNAL_EVIDENCE,
+        State.AVAILABLE_CONDITIONAL,
         ("gerente ia", "gerente inteligente", "gestao de restaurante", "crm", "financeiro"),
         "Gerente IA com visão da operação, CRM e financeiro do restaurante",
         "ações sensíveis dependem de política, permissão e confirmação humana",
@@ -369,7 +369,7 @@ CAPABILITIES = (
     Capability(
         "kordena.integrations",
         KORDENA,
-        State.IN_VALIDATION,
+        State.AVAILABLE_CONDITIONAL,
         ("ifood", "99food", "keeta", "pagbank", "mercado pago", "google maps"),
         "integrações com canais, mapas e provedores de pagamento",
         "confirmar provedor, credenciais e homologação; não prometer integração ativa",
@@ -437,8 +437,9 @@ SEGMENTS = (
         "legal",
         "escritório de advocacia",
         ("advocacia", "advogado", "advogada", "escritorio juridico", "escritorio de advocacia"),
-        "Você busca melhorar o atendimento inicial, organizar contatos e consultas "
-        "ou gerenciar os processos jurídicos?",
+        "Para seu escritório, você precisa de qual frente: "
+        "1) atendimento inicial e organização de contatos e consultas; "
+        "2) gestão de processos jurídicos; ou das duas?",
     ),
     Segment(
         "vehicle",
@@ -551,7 +552,7 @@ def _has(text: str, phrases: Sequence[str]) -> bool:
 # The question and its referents are kept together; legacy prompts are recognized
 # only if they are the immediately preceding delivered bot message.
 SEGMENT_OPTIONS: dict[str, tuple[tuple[str, ...], ...]] = {
-    "legal": (("av.attendance",), ("av.crm", "av.schedule"), ("gap.legal",)),
+    "legal": (("av.attendance", "av.crm", "av.schedule"), ("gap.legal",)),
     "vehicle": (("av.attendance", "av.schedule"), ("gap.vehicle", "av.catalog", "av.finance")),
     "beauty": (("av.attendance",), ("av.procedure_info",), ("av.schedule",)),
     "health": (("av.attendance",), ("av.schedule",), ("gap.clinical",)),
@@ -573,6 +574,11 @@ SEGMENT_OPTIONS: dict[str, tuple[tuple[str, ...], ...]] = {
     "education": (("av.attendance",), ("av.selling",)),
     "services": (("av.attendance",), ("av.selling",), ("av.crm", "av.catalog", "av.finance")),
 }
+LEGACY_LEGAL_QUESTION = (
+    "Você busca melhorar o atendimento inicial, organizar contatos e consultas "
+    "ou gerenciar os processos jurídicos?"
+)
+LEGACY_LEGAL_OPTIONS = (("av.attendance",), ("av.crm", "av.schedule"), ("gap.legal",))
 CAP_BY_KEY = {cap.key: cap for cap in CAPABILITIES}
 PLAN_QUESTION = "Quer conhecer os planos para começar pelo atendimento?"
 PARTIAL_PLAN_QUESTION = (
@@ -626,6 +632,22 @@ def _qualify(segment: Segment) -> Decision:
     return Decision(question, "qualify_segment", segment.key, options=SEGMENT_OPTIONS[segment.key])
 
 
+def _quantified_choice_count(text: str) -> int | None:
+    """Recognize a complete reference; zero means all, without an explicit count."""
+    text = re.sub(r"^(preciso|gostaria) d([ao]s) ", r"\1 de \2 ", text)
+    if not re.fullmatch(
+        r"(?:(?:quero|preciso de|gostaria de|me interessa[m]?|sim|pode ser) )?"
+        r"(?:tud[oa]s?|tod[oa]s|amb[oa]s|(?:os|as) (?:dois|duas|tres|quatro|cinco))"
+        r"(?: (?:isso|elas|eles|os recursos|as opcoes|essas opcoes|esses recursos|"
+        r"as etapas|opcoes|recursos|etapas|por favor))?"
+        r"(?: que (?:voce |vc )?(?:propos|sugeriu|apresentou|ofereceu|mencionou))?",
+        text,
+    ):
+        return None
+    count = {"dois": 2, "duas": 2, "ambos": 2, "ambas": 2, "tres": 3, "quatro": 4, "cinco": 5}
+    return next((count[w] for w in text.split() if w in count), 0)
+
+
 def _selection(text: str, options: tuple[tuple[str, ...], ...]) -> tuple[str, ...]:
     """Resolve quantified/ordinal references to the actual offered choices."""
     if not options or set(text.split()) & {
@@ -638,17 +660,10 @@ def _selection(text: str, options: tuple[tuple[str, ...], ...]) -> tuple[str, ..
         "apenas",
     }:
         return ()
-    if re.fullmatch(
-        r"(?:(?:quero|preciso de|gostaria de|me interessa[m]?|sim|pode ser) )?"
-        r"(?:tud[oa]s?|tod[oa]s|amb[oa]s|(?:os|as) (?:dois|duas|tres|quatro|cinco))"
-        r"(?: (?:isso|elas|eles|os recursos|as opcoes|essas opcoes|esses recursos|"
-        r"as etapas|opcoes|recursos|etapas|por favor))?",
-        text,
-    ):
-        # A stated cardinality must agree with the number of offered options.
-        count = {"dois": 2, "duas": 2, "ambos": 2, "ambas": 2, "tres": 3, "quatro": 4, "cinco": 5}
-        stated = {count[w] for w in text.split() if w in count}
-        if stated and stated != {len(options)}:
+    quantity = _quantified_choice_count(text)
+    if quantity is not None:
+        # Never silently turn a partial selection into consent for all options.
+        if quantity not in (0, len(options)):
             return ()
         return tuple(dict.fromkeys(k for group in options for k in group))
     ordinals = {
@@ -945,7 +960,9 @@ def decide(
     bound = _bound(prior, previous_bot, prior_bot_delivered)
     options = _valid_options(prior.get("options")) if bound else ()
     if prior_bot_delivered and not options and segment:
-        if previous_bot == segment.question:
+        if segment.key == "legal" and previous_bot == LEGACY_LEGAL_QUESTION:
+            options = LEGACY_LEGAL_OPTIONS
+        elif previous_bot == segment.question:
             options = SEGMENT_OPTIONS[segment.key] if segment.key != "education" else ()
         elif any(previous_bot.endswith(tail) for tail in LEGACY_PRIORITY) or (
             previous_bot == "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?"
@@ -987,6 +1004,36 @@ def decide(
         selected = _selection(text, options)
         if selected:
             return _render_fit([CAP_BY_KEY[k] for k in selected], segment, None)
+        quantity = _quantified_choice_count(text)
+        if options and quantity is not None and quantity not in (0, len(options)):
+            if (
+                key == "legal"
+                and segment is not None
+                and options == LEGACY_LEGAL_OPTIONS
+                and quantity == 2
+            ):
+                return Decision(
+                    "Entendi que precisa de duas frentes. " + segment.question,
+                    "qualify_segment",
+                    key,
+                    options=SEGMENT_OPTIONS[segment.key],
+                )
+            if bound and prior.get("last_kind") == "clarify_options":
+                clarification = (
+                    "Ainda não sei quais opções você escolheu. "
+                    "Pode indicar os números ou os nomes das atividades? "
+                    "Se preferir, pode pedir atendimento humano."
+                )
+            else:
+                labels = "; ".join(
+                    f"{index}) " + " e ".join(CAP_BY_KEY[k].fact for k in group)
+                    for index, group in enumerate(options, 1)
+                )
+                clarification = (
+                    f"Entendi que você precisa de {quantity} opções. "
+                    f"Apresentei {len(options)}: {labels}. Quais números você escolhe?"
+                )
+            return Decision(clarification, "clarify_options", key, options=options)
         if (
             bound
             and prior.get("last_kind") in ("available_fit", "partial_fit")
@@ -1254,6 +1301,26 @@ def _render_fit(
             tuple(c.key for c in matches),
             active=tuple(c.key for c in matches),
         )
+    if (
+        key == "legal"
+        and explicit is None
+        and not detail
+        and {c.key for c in matches} == {"av.attendance", "av.crm", "av.schedule", "gap.legal"}
+    ):
+        return Decision(
+            "Entendi, seu escritório precisa das duas frentes.\n"
+            "1. Atendimento e organização: o AtendeVendeIA pode receber novos contatos "
+            "pelo WhatsApp, responder dúvidas administrativas e identificar o assunto "
+            "para a equipe, conforme configuração. CRM e agenda têm evidência interna; "
+            "a liberação e a integração precisam ser confirmadas.\n"
+            "2. Gestão de processos: não temos aderência confirmada para controle "
+            "processual jurídico, prazos ou acompanhamento de processos. Podemos avaliar "
+            "essa necessidade com nossa equipe, sem prometer uma função inexistente.\n" + DEV_CTA,
+            "development_offered",
+            key,
+            tuple(c.key for c in matches),
+            active=tuple(c.key for c in matches),
+        )
     if usable:
         by_product = {c.product for c in usable}
         for product in sorted(by_product):
@@ -1369,6 +1436,8 @@ def semantic_decision(
         return None
     if len(portfolio.mentioned(question)) > 1:
         return None
+    if _quantified_choice_count(text) is not None:
+        return None  # No model may guess an unresolved quantified reference.
     if len(text.split()) <= 8 and (
         set(text.split())
         & {

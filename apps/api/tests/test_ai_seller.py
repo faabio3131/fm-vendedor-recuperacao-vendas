@@ -407,7 +407,8 @@ def test_fm_portfolio_worker_only_sells_released_products(s: Setup, db: Database
     model = UnavailableAiModel()
     for question, expected, forbidden in (
         ("Quero contratar NFCore", "não está disponível", "blocked-test"),
-        ("Quero contratar Kordena", "não está disponível", "pay.cakto.com.br"),
+        # Kordena is for sale; no Cakto link registered yet, so none is invented.
+        ("Quero contratar Kordena", "link de pagamento Cakto", "pay.cakto.com.br"),
         ("Manda o link do Iron Fit Start mensal", "iron-start-mensal", "iron-start-anual"),
         ("Manda o link do Iron Fit Growth anual", "iron-growth-anual", "iron-growth-mensal"),
         ("Manda o link do Iron Fit Scale", "qual periodicidade", "pay.cakto.com.br"),

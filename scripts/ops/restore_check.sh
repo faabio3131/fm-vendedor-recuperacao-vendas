@@ -25,6 +25,13 @@ if [[ "$existing" != "0" ]]; then
   exit 2
 fi
 
+# Reject legacy archives containing session data before touching the test DB.
+toc="$(pg_restore --list "$dump")"
+if grep -Eq '(^|[[:space:]])TABLE DATA public sessions([[:space:]]|$)' <<<"$toc"; then
+  echo "ERRO: backup contém entrada de dados de sessions; restauração recusada." >&2
+  exit 1
+fi
+
 # Se o papel fm_app não existe neste servidor, os GRANTs falhariam: restaura sem permissões
 # e avisa que elas não foram conferidas.
 acl_flag=()
@@ -38,6 +45,9 @@ fi
 PGOPTIONS="-c app.system=on" pg_restore --exit-on-error --no-owner --enable-row-security \
   "${acl_flag[@]}" --dbname "$RESTORE_DATABASE_URL" "$dump"
 echo "Restauração concluída sem erro."
+sessions="$(psql "$RESTORE_DATABASE_URL" -X -v ON_ERROR_STOP=1 -Atc 'SELECT count(*) FROM public.sessions')"
+[[ "$sessions" == "0" ]] || { echo "ERRO: sessions não está vazia." >&2; exit 1; }
+echo "Sessões excluídas do backup: verificado."
 
 migs=$(psql "$RESTORE_DATABASE_URL" -Atc "SELECT count(*) FROM schema_migrations")
 last=$(psql "$RESTORE_DATABASE_URL" -Atc "SELECT max(version) FROM schema_migrations")

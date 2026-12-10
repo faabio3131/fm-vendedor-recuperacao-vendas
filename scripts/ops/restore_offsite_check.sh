@@ -13,7 +13,7 @@ umask 077
   exit 2
 }
 [[ -r "$AGE_IDENTITY_FILE" ]] || { echo "age identity not readable" >&2; exit 2; }
-for cmd in rclone age psql pg_restore sha256sum; do
+for cmd in rclone age psql pg_restore sha256sum cmp; do
   command -v "$cmd" >/dev/null || { echo "missing executable: $cmd" >&2; exit 2; }
 done
 # A database named restore_test_* is mandatory. Do not rely on a URL string,
@@ -28,10 +28,20 @@ cleanup() { rm -rf -- "$scratch"; }
 trap cleanup EXIT
 trap 'echo "ERROR: isolated offsite restore check failed" >&2' ERR
 object="$(basename "$BACKUP_REMOTE_OBJECT")"
+[[ "$object" =~ ^fm_seller_[0-9]{8}T[0-9]{6}Z\.dump\.age$ ]] || {
+  echo "unexpected backup object name" >&2
+  exit 2
+}
 encrypted="$scratch/$object"
 rclone copyto "$BACKUP_REMOTE_OBJECT" "$encrypted"
 rclone copyto "$BACKUP_REMOTE_OBJECT.sha256" "$encrypted.sha256"
-( cd "$scratch" && sha256sum --check "$(basename "$encrypted").sha256" )
+# Bind the checksum to the exact ciphertext. Do not let a downloaded
+# checksum file direct sha256sum to read arbitrary local paths.
+digest="$(sha256sum "$encrypted" | cut -d ' ' -f 1)"
+if ! cmp -s "$encrypted.sha256" <(printf '%s  %s\n' "$digest" "$object"); then
+  echo "offsite checksum mismatch" >&2
+  exit 1
+fi
 plaintext="$scratch/${object%.age}"
 age -d -i "$AGE_IDENTITY_FILE" -o "$plaintext" "$encrypted"
 [[ -s "$plaintext" ]] || { echo "empty decrypted dump" >&2; exit 1; }

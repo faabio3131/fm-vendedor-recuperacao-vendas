@@ -23,8 +23,8 @@ FM_INSTITUTIONAL_DOSSIER = (
     "com Motor Fiscal Próprio, Reforma Tributária, Core Cognitivo Fiscal e Sentinela; "
     "não garante economia, elegibilidade nem cobertura universal. Kordena — gestão "
     "inteligente de restaurantes e estabelecimentos de alimentação, concebida como "
-    "gerente geral inteligente. AtendeVendeIA e Iron Fit Core: venda somente com "
-    "oferta e checkout aprovados. NFCore e Kordena: esclarecimento comercial, sem "
+    "gerente geral inteligente. AtendeVendeIA, Iron Fit Core e Kordena: venda somente "
+    "com oferta e checkout aprovados. NFCore: esclarecimento comercial, sem "
     "contratação por este canal. Capacidades e condições dependem da matriz e do "
     "catálogo fornecidos. Projetos personalizados: avaliar com a equipe mediante "
     "consentimento, sem promessa de prazo, preço ou viabilidade."
@@ -96,6 +96,8 @@ def format_catalog_summary(
             continue
         if product == "Iron Fit Core" and portfolio.iron_catalog_text(offers) is None:
             continue
+        if product == "Kordena" and portfolio.kordena_catalog_text(offers) is None:
+            continue
         for offer in offers:
             if portfolio.offer_product(offer) != product or not portfolio.checkout_allowed(offer):
                 continue
@@ -141,6 +143,62 @@ def _tokens(text: str) -> set[str]:
     }
 
 
+# Reviewed original AV questions in the institutional tenant. Preserve their
+# registered answers, not a second copy of the knowledge. New cross-product
+# facts must use the explicit FMPORTFOLIO label.
+_LEGACY_AV_QUESTIONS = frozenset(
+    normalize(question)
+    for question in (
+        "O que é o AtendeVendeIA e o que ele faz?",
+        "Como funciona o atendimento?",
+        "A IA pode inventar preço ou condição?",
+        "Qual a diferença entre os planos?",
+        "O que conta como resposta de IA?",
+        "O que acontece quando acaba a franquia do mês?",
+        "Funciona com qual WhatsApp?",
+        "Quando a IA chama uma pessoa da equipe?",
+        "Como a recuperação de vendas funciona?",
+        "Como cadastro minhas ofertas?",
+        "Como respeita quem não quer receber mensagens?",
+        "Meus dados estão seguros?",
+        "Tem aplicativo para o celular?",
+        "Como faço para contratar?",
+    )
+)
+
+
+def exact_registered_answer(question: str, items: Sequence[tuple[str, str]]) -> str | None:
+    """An unambiguous registered FAQ can answer even a short product-name question."""
+    phrase = " ".join(normalize(question).split())
+    if len(phrase.split()) < 2 or commercial_content_violation(question, faq_question=True):
+        return None
+    answers = {
+        answer.strip() for title, answer in items if " ".join(normalize(title).split()) == phrase
+    }
+    if len(answers) != 1:
+        return None
+    answer = next(iter(answers))
+    if not 0 < len(answer) <= 700 or commercial_content_violation(answer):
+        return None
+    return answer
+
+
+def labelled_faqs(items: Sequence[tuple[str, str]]) -> tuple[tuple[str, str, str], ...]:
+    """Read local, explicitly attributed facts and the reviewed legacy AV questions."""
+    result: list[tuple[str, str, str]] = []
+    for question, answer in items:
+        if question.startswith(portfolio.PREFIX):
+            label, sep, title = question.removeprefix(portfolio.PREFIX).partition(" | ")
+            if not sep or label not in (*portfolio.PRODUCTS, "FM"):
+                continue
+        elif normalize(question) in _LEGACY_AV_QUESTIONS:
+            label, title = "AtendeVendeIA", question
+        else:
+            continue
+        result.append((label, title, answer))
+    return tuple(result)
+
+
 def select_relevant_knowledge(
     items: Sequence[tuple[str, str]],
     recent_customer_texts: Sequence[str],
@@ -157,15 +215,14 @@ def select_relevant_knowledge(
     if not limit:
         return ()
     words = _tokens(" ".join(recent_customer_texts[-4:]))
-    focus = set(products_in_focus) & set(portfolio.PRODUCTS)
+    current_focus = (
+        portfolio.mentioned(recent_customer_texts[-1]) if recent_customer_texts else set()
+    )
+    focus = current_focus or (set(products_in_focus) & set(portfolio.PRODUCTS))
     institutional: list[tuple[str, str]] = []
     candidates: list[tuple[int, str, str, str]] = []
-    for question, answer in items:
-        label, sep, title = question.removeprefix(portfolio.PREFIX).partition(" | ")
-        if not question.startswith(portfolio.PREFIX) or not sep:
-            continue
-        if label not in (*portfolio.PRODUCTS, "FM"):
-            continue
+    for label, title, answer in labelled_faqs(items):
+        question = f"{portfolio.PREFIX}{label} | {title}"
         if (
             commercial_content_violation(title, faq_question=True)
             or commercial_content_violation(answer)

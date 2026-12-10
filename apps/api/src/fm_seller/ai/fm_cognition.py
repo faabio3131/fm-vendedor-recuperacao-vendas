@@ -104,17 +104,18 @@ FM_SYSTEM_RULES = (
     "Se nenhum SaaS atender a necessidade, reconheça o limite e, quando pertinente, "
     "ofereça avaliação da equipe de desenvolvimento mediante consentimento explícito, "
     "sem prometer viabilidade, prazo, preço ou encaminhamento já feito.\n"
-    "AtendeVendeIA e Iron Fit Core podem ser vendidos SOMENTE com oferta ativa "
-    "reconciliada e checkout aprovado. NFCore e Kordena são SaaS completos, mas "
+    "AtendeVendeIA, Iron Fit Core e Kordena podem ser vendidos SOMENTE com oferta ativa "
+    "reconciliada e checkout aprovado. O NFCore é um SaaS completo, mas "
     "a contratação por este canal não está liberada: explique normalmente os recursos "
-    "e nunca convide a fechar, assinar ou enviar checkout desses dois produtos. "
+    "e nunca convide a fechar, assinar ou enviar checkout do NFCore. "
     "Identifique o produto, plano e período antes de propor checkout; use o histórico "
     "apenas como contexto, nunca como autorização. Recusa ou mudança de assunto "
     "não são consentimento. Não invente promoção, escassez ou desconto.\n"
     "Não escreva valores monetários, números de franquia, descontos, URLs, chaves Pix, "
     "marcadores de template, IDs internos ou jargão técnico em reply_text. "
     "O backend compõe catálogo, preços, franquias e links a partir da fonte autorizada. "
-    "Para listar planos use list_av_plans ou list_iron_plans; para detalhar um plano AV "
+    "Para listar planos use list_av_plans, list_iron_plans ou list_kordena_plans; "
+    "para detalhar um plano AV "
     "use show_av_plan_detail e selected_plan_key; para valores informativos use "
     "show_info_only_pricing. Para uma escolha ambígua, esclareça; para oferecer envio "
     "de link, pergunte sem afirmar que o enviou. Só proponha send_checkout_link quando "
@@ -172,8 +173,11 @@ _RETRY_HINTS = {
     "checkout_consent": "Peça escolha ou consentimento atual inequívoco; não envie link.",
     "av_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "iron_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
+    "kordena_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "plan_unknown": "Esclareça qual plano cadastrado interessa ao cliente.",
     "plan_scope": "Respeite o plano escolhido ou peça esclarecimento.",
+    "current_plan_product": "A pergunta atual é do AtendeVendeIA, não do tópico anterior.",
+    "current_plan_action": "Apresente somente as condições do plano solicitado.",
     "pricing_scope": "Identifique o produto informativo sem propor venda.",
     "catalogue_question": "Use uma única pergunta ao final da apresentação do catálogo.",
     "consultation_offer": "Peça consentimento para avaliação pela equipe de desenvolvimento.",
@@ -182,6 +186,10 @@ _RETRY_HINTS = {
     "unexpected_handoff": "Não use motivo de transferência sem a ação correspondente.",
     "offer_not_projected": "Use apenas offer_id da projeção atual, ou deixe o campo nulo.",
     "too_many_questions": "Faça no máximo uma pergunta específica ao cliente.",
+    "repeated_qualification": (
+        "O cliente já respondeu à sua pergunta. Explique as frentes escolhidas "
+        "ou esclareça apenas a opção que ainda está ambígua."
+    ),
     "name_unverified": "Não atribua nome ao cliente sem evidência confirmada.",
 }
 _DEFAULT_RETRY = "Reformule com fatos governados, ação permitida e uma resposta natural."
@@ -469,6 +477,8 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
     # Never reuse a rejected proposal or authorize any action from a failure.
     # Keep only confirmed context; avoid repeating the same generic question.
     mentioned = portfolio.mentioned(" ".join(turn.inbound_texts))
+    if len(turn.inbound_texts) == 1 and portfolio.av_price_plan(turn.inbound_texts[0]):
+        mentioned = {"AtendeVendeIA"}
     prior_focus = tuple(
         _enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4)
     )
@@ -505,6 +515,106 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
         memory,
         FmModelOutput(text, "clarification", focus, active, "none", switched),
     )
+
+
+def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | None:
+    """Read-only exact plan inquiry during a provider failure, never consent.
+
+    Restrict the grammar to a complete, explicit single-plan price question.
+    Other requests, mixed batches and rejected model proposals fail closed.
+    The usual authority must reconcile every plan/offer before rendering.
+    """
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    plan_key = portfolio.av_price_plan(turn.inbound_texts[0])
+    if plan_key is None:
+        return None
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    result = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            "Posso informar as condições cadastradas desse plano.",
+            "plan_inquiry",
+            ("AtendeVendeIA",),
+            (),
+            "show_av_plan_detail",
+            bool(previous and previous != {"AtendeVendeIA"}),
+            selected_plan_key=plan_key,
+        ),
+    )
+    return result if result.ok else None
+
+
+def resolve_catalogue_price(turn: FmTurn) -> FmCognitionResult | None:
+    """Answer an exact registered AV price request before any external inference."""
+    if turn.institutional_authorized is not True:
+        raise ValueError("institutional FM scope required")
+    if (
+        turn.explicit_human
+        or len(turn.inbound_texts) != 1
+        or portfolio.av_price_plan(turn.inbound_texts[0]) is None
+    ):
+        return None
+    memory = _bound_memory(turn)
+    governed = _outage_price(turn, memory)
+    if governed is not None:
+        return FmCognitionResult(governed, 0, 0, 0, False)
+    # A catalogue mismatch is not a reason to ask a model to invent a price.
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    clarification = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            "Preciso confirmar os dados desse plano do AtendeVendeIA antes de informar o valor.",
+            "clarification",
+            ("AtendeVendeIA",),
+            (),
+            "none",
+            bool(previous and previous != {"AtendeVendeIA"}),
+        ),
+    )
+    return FmCognitionResult(clarification, 0, 0, 0, True, ("av_catalog_unverified",))
+
+
+def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
+    """Reuse the approved local FAQ, with the same commercial authority as AI proposals."""
+    if turn.institutional_authorized is not True:
+        raise ValueError("institutional FM scope required")
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    question = turn.inbound_texts[0]
+    if portfolio.av_price_plan(question) is not None:
+        return None
+    memory = _bound_memory(turn)
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    current = portfolio.mentioned(question)
+    focus = current or previous
+    if len(focus) > 1:
+        return None
+    label = next(iter(focus)) if focus else "FM"
+    items = tuple(
+        (title, answer)
+        for product, title, answer in fm_knowledge.labelled_faqs(turn.knowledge)
+        if product == label and title != portfolio.PRICE_QUESTION
+    )
+    answer = fm_knowledge.exact_registered_answer(question, items)
+    if answer is None or answer.count("?") > 1:
+        return None
+    products = (label,) if label in portfolio.PRODUCTS else ()
+    governed = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            answer,
+            "product_explanation" if products else "institutional_fm",
+            products,
+            (),
+            "none",
+            bool(previous and previous != set(products)),
+        ),
+    )
+    return FmCognitionResult(governed, 0, 0, 0, False) if governed.ok else None
 
 
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
@@ -544,6 +654,20 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
             if proposal.output.reply_text.count("?") > 1:
                 code = "too_many_questions"
             elif (
+                len(turn.inbound_texts) == 1
+                and turn.prior_bot_delivered
+                and turn.previous_bot.rstrip().endswith("?")
+                and proposal.output.commercial_action == "none"
+                and authority._quantified_choice_count(
+                    " ".join(normalize(turn.inbound_texts[0]).split())
+                )
+                is not None
+                and normalize(proposal.output.reply_text) == normalize(turn.previous_bot)
+            ):
+                # A delivered question answered by a quantified choice must not
+                # be echoed verbatim. The same authority still validates the retry.
+                code = "repeated_qualification"
+            elif (
                 proposal.output.selected_offer_id is not None
                 and proposal.output.selected_offer_id not in ctx.offer_ids
             ):
@@ -578,6 +702,14 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     code = governed.violation_code or code
         violations.append(code)
         ctx = replace(ctx, correction=code)
+    # Do not turn rejected semantic proposals or malformed contexts into a
+    # commercial answer. Only a pure provider failure may use exact pricing.
+    price = _outage_price(turn, memory) if violations == ["provider_error"] else None
     return FmCognitionResult(
-        _fallback(turn, memory), attempts, tokens_in, tokens_out, True, tuple(violations)
+        price if price is not None else _fallback(turn, memory),
+        attempts,
+        tokens_in,
+        tokens_out,
+        True,
+        tuple(violations),
     )

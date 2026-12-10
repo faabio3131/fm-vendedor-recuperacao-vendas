@@ -39,6 +39,7 @@ ACTIONS = frozenset(
         "list_av_plans",
         "show_av_plan_detail",
         "list_iron_plans",
+        "list_kordena_plans",
         "send_checkout_link",
         "show_info_only_pricing",
         "offer_dev_consultation",
@@ -562,6 +563,9 @@ def _offer_choice(
     if product == "Iron Fit Core":
         matches = portfolio.iron_plan_selection(text, offers)
         return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
+    if product == "Kordena":
+        matches = portfolio.kordena_plan_selection(text, offers)
+        return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
     if product == "AtendeVendeIA":
         words = set(text.split())
         choices = words & {"essencial", "profissional", "escala"}
@@ -752,6 +756,16 @@ def validate_and_compose(
         return _reject(
             "information_only_checkout", "Informe que a contratação pelo canal não está liberada."
         )
+    # A current single-plan inquiry is stronger evidence than model or historical focus.
+    requested_plan = portfolio.av_price_plan(inbound_texts[0]) if len(inbound_texts) == 1 else None
+    if requested_plan is not None and not explicit_human:
+        if products != {"AtendeVendeIA"} or portfolio.mentioned(text) - {"AtendeVendeIA"}:
+            return _reject("current_plan_product", "A pergunta atual é sobre o AtendeVendeIA.")
+        if not (
+            (action == "show_av_plan_detail" and output.selected_plan_key == requested_plan)
+            or (action == "none" and output.intent == "clarification")
+        ):
+            return _reject("current_plan_action", "Informe somente o plano solicitado.")
     latest = _phrase(inbound_texts[-1])
     current = " ".join(_phrase(m) for m in inbound_texts)
     consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")
@@ -808,9 +822,15 @@ def validate_and_compose(
             return _reject("iron_catalog_unverified", "Não informe condições não reconciliadas.")
         append = iron
         pending_action = "awaiting_plan_choice"
+    elif action == "list_kordena_plans":
+        kordena = portfolio.kordena_catalog_text(active)
+        if products != {"Kordena"} or kordena is None:
+            return _reject("kordena_catalog_unverified", "Não informe condições não reconciliadas.")
+        append = kordena
+        pending_action = "awaiting_plan_choice"
     elif action == "show_info_only_pricing":
         if len(products) != 1 or not products <= portfolio.INFORMATION_ONLY:
-            return _reject("pricing_scope", "Identifique NFCore ou Kordena.")
+            return _reject("pricing_scope", "Identifique o NFCore.")
         info_product = next(iter(products))
         expected = f"{portfolio.PREFIX}{info_product} | {portfolio.PRICE_QUESTION}"
         rows = [
@@ -835,6 +855,8 @@ def validate_and_compose(
             return _reject("av_catalog_unverified", "O plano precisa de reconciliação.")
         if product == "Iron Fit Core" and portfolio.iron_catalog_text(active) is None:
             return _reject("iron_catalog_unverified", "O plano precisa de reconciliação.")
+        if product == "Kordena" and portfolio.kordena_catalog_text(active) is None:
+            return _reject("kordena_catalog_unverified", "O plano precisa de reconciliação.")
         direct = _direct_purchase(latest) and _offer_choice(current, offer, active)
         bound = (
             not output.topic_switched
@@ -930,7 +952,7 @@ def validate_and_compose(
             pending_action = "awaiting_checkout_confirmation"
             pending_offer_id = output.selected_offer_id
 
-    if action in ("show_av_plan_detail", "list_av_plans", "list_iron_plans"):
+    if action in ("show_av_plan_detail", "list_av_plans", "list_iron_plans", "list_kordena_plans"):
         intro, question = _terminal_question(text)
         if "?" in intro:
             return _reject("catalogue_question", "Use no máximo uma pergunta no final.")

@@ -54,7 +54,8 @@ def test_only_cakto_for_released_products() -> None:
         "https://pay.cakto.com.br/",
     ):
         assert not checkout_allowed({**offer, "payment_url": url})
-    for product in ("NFCore", "Kordena"):
+    assert checkout_allowed({**offer, "category": "FMPORTFOLIO:Kordena"})
+    for product in ("NFCore",):
         assert not checkout_allowed({**offer, "category": f"FMPORTFOLIO:{product}"})
         for question in ("Quero contratar", "Quero comprar", "Manda o link", "Posso pagar?"):
             answer = portfolio_reply(question, product, [offer]) or ""
@@ -173,9 +174,12 @@ def test_institutional_portfolio_does_not_confuse_checkout_with_product_identity
         assert product in answer
     assert "plataformas SaaS" in answer
     assert "informativos" not in answer and "contratação" not in answer
-    for product in ("NFCore", "Kordena"):
-        blocked = portfolio_reply("Quero contratar", product, [])
-        assert blocked is not None and "não está disponível para contratação" in blocked
+    blocked = portfolio_reply("Quero contratar", "NFCore", [])
+    assert blocked is not None and "não está disponível para contratação" in blocked
+    # Kordena is for sale; without a registered Cakto checkout no link is invented.
+    pending = portfolio_reply("Quero contratar", "Kordena", [])
+    assert pending is not None and "link de pagamento Cakto" in pending
+    assert "https://" not in pending
 
 
 def test_nfcore_overview_preserves_approved_economic_differentials() -> None:

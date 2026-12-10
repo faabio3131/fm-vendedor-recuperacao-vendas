@@ -4,7 +4,7 @@ WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
 COPY start-api.sh ./start-api.sh
-RUN pip install --no-cache-dir .
+RUN chmod 0444 /app/start-api.sh && pip install --no-cache-dir .
 RUN useradd --system --uid 10001 app
 USER app
 EXPOSE 8000

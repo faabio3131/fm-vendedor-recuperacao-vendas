@@ -12,8 +12,9 @@ from fm_seller.recovery.optout import normalize
 
 PREFIX = "FMPORTFOLIO:"
 PRODUCTS = ("AtendeVendeIA", "Iron Fit Core", "NFCore", "Kordena")
-SELLABLE = frozenset(("AtendeVendeIA", "Iron Fit Core"))
-INFORMATION_ONLY = frozenset(("NFCore", "Kordena"))
+SELLABLE = frozenset(("AtendeVendeIA", "Iron Fit Core", "Kordena"))
+# Owner decision 10/12/2026: Kordena released for sale; NFCore remains informative.
+INFORMATION_ONLY = frozenset(("NFCore",))
 PRICE_QUESTION = "Planos e valores cadastrados"
 _ALIASES = {
     "AtendeVendeIA": ("atendevendeia", "atende vende ia"),
@@ -120,6 +121,21 @@ def portfolio_question(question: str) -> bool:
         cue in phrase
         for cue in ("quais produtos", "quais sao os produtos", "outros produtos", "portfolio")
     )
+
+
+def av_price_plan(question: str) -> str | None:
+    """Resolve a complete, single-plan price inquiry without relying on old topics."""
+    if has_link(question):
+        return None
+    match = re.fullmatch(
+        r"(?:e )?(?:(?:(?:qual (?:e )?|gostaria de saber |quero saber )o )?"
+        r"(?:preco|valor)(?: mensal)? do (?:plano )?"
+        r"|quanto (?:custa|e) (?:o )?(?:plano )?)"
+        r"(essencial|profissional|escala)(?: d[ao] atendevendeia)?"
+        r"(?: (?:so quero saber o valor|por enquanto quero apenas conhecer o valor))?",
+        " ".join(normalize(question).split()),
+    )
+    return "av-" + match[1] if match else None
 
 
 def select_product(question: str, previous_customer: Sequence[str]) -> str | None:
@@ -251,6 +267,23 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
         offer
         for offer in offers
         if offer_product(offer) == "Iron Fit Core"
+        and checkout_allowed(offer)
+        and " ".join(normalize(str(offer["name"])).split()) == expected
+    ]
+
+
+def kordena_plan_selection(
+    text: str, offers: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Require one billing period; names come from the local catalogue."""
+    periods = set(normalize(text).split()) & {"mensal", "anual"}
+    if len(periods) != 1:
+        return []
+    expected = f"kordena {next(iter(periods))}"
+    return [
+        offer
+        for offer in offers
+        if offer_product(offer) == "Kordena"
         and checkout_allowed(offer)
         and " ".join(normalize(str(offer["name"])).split()) == expected
     ]
@@ -430,6 +463,27 @@ def _verified_av_plans(
     return verified
 
 
+def av_price_only_reply(
+    plan_key: str,
+    offers: Sequence[Mapping[str, Any]],
+    plans: Sequence[Mapping[str, Any]],
+) -> str:
+    """Read from the reconciled catalogue; never establish checkout consent."""
+    av_offers = [
+        o for o in offers if offer_product(o) == "AtendeVendeIA" and o.get("active") is not False
+    ]
+    verified = (
+        _verified_av_plans(av_offers, plans)
+        if all(o.get("currency") == "BRL" for o in av_offers)
+        else None
+    )
+    keys = ("av-essencial", "av-profissional", "av-escala")
+    if verified is None or plan_key not in keys:
+        return "Preciso confirmar os dados desse plano do AtendeVendeIA antes de informar o valor."
+    name, cents, _ = verified[keys.index(plan_key)]
+    return f"O plano {name} custa {format_brl(cents)}/mês."
+
+
 def av_plan_choice_reply(
     plan_key: str,
     offers: Sequence[Mapping[str, Any]],
@@ -477,4 +531,33 @@ def iron_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
                 return None
             suffix = "mês" if period == "mensal" else "ano"
             lines.append(f"Iron Fit {tier} ({period}): {format_brl(cents)}/{suffix}.")
+    return "\n".join(lines)
+
+
+def kordena_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
+    """Fail closed unless both registered Kordena offers have a Cakto checkout."""
+    kordena = [o for o in offers if offer_product(o) == "Kordena" and o.get("active") is not False]
+    if len(kordena) != 2:
+        return None
+    lines: list[str] = []
+    for period in ("mensal", "anual"):
+        matches = [
+            o
+            for o in kordena
+            if " ".join(normalize(str(o.get("name") or "")).split()) == f"kordena {period}"
+        ]
+        if len(matches) != 1:
+            return None
+        offer = matches[0]
+        cents = offer.get("price_cents")
+        if (
+            not checkout_allowed(offer)
+            or not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or offer.get("currency") != "BRL"
+        ):
+            return None
+        suffix = "mês" if period == "mensal" else "ano"
+        lines.append(f"Kordena ({period}): {format_brl(cents)}/{suffix}.")
     return "\n".join(lines)

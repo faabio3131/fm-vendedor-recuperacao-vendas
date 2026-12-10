@@ -19,16 +19,27 @@ jobs:
       PGPASSWORD: ci_admin_only
     steps:
       - uses: actions/checkout@v4
+      - name: API image non-root entrypoint with restrictive checkout (legacy builder)
+        env:
+          DOCKER_BUILDKIT: "0"
+        run: |
+          chmod 0600 apps/api/start-api.sh
+          docker build --tag fm-seller-api-permission-ci apps/api
+          docker run --rm --network none --entrypoint sh fm-seller-api-permission-ci -c 'test "$(id -u)" = 10001 && test -r /app/start-api.sh && test "$(stat -c %a /app/start-api.sh)" = 444 && sh -n /app/start-api.sh'
       - name: Backup offsite synthetic security test
         run: bash scripts/ops/selftest_backup_offsite.sh
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Check local Web rehearsal syntax
+        run: |
+          bash -n scripts/ops/fm_pr4_web_rehearsal.sh
+          python -m py_compile scripts/ops/fm_pr4_web_rehearsal.py
       - name: Papéis do banco
         run: psql -h localhost -U postgres -v owner_pw=dev_owner_only -v app_pw=dev_app_only -f scripts/db/bootstrap_roles.sql
       - name: Cliente PostgreSQL 16 para banco 16 e testes de restore
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16
+          sudo apt-get install -y -qq postgresql-client-16 age rclone
           /usr/lib/postgresql/16/bin/pg_dump --version
           /usr/lib/postgresql/16/bin/pg_restore --version
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"

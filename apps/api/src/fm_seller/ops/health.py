@@ -101,10 +101,16 @@ def check(
                         f"{late} passo(s) de recuperação devidos há mais de 15 min.",
                     )
                 )
+            # Web replies are returned synchronously by HTTP, not sent by the
+            # background transport outbox. Legacy replies may remain queued;
+            # v2 waits for an exact browser receipt. Neither state proves failure.
+            # Keep all external channels in the existing alert.
             stuck = _one(
                 conn,
-                "SELECT count(*) FROM messages "
-                "WHERE direction = 'out' AND status = 'queued' AND created_at < %s",
+                "SELECT count(*) FROM messages m JOIN conversations cv "
+                "ON cv.id=m.conversation_id AND cv.tenant_id=m.tenant_id "
+                "WHERE m.direction='out' AND m.status='queued' AND m.created_at < %s "
+                "AND cv.channel <> 'web'",
                 (now - OUTBOX_LATE,),
             )
             if stuck:
@@ -120,16 +126,20 @@ def check(
                 conn,
                 "SELECT (SELECT count(*) FROM recovery_steps "
                 "WHERE status = 'sent' AND sent_at >= %s) "
-                "+ (SELECT count(*) FROM messages WHERE direction = 'out' "
-                "AND status IN ('sent','delivered','read') AND created_at >= %s)",
+                "+ (SELECT count(*) FROM messages m JOIN conversations cv "
+                "ON cv.id=m.conversation_id AND cv.tenant_id=m.tenant_id "
+                "WHERE m.direction='out' AND cv.channel <> 'web' "
+                "AND m.status IN ('sent','delivered','read') AND m.created_at >= %s)",
                 (since, since),
             )
             failed = _one(
                 conn,
                 "SELECT (SELECT count(*) FROM recovery_steps "
                 "WHERE status = 'failed' AND claimed_at >= %s) "
-                "+ (SELECT count(*) FROM messages WHERE direction = 'out' "
-                "AND status = 'failed' AND created_at >= %s)",
+                "+ (SELECT count(*) FROM messages m JOIN conversations cv "
+                "ON cv.id=m.conversation_id AND cv.tenant_id=m.tenant_id "
+                "WHERE m.direction='out' AND cv.channel <> 'web' "
+                "AND m.status='failed' AND m.created_at >= %s)",
                 (since, since),
             )
             if failed >= SEND_FAILURE_MIN and failed >= SEND_FAILURE_RATIO * (sent + failed):

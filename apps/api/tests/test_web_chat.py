@@ -201,3 +201,69 @@ def test_mixed_fm_web_catalog_lists_prices_and_closes_without_invalid_model(
         "SELECT status, handoff_reason FROM conversations WHERE tenant_id=%s",
         (s.tid,),
     ) == [("bot", None)]
+
+
+@pytest.mark.parametrize(
+    "provider_flag", ["ai_openai_fallback_enabled", "ai_openai_primary_enabled"]
+)
+def test_four_official_sites_keep_their_knowledge_and_reserve_scope(
+    s: WebChatSetup, provider_flag: str
+) -> None:
+    sites = {
+        "fm": ("FM Tecnologia", ORIGIN),
+        "nfcore": ("NFCore", "https://nfcore.com.br"),
+        "ironfit": ("Iron Fit Core", "https://ironfitcore.com.br"),
+        "kordena": ("Kordena", "https://kordenaia.com.br"),
+    }
+    mapping = {"fm": s.tid}
+    for slug, (name, _) in sites.items():
+        if slug != "fm":
+            mapping[slug] = s.env.tenant(name, unique_email("site"))
+            s.env.sql(
+                "INSERT INTO tenant_settings(tenant_id,ai_enabled) VALUES(%s,true) "
+                "ON CONFLICT(tenant_id) DO UPDATE SET ai_enabled=true",
+                (mapping[slug],),
+            )
+            s.env.sql(
+                "INSERT INTO offers(tenant_id,name,price_cents,payment_url) "
+                "VALUES(%s,'Plano local',1000,'https://example.test/plano')",
+                (mapping[slug],),
+            )
+        s.env.sql(
+            "INSERT INTO knowledge_items(tenant_id,question,answer) VALUES(%s,%s,%s)",
+            (mapping[slug], f"O que é o {name}?", f"Conhecimento exclusivo {name}."),
+        )
+    cfg = s.settings().model_copy(
+        update={
+            "web_chat_tenants": ",".join(f"{k}:{v}" for k, v in mapping.items()),
+            "web_chat_origins": ",".join(origin for _, origin in sites.values()),
+            provider_flag: True,
+        }
+    )
+    model = SimulatedAiModel(forced=AiReply("Resposta sintética."))
+    app = create_app(cfg, db=s.db, box=s.env.box, ai_model=model)
+    with TestClient(app) as client:
+        for slug, (name, origin) in sites.items():
+            body = {"site": slug, "session_id": str(uuid.uuid4()), "message": f"O que é o {name}?"}
+            result = client.post("/v1/web/chat", json=body, headers={"Origin": origin})
+            assert result.status_code == 200, result.text
+            assert result.json()["reply"] == f"Conhecimento exclusivo {name}."
+        assert not model.calls
+        denied = client.post(
+            "/v1/web/chat",
+            json={"site": "nfcore", "session_id": str(uuid.uuid4()), "message": "Oi"},
+            headers={"Origin": ORIGIN},
+        )
+        assert denied.status_code == 403
+        result = client.post(
+            "/v1/web/chat",
+            json={
+                "site": "nfcore",
+                "session_id": str(uuid.uuid4()),
+                "message": "Como funciona a integração?",
+            },
+            headers={"Origin": sites["nfcore"][1]},
+        )
+        assert result.status_code == 200
+    assert len(model.calls) == 1 and model.calls[0].fm_managed_web
+    assert not model.calls[0].fm_portfolio

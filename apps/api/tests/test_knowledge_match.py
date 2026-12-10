@@ -30,3 +30,10 @@ def test_prompt_carries_the_knowledge_and_says_not_to_hand_off_for_it() -> None:
     prompt = build_system_prompt(ctx)
     assert "BASE DE CONHECIMENTO" in prompt and "Sete dias de garantia." in prompt
     assert "NÃO transfira" in prompt
+
+
+def test_short_registered_product_question_and_conflicting_facts() -> None:
+    items = (("O que é o NFCore?", "Plataforma de inteligência fiscal."),)
+    assert knowledge_reply("O que e o NFCore?", items) == items[0][1]
+    assert knowledge_reply("O que é a Kordena?", items) is None
+    assert knowledge_reply("O que é o NFCore?", (*items, (items[0][0], "Outro fato."))) is None

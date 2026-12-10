@@ -160,8 +160,18 @@ echo "$*" >> "$MOCK_LOG"
 case "$*" in
   ps*) echo fm-atendevendeia-db-1 ;;
   inspect*) echo healthy ;;
-  *pg_dump*) echo synthetic-dump ;;
-  *pg_restore*--list*) cat >/dev/null; echo 'TABLE public schema_migrations' ;;
+  *pg_dump*)
+    [[ "$*" == *'--exclude-table-data=public.sessions'* ]] || exit 93
+    echo synthetic-dump
+    ;;
+
+  *pg_restore*--list*)
+    cat >/dev/null
+    echo 'TABLE public schema_migrations'
+    if [[ "${MOCK_FAIL:-}" == archive_sessions ]]; then
+      echo '42; 0 0 TABLE DATA public sessions fm_owner'
+    fi
+    ;;
   *pg_restore*--dbname*)
     [[ "$*" == *'--dbname fm_release_restore_'* ]] || exit 91
     cat >/dev/null
@@ -170,6 +180,9 @@ case "$*" in
   *'CREATE DATABASE fm_release_restore_'*) ;;
   *dropdb*fm_release_restore_*) ;;
   *'SHOW server_version_num'*) echo 160010 ;;
+  *'SELECT count(*) FROM public.sessions'*)
+    if [[ "${MOCK_FAIL:-}" == sessions ]]; then echo 1; else echo 0; fi
+    ;;
   *'SELECT version FROM schema_migrations'*) echo 0017_example.sql ;;
   *psql*fm_release_restore_*'-At')
     cat >/dev/null
@@ -207,6 +220,7 @@ esac
     assert dump.is_file() and marker.is_file()
     before = log.read_text()
     assert before.count("pg_dump") == 1
+    assert "--exclude-table-data=public.sessions" in before
     assert "CREATE DATABASE fm_release_restore_" in before
     assert "dropdb" in before
     assert "compose" not in before and " stop " not in before
@@ -217,13 +231,22 @@ esac
     assert "BACKUP_RESTORE_ALREADY_VERIFIED" in again.stdout
     assert log.read_text().count("pg_dump") == 1
 
+    legacy_marker = run({"MOCK_FAIL": "archive_sessions"})
+    assert legacy_marker.returncode != 0
+    assert "Existing backup contains session data" in legacy_marker.stderr
+    assert log.read_text().count("pg_dump") == 1
+
     dump.write_text("corrupted")
     corrupt = run({})
     assert corrupt.returncode != 0
     assert "checksum mismatch" in corrupt.stderr
     assert log.read_text().count("pg_dump") == 1
 
-    for failure, alternate in (("restore", "b" * 40), ("rls", "c" * 40)):
+    for failure, alternate in (
+        ("restore", "b" * 40),
+        ("rls", "c" * 40),
+        ("sessions", "d" * 40),
+    ):
         failed = run({"MOCK_FAIL": failure, "FM_DEPLOY_SHA": alternate})
         assert failed.returncode != 0
         assert not (root / "backups" / f"standalone-{alternate}.verified").exists()

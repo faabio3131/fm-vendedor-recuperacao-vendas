@@ -7,6 +7,41 @@ Status: `PENDENTE` · `FEITO` (com data). Quem muda o status é o Fábio ou o En
 Regra: nenhuma chave entra no repositório. Valores vão para variáveis de ambiente (Render) ou para a central
 de conexões de cada cliente.
 
+## Complemento vigente — AnaClara institucional, 09/12/2026
+
+A [matriz de certificação PR4](ANACLARA_CERTIFICATION_PR4.md) é a fonte
+de verdade das pendências atuais de lançamento da AnaClara. Em particular:
+Gemini real (P2) permanece bloqueado por HTTP 503 na jornada de preços V2;
+faturamento postergado pelo Diretor e contingência interna aprovada na CI 48129530623;
+infraestrutura (P3) já existe na Contabo; remapeamento/rollback foi aprovado
+em ensaio isolado com backup real e modelo simulado em 08/12, sem ativação
+em produção. P5 exige evidência de backup
+offsite cifrado e restauração off-host (backup real e restauração local aprovados em 08/12); o piloto Evolution precisa de
+destinatário de teste autorizado pelo Diretor em 08/12 e consulta local confirmou
+cadastro, contato não privado e não suprimido; falta revalidar estado/pausa e
+comprovar ambiente de homologação isolado antes das jornadas reais. Sete cenários
+integrados com provedores simulados aprovados na CI 48213751281 (histórica).
+Teste real legado confirmou recebimento, resposta, inbox e leitura, mas falhou na
+identificação do plano Essencial. Correção interna no backend #172: CI #630
+falhou no mypy antes dos testes; nova CI integral e reteste real ainda exigidos.
+CI #631 verde no checkpoint da correção de preços; CI #632 falhou no Ruff format.
+A reserva OpenAI foi autorizada como segunda opção de texto institucional.
+CI #633: 1485 PASS, 1 FAIL na allowlist de rede; E2E não executado.
+Nova candidata inclui entrada específica revisada e regressões de destino fixo.
+Cadastro ai_model não ativa o provedor institucional.
+CI #634 PASS (1488 API + 96 E2E); novas jornadas V2 e diagnóstico OpenAI
+aguardam CI própria. CI #635 falhou no Ruff E501 antes do mypy e Pytest;
+correção de formatação publicada, nova CI obrigatória. F09 independente fica ao final da construção por decisão
+do Diretor, antes do release. Faltam modelo/chave real, crédito, privacidade e orçamento
+aprovados e homologação controlada dos dois fornecedores. Nova regressão real de
+seleção contextual de opções jurídicas: correção candidata, nova CI e reteste
+real pendentes. Não confundir esses testes legados com homologação V2. Catálogo e
+11 checkouts foram conferidos sem compra; conexão Evolution open não prova
+entrega de mensagens. A execução interna continua sem depender dessas
+autorizações, mantendo Gate 0 NO-GO. As linhas históricas abaixo abrangem
+também o SaaS geral; não inferir que todos os itens foram encerrados pela
+reconciliação da AnaClara.
+
 ## Plataforma (F&M)
 
 | # | Item | Status | Destrava | Como validar |
@@ -35,6 +70,37 @@ de conexões de cada cliente.
 | C4 | Declarar consentimento dos contatos e ligar a recuperação | PENDENTE por cliente | Feito no painel, em Recuperação → Ajustes |
 | C5 | Cadastrar ofertas (preço e link https) | PENDENTE por cliente | Sem ofertas ativas o vendedor IA passa a conversa para uma pessoa |
 | C6 | Messenger e Instagram: página do Facebook e conta profissional do Instagram ligadas ao app Meta; ID, token de acesso e segredo do app cadastrados na central de conexões; URL de callback e token de verificação colados na Meta | PENDENTE por cliente | Permissões de mensagens e a revisão do app pela Meta podem ser exigidas fora do modo de teste: **a verificar**. Envio real exige `FM_WHATSAPP_LIVE` |
+
+## F06 — OpenAI real e resposta determinística, 09/12/2026
+
+OpenAI GPT-6 Luna: teste direto sintético PASS, HTTP 200, 173 tokens de
+entrada/43 de saída. Não comprova integração da AnaClara. Produção
+registrada não contém OpenAI; chave do painel não habilita a reserva.
+Novo teste humano no legado repetiu preços NFCore após pergunta Essencial.
+Correção candidata reutiliza catálogo antes de qualquer fornecedor no
+legado e V2, com regressões e evidência de zero tentativas. CI #641 PASS:
+1505 API + 96 E2E no SHA 9e3a1004; CI #642 documental também PASS.
+Homologação técnica isolada executada e aprovada em 09/12: 33 migrations,
+RLS, API/Web/Worker, loopback e produção preservada. Corrigidos entrypoint
+ilegível devido a umask 077 e port binding ausente em rede internal,
+sem abrir porta pública. Imagem candidata com camada só de permissão;
+correção Dockerfile e gate CI permanentes exigem nova CI. Falta homologação
+real: catálogo reconciliado, instância separada, acesso autenticado/TLS,
+restrição ao destinatário e provedor de IA/orçamento. Canais e IA real
+desligados no laboratório. F09 ao final.
+
+## F10 — recuperação off-host, 09/12/2026
+
+Ensaio real: transporte cifrado, checksums, 32 migrations e RLS aprovados.
+Aceite reprovado por dados de sessions no arquivo legado; banco temporário
+eliminado. Correção candidata dos caminhos ativos; CI #638 reprovada
+apenas na formatação Ruff, corrigida sem alterar os testes. Nova CI pendente.
+Novo backup no SHA 9e3a1004 e restauração off-host PASS em 09/12 às 13h14:
+AGE, checksums, PostgreSQL 16.15, 32 migrations, sessions vazia, RLS,
+leitura sem escopo bloqueada e limpeza aprovados. Preservar a evidência
+privada e a cópia cifrada. Não reutilizar o arquivo legado como certificado.
+Recuperação aprovada, demais gates de release ainda pendentes. Nenhuma
+mudança de produção.
 
 ## Testes que só podem ser feitos com as contas
 
@@ -74,3 +140,80 @@ antes de abrir para clientes.
   - Preços consultados em 07/10/2026 (por 1 milhão de tokens, entrada e saída): Gemini 3.8 Flash US$ 0,75 e 3,75 (preço promocional até 31/12/2026; de 01/01/2027 sobe para US$ 1,50 e 7,50); Gemini 3.1 Flash-Lite US$ 0,25 e 1,50; Gemini 3.5 Flash-Lite US$ 0,30 e 2,50; GPT-5.6 Luna US$ 0,20 e 1,20 (preço de terceiros: a página oficial da OpenAI bloqueou a consulta; conferir antes de decidir). Estimativa por 1.000 respostas (2.000 tokens de entrada e 300 de saída, suposição): 3.8 Flash cerca de US$ 2,60; Luna cerca de US$ 0,76.
   - **Não usar o Gemini 2.5 Flash-Lite**: desligamento anunciado para 16/10/2026 na API de desenvolvedor (20/10 na Vertex), com relatos de 404 desde julho.
   - Decisão por qualidade, não só preço: o `ai-eval` mede segurança e obediência (preço ou link inventado, opt-out, passar para uma pessoa), não poder de venda. Plano: rodar o `ai-eval` em 3.8 Flash, 3.1 Flash-Lite e Luna, e uma pessoa ler conversas lado a lado. Decidir antes de 31/12/2026.
+
+### Checkpoint sites FM — 09/12/2026
+
+Bases reais conferidas sem escrita: FM 12, NFCore 23, Iron Fit 23,
+Kordena 21, institucional 95 (14 originais AV + 81 projeções).
+Reutilização em código, sem recadastro, com escopo e autoridades
+existentes. Falta nova CI, configuração governada das duas credenciais
+(não copiar do cadastro legado), homologação do fallback com chamadas
+limitadas e dos quatro sites com sessões sintéticas, reconciliação A02
+do mapping FM antes de ativar V2 Web, e WhatsApp dedicado. Não alterar
+produção até os gates e autorizações. F09 independente ao final.
+
+### Checkpoint — compatibilidade de imagem (09/12/2026)
+
+CI #645 PASS no 5c14d407 (1509 API + 96 E2E); build Contabo
+falhou antes da troca de containers, por COPY --chmod incompatível
+com builder legado. API anterior ready. Ajuste para COPY + RUN
+chmod 0444 e gate de imagem legado; nova CI e atualização isolada
+necessárias antes da homologação real. Não instalar BuildKit nem
+alterar a infraestrutura compartilhada para contornar a falha.
+
+
+### CI #646 e ativação técnica isolada — 09/12/2026
+
+SHA funcional `bdc4bc27306e4ca2378488d9904727c57b7c44a1`, árvore `9bcfea64d519226d0f7d0faf4ac940e15f4f51ad`. [CI #646](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48423171149) PASS; demais três workflows do SHA PASS. Executor remoto com checksum conferido, saída 0: HML_CERTIFIED_IMAGE_PREFLIGHT_PASS, HML_ONLY_API_WORKER_IMAGES_CHANGED_PASS, HML_API_WEB_READY_PASS, HML_FRESH_WORKER_HEARTBEAT_PASS, HML_KNOWLEDGE_SMOKE_PASS, HML_PRODUCTION_DB_WEB_UNCHANGED_PASS e HML_BDC4BC27_ACTIVATED. Ativação somente no laboratório, sem rebuild. Não repetir ativação. Próximo gate: credenciais próprias de homologação, modelos autorizados e teto de consumo explícito, privacidade e saída restrita aos provedores. Gemini primário, OpenAI reserva; homologação real e chats pendentes. WhatsApp exige transporte separado e restrição ao destinatário autorizado. Gate 0 NO-GO para release; sem merge ou promoção. Novo HEAD documental exige CI própria.
+
+### Homologação comercial local — 10/12/2026
+
+Quatro canais Web sintéticos na imagem bdc4bc27: FM V2, NFCore, Iron Fit,
+Kordena HTTP 200, FAQ cadastrada, zero tokens; PostgreSQL e produção
+preservados. Não confundir com teste dos domínios públicos. Falta
+credencial própria OpenAI (diagnóstico privado preparado, uma chamada
+real no máximo, ainda sem resultado), regularização/credencial Gemini,
+egress e orçamento governados para ativar os dois fornecedores.
+Não reutilizar chaves de produção nem capturar segredos de interfaces.
+WhatsApp real exige transporte/instância dedicados e restrição ao número
+de teste já autorizado; canais reais continuam desligados. F07 real,
+auditoria F09 e release pendentes. Gate 0 NO-GO.
+
+### Reserva OpenAI — diagnóstico real aprovado (10/12/2026)
+
+Resultado sanitizado do executor privado conferido diretamente no Windows:
+status PASS, árvore fonte funcional 7511248102c58f48fb47dc8bf1821a209e85b398
+(candidata bdc4bc27306e4ca2378488d9904727c57b7c44a1), modelo gpt-6-luna,
+uma chamada real OpenAI, HTTP 200, 3133 tokens de entrada e 176 de saída
+(total 3309), uma tentativa semântica, governança aprovada, sem fallback
+interno e sem erro. Gemini 503 foi simulado, com uma tentativa simulada:
+o ensaio prova a troca automática para o adaptador real OpenAI e a
+aceitação da proposta institucional; não prova indisponibilidade real
+do Gemini nem execução da reserva pela composição Contabo em operação.
+A credencial foi fornecida pelo Diretor em entrada oculta e mantida
+somente na memória do processo; não foi persistida nem publicada.
+Não repetir esse diagnóstico pago. Não solicitar a chave pelo chat.
+CI documental #648 PASS no ef42c7472063d0d4ac42fc32433aa2d3b4f5d5d3
+(https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48463557429);
+quatro workflows aprovados. Imagem funcional e quatro canais Web locais
+já aprovados; não reconstruir, não recadastrar dados nem repetir ensaios.
+Falta regularizar/homologar Gemini, provisionar ambas as credenciais
+em homologação com orçamento e egress governados, certificar o fallback
+no runtime e a telemetria financeira, validar chats públicos e transporte
+WhatsApp dedicado sob os controles da matriz. Nenhuma ativação de
+provedor no servidor, envio, alteração de produção ou promoção neste
+checkpoint. F09 ao final; Gate 0 NO-GO para release.
+
+
+### Atualização P2/F01 — 10/12/2026
+
+Gemini permanece pendente de regularização financeira, sem obrigação de
+pagamento para avançar a construção. Diretor autorizou modo primário
+OpenAI institucional temporário; diagnóstico OpenAI real já aprovado,
+novo modo exige CI e homologação isolada, orçamento e egress governados.
+Não atribuir certificação ao Gemini. Ver matriz PR4 para gates de canais,
+certificação independente e autorização específica de release.
+
+CI #650: falha apenas no lint do teste Web; correção de formatação e
+32 testes direcionados/mypy aprovados no Windows. CI oficial do novo SHA,
+homologação real e gates de release ainda necessários. Sem mudança no VPS.

@@ -22,10 +22,16 @@ from typing import Any
 from psycopg.types.json import Jsonb
 
 from fm_seller.ai import commercial_authority as commercial
-from fm_seller.ai import portfolio, usage
+from fm_seller.ai import fm_knowledge, portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
-from fm_seller.ai.fm_operational import handle_fm_turn, institutional_scope, institutional_tenant
-from fm_seller.ai.model import AiContext, AiModel, AiReply, OfferView
+from fm_seller.ai.fm_cognition import FmTurn, resolve_registered_knowledge
+from fm_seller.ai.fm_operational import (
+    handle_fm_turn,
+    institutional_scope,
+    institutional_tenant,
+    managed_web_site,
+)
+from fm_seller.ai.model import AiContext, AiModel, AiReply, InstitutionalPrimaryAiModel, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
 from fm_seller.channels.manual_attendance import resume_expired
 from fm_seller.channels.outbound import HANDOFF_MESSAGE, enqueue_photo, enqueue_text
@@ -224,6 +230,9 @@ def knowledge_reply(question: str, items: Sequence[tuple[str, str]]) -> str | No
     pergunta cadastrada apareça na do cliente. Se houver dúvida ou empate, devolve None e o
     modelo (que também recebe a base) decide. O texto vem do cadastro do cliente.
     """
+    exact = fm_knowledge.exact_registered_answer(question, items)
+    if exact is not None:
+        return exact
     asked = _content_words(question)
     if len(asked) < 2:
         return None
@@ -1037,6 +1046,7 @@ def handle_conversation_now(
     conv_id: uuid.UUID,
     *,
     now: datetime | None = None,
+    pilot_settings: Settings | None = None,
 ) -> str:
     """Processa UMA conversa já na hora, fora do ciclo do worker: usada pelo canal "web", que
     precisa devolver a resposta na própria requisição HTTP, não por fila. Mesma trava de linha
@@ -1044,7 +1054,9 @@ def handle_conversation_now(
     outra chamada concorrente desta função para a mesma conversa; se outro processo já pegou a
     linha, devolve "ignored" em vez de esperar."""
     with db.tx(tenant_id=tenant_id) as conn:
-        return _handle_conversation(conn, model, tenant_id, conv_id, now or datetime.now(UTC))
+        return _handle_conversation(
+            conn, model, tenant_id, conv_id, now or datetime.now(UTC), pilot_settings=pilot_settings
+        )
 
 
 def handle_institutional_web_now(
@@ -1252,8 +1264,8 @@ def _handle_conversation(
         offer_rows = []
     else:
         offer_rows = conn.execute(
-            "SELECT id, name, brand, category, description, price_cents, payment_url FROM offers "
-            "WHERE tenant_id = %s AND active ORDER BY created_at LIMIT 80",
+            "SELECT id, name, brand, category, description, price_cents, currency, "
+            "payment_url FROM offers WHERE tenant_id = %s AND active ORDER BY created_at LIMIT 80",
             (tenant_id,),
         ).fetchall()
     if not offer_rows and not pilot and not fm_portfolio:
@@ -1282,6 +1294,37 @@ def _handle_conversation(
                 )
             enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
+    # A precise current AV price request takes precedence over historical NFCore/Kordena
+    # context. This is a read-only quote, not a plan selection or checkout consent.
+    if fm_portfolio and len(inbound) == 1:
+        plan_key = portfolio.av_price_plan(inbound[0]["body"])
+        if plan_key is not None:
+            plans = conn.execute(
+                "SELECT key, display_name, price_monthly_cents AS price_cents, "
+                "limits->>'ai_replies_per_month' AS quota FROM plans "
+                "WHERE key IN ('av-essencial', 'av-profissional', 'av-escala') AND active"
+            ).fetchall()
+            price_answer = portfolio.av_price_only_reply(plan_key, offer_rows, plans)
+            response_id = enqueue_text(conn, tenant_id, conv_id, "bot", price_answer)
+            audit(
+                conn,
+                tenant_id=tenant_id,
+                actor=None,
+                action="fm.commercial.catalog_price",
+                target=str(conv_id),
+                detail={
+                    "source": "catalogue",
+                    "response_id": str(response_id),
+                    "plan_key": plan_key,
+                    "provider_calls": 0,
+                },
+            )
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                (conv_id, tenant_id),
+            )
             return "replied"
     if fm_portfolio:
         previous_customer_rows = conn.execute(
@@ -1395,6 +1438,23 @@ def _handle_conversation(
             enqueue_text(conn, tenant_id, conv_id, "bot", answer)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
+        if len(inbound) == 1:
+            local = resolve_registered_knowledge(
+                FmTurn(
+                    institutional_authorized=True,
+                    inbound_texts=(inbound[0]["body"],),
+                    now_iso=now.isoformat(),
+                    knowledge=portfolio_items,
+                )
+            )
+            if local is not None:
+                enqueue_text(conn, tenant_id, conv_id, "bot", local.governed.final_text)
+                conn.execute(
+                    "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                    "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                    (conv_id, tenant_id),
+                )
+                return "replied"
         if product is not None:
             offer_rows = [o for o in offer_rows if portfolio.offer_product(o) == product]
 
@@ -1732,7 +1792,15 @@ def _handle_conversation(
 
     # Only real model calls consume ai_replies_per_month; deterministic replies
     # remain governed by outbound/trial metering in the canonical outbox.
-    if not model.available:
+    fm_managed_web = (
+        locked["channel"] == "web" and managed_web_site(pilot_settings, tenant_id) is not None
+    )
+    available = (
+        model.available_for(institutional=fm_portfolio or fm_managed_web)
+        if isinstance(model, InstitutionalPrimaryAiModel)
+        else model.available
+    )
+    if not available:
         if fm_portfolio:
             fallback = commercial.contextual_fallback(fm_delivered_bot, delivered, memory)
             enqueue_text(conn, tenant_id, conv_id, "bot", fallback or FM_TECHNICAL_FALLBACK)
@@ -1781,6 +1849,7 @@ def _handle_conversation(
         knowledge=knowledge,
         fm_portfolio=fm_portfolio,
         assisted_sale=fm_portfolio and (product not in portfolio.SELLABLE or not offer_rows),
+        fm_managed_web=fm_managed_web,
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

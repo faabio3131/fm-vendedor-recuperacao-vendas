@@ -101,6 +101,13 @@ class Settings(BaseSettings):
     # houver modelo reserva, tenta nele. Só depois disso a conversa vai para uma pessoa.
     ai_retries: int = Field(default=3, ge=0, le=5)
     ai_fallback_model: str = ""
+    # Optional second provider for institutional text, never enabled by a key alone.
+    ai_openai_fallback_enabled: bool = False
+    # Explicit temporary institutional primary; does not require a Gemini key.
+    ai_openai_primary_enabled: bool = False
+    ai_openai_api_key: SecretStr = SecretStr("")
+    ai_openai_model: str = ""
+    ai_openai_timeout_seconds: float = Field(default=15.0, ge=1, le=30)
     # Áudio do cliente (WhatsApp): transcrito pelo mesmo modelo e tratado como texto. Desligado
     # por padrão: o áudio é enviado ao Google (suboperador já listado na política de privacidade).
     voice_transcription: bool = False
@@ -255,6 +262,25 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _openai_fallback_is_configured(self) -> Settings:
+        if self.ai_openai_primary_enabled:
+            if self.ai_openai_fallback_enabled:
+                raise ValueError("OpenAI primary and fallback modes are mutually exclusive")
+            if not self.ai_openai_api_key.get_secret_value().strip() or not re.fullmatch(
+                r"[A-Za-z0-9_.:-]{1,100}", self.ai_openai_model
+            ):
+                raise ValueError("OpenAI primary requires its own key and explicit model")
+            if self.voice_transcription and not self.ai_api_key.get_secret_value().strip():
+                raise ValueError("Voice transcription still requires Gemini")
+        if self.ai_openai_fallback_enabled and (
+            not self.ai_api_key.get_secret_value().strip()
+            or not self.ai_openai_api_key.get_secret_value().strip()
+            or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", self.ai_openai_model)
+        ):
+            raise ValueError("Reserva OpenAI exige chaves separadas e modelo explícito")
+        return self
+
+    @model_validator(mode="after")
     def _fm_cognition_scope_is_safe(self) -> Settings:
         if not self.institutional_cognition_v2_enabled:
             return self
@@ -282,9 +308,14 @@ class Settings(BaseSettings):
             raise ValueError("FM_WEB_CHAT_ENABLED exige FM_WEB_CHAT_TENANTS e FM_WEB_CHAT_ORIGINS")
         parse_web_chat_tenants(self.web_chat_tenants)
         parse_web_chat_origins(self.web_chat_origins)
-        if self.is_production_like and not self.ai_api_key.get_secret_value():
+        if (
+            self.is_production_like
+            and not self.ai_api_key.get_secret_value()
+            and not self.ai_openai_primary_enabled
+        ):
             raise ValueError(
                 "FM_WEB_CHAT_ENABLED em staging/produção exige FM_AI_API_KEY "
+                "ou modo OpenAI institucional explícito "
                 "(sem IA real a conversa só serve para transferir para uma pessoa)"
             )
         return self

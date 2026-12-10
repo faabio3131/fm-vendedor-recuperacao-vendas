@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from fm_seller import __version__
 from fm_seller.ai.model import AiModel, build_ai_model
 from fm_seller.api.guards import (
-    WEB_CHAT_PATH,
+    WEB_CHAT_PATHS,
     BodyLimitMiddleware,
     Guards,
     WebChatCorsMiddleware,
@@ -138,7 +138,7 @@ def create_app(
         if (
             request.method in UNSAFE
             and not request.url.path.startswith(("/v1/webhooks/", "/v1/platform/webhooks/"))
-            and request.url.path != WEB_CHAT_PATH
+            and request.url.path not in WEB_CHAT_PATHS
         ):
             origin = request.headers.get("origin")
             if origin != cfg.web_origin:

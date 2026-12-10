@@ -141,7 +141,7 @@ class Guards:
             ok, wait = lim.check("evoqr:" + _account_key(request, ip), 8, 60)
             if not ok:
                 return self.too_many(wait)
-        if path == WEB_CHAT_PATH and request.method == "POST":
+        if path in WEB_CHAT_PATHS and request.method == "POST":
             # Sem cookie de conta: cada chamada real ao modelo tem custo, então o teto é por
             # IP e bem mais apertado que o limite genérico da API abaixo.
             ok, wait = lim.check(f"webchat:{ip}", cfg.web_chat_rate_per_min, 60)
@@ -243,7 +243,7 @@ class BodyLimitMiddleware:
         await send({"type": "http.response.body", "body": body})
 
 
-WEB_CHAT_PATH = "/v1/web/chat"
+WEB_CHAT_PATHS = {"/v1/web/chat", "/v1/web/chat/v2"}
 
 
 class WebChatCorsMiddleware:
@@ -258,7 +258,7 @@ class WebChatCorsMiddleware:
         self.allowed = set(allowed_origins)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope.get("path") != WEB_CHAT_PATH:
+        if scope["type"] != "http" or scope.get("path") not in WEB_CHAT_PATHS:
             await self.app(scope, receive, send)
             return
         headers = dict(scope.get("headers") or [])

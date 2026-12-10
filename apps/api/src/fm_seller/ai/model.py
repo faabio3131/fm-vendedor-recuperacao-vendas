@@ -39,6 +39,7 @@ class AiContext:
     knowledge: tuple[tuple[str, str], ...] = ()
     fm_portfolio: bool = False
     assisted_sale: bool = False
+    fm_managed_web: bool = False  # server-authorized FM site, not general subscribers
 
 
 @dataclass(frozen=True)
@@ -142,10 +143,63 @@ class FallbackAiModel:
         return getattr(self._primary, name)
 
 
+class InstitutionalFallbackAiModel(FallbackAiModel):
+    """Reuse the existing fallback and isolate the second provider to institutional text."""
+
+    def __init__(self, primary: AiModel, fallback: AiModel, general: AiModel) -> None:
+        super().__init__(primary, fallback)
+        self._general = general
+
+    def reply(self, ctx: AiContext) -> AiReply:
+        from fm_seller.ai.gemini import ProviderUnavailable
+
+        if not (ctx.fm_portfolio or ctx.fm_managed_web):
+            return self._general.reply(ctx)
+        try:
+            return self._primary.reply(ctx)
+        except ProviderUnavailable:
+            log.warning("provedor institucional indisponível; usando reserva")
+            return self._fallback.reply(ctx)
+
+
+class InstitutionalPrimaryAiModel:
+    """Temporary institutional text provider; general and audio scope stay separate."""
+
+    def __init__(self, primary: AiModel, general: AiModel) -> None:
+        self._primary = primary
+        self._general = general
+        self.available = primary.available
+
+    def available_for(self, *, institutional: bool) -> bool:
+        return self._primary.available if institutional else self._general.available
+
+    def reply(self, ctx: AiContext) -> AiReply:
+        from fm_seller.ai.gemini import AiModelError
+
+        if ctx.fm_portfolio or ctx.fm_managed_web:
+            return self._primary.reply(ctx)
+        if not self._general.available:
+            raise AiModelError("General provider unavailable")
+        return self._general.reply(ctx)
+
+    def reply_fm(self, ctx: FmModelContext) -> FmProposal:
+        primary = self._primary
+        if not isinstance(primary, FmCognitiveModel) or not primary.available:
+            return FmProposal(problem="provider_error")
+        return primary.reply_fm(ctx)
+
+    def __getattr__(self, name: str) -> Any:
+        # Never expose an institutional OpenAI model as an audio/general adapter.
+        return getattr(self._general, name)
+
+
 def build_ai_model(settings: Settings) -> AiModel:
-    """Gemini se houver chave (exceto em teste); senão simulador em dev/teste e nada em produção."""
+    """Explicit institutional OpenAI mode; default Gemini behavior stays unchanged."""
+    if settings.env == "test":
+        return SimulatedAiModel()
     key = settings.ai_api_key.get_secret_value()
-    if key and settings.env != "test":
+    general: AiModel = SimulatedAiModel() if settings.env == "dev" else UnavailableAiModel()
+    if key:
         from fm_seller.ai.gemini import GeminiModel  # import tardio: evita ciclo com este módulo
 
         def make(name: str) -> GeminiModel:
@@ -160,9 +214,30 @@ def build_ai_model(settings: Settings) -> AiModel:
 
         primary = make(settings.ai_model)
         reserve = settings.ai_fallback_model.strip()
+        general = primary
         if reserve and reserve != settings.ai_model:
-            return FallbackAiModel(primary, make(reserve))
-        return primary
-    if settings.env in ("dev", "test"):
-        return SimulatedAiModel()
-    return UnavailableAiModel()
+            general = FallbackAiModel(primary, make(reserve))
+        if settings.ai_openai_fallback_enabled:
+            from fm_seller.ai.openai import OpenAIModel
+
+            return InstitutionalFallbackAiModel(
+                primary,
+                OpenAIModel(
+                    settings.ai_openai_api_key.get_secret_value(),
+                    model=settings.ai_openai_model,
+                    timeout=settings.ai_openai_timeout_seconds,
+                ),
+                general,
+            )
+    if settings.ai_openai_primary_enabled:
+        from fm_seller.ai.openai import OpenAIModel
+
+        return InstitutionalPrimaryAiModel(
+            OpenAIModel(
+                settings.ai_openai_api_key.get_secret_value(),
+                model=settings.ai_openai_model,
+                timeout=settings.ai_openai_timeout_seconds,
+            ),
+            general if key else UnavailableAiModel(),
+        )
+    return general

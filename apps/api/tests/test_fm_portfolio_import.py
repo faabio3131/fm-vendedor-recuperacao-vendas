@@ -12,7 +12,8 @@ from tests.conftest import Env, unique_email
 
 def test_project_preserves_facts_and_overrides_unreleased_sales() -> None:
     assert "ainda não" in project_answer("NFCore", "Quanto custa o NFCore?", "old", "R$ 1")
-    assert "ainda não" in project_answer("Kordena", "Quanto custa a Kordena?", "old", "R$ 2")
+    kordena = project_answer("Kordena", "Quanto custa a Kordena?", "old", "R$ 2")
+    assert "ainda não" not in kordena and "checkout cadastrado" in kordena
     assert project_answer("NFCore", "O que faz?", "Emite documentos.", "") == "Emite documentos."
     assert "https://" not in project_answer("Iron Fit Core", "Teste?", "Veja https://x.test", "")
 
