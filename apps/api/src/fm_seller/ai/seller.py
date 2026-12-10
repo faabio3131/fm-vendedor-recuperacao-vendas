@@ -60,6 +60,8 @@ from fm_seller.services import audit
 
 log = logging.getLogger("fm_seller.seller")
 MAX_BOT_REPLIES_PER_HOUR = 10
+# A real FM sales conversation easily passes 10 replies/hour (test 10/12/2026).
+FM_INSTITUTIONAL_REPLIES_PER_HOUR = 40
 # Only the single tenant/contact authorized for the FM pilot gets a longer consultative
 # exchange. General SaaS tenants retain the original strict anti-abuse ceiling.
 MAX_PILOT_DEMO_REPLIES_PER_HOUR = 40
@@ -1209,7 +1211,7 @@ def _handle_conversation(
                 asks_for_human(row["body"]) and not commercial.product_staffing_request(row["body"])
                 for row in inbound
             ),
-            hourly_limit=MAX_BOT_REPLIES_PER_HOUR,
+            hourly_limit=FM_INSTITUTIONAL_REPLIES_PER_HOUR,
         )
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     if any(

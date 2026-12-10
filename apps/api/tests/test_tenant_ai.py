@@ -168,3 +168,26 @@ def test_rejected_pix_request_gets_a_safe_refusal_and_friendlier_fallback() -> N
     other = run_fm_cognition(Server(ok(link), ok(link)).model(retries=0), turn("Como funciona?"))
     assert other.governed.final_text.startswith("Desculpe, não consegui te responder")
     assert "fora desse escopo" in FM_SYSTEM_RULES and "receitas" in FM_SYSTEM_RULES
+
+
+def test_hourly_cap_is_40_and_never_silent(s: Setup) -> None:
+    from fm_seller.ai.fm_operational import HOURLY_LIMIT_NOTICE
+    from fm_seller.ai.seller import FM_INSTITUTIONAL_REPLIES_PER_HOUR
+
+    assert FM_INSTITUTIONAL_REPLIES_PER_HOUR == 40
+    for n in range(40):
+        s.env.sql(
+            "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status) "
+            "VALUES(%s,%s,'out','bot',%s,'sent')",
+            (s.tid, s.conv, f"Resposta sintética {n}"),
+        )
+    s.incoming("Quero o Kordena mensal, manda o link")
+    platform = Server()
+    assert s.process(platform.model()) == "ignored"
+    assert s.process(platform.model()) == "ignored"
+    bodies = [row[1] for row in s.replies()]
+    assert bodies.count(HOURLY_LIMIT_NOTICE) == 1 and not platform.requests
+    assert s.env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND direction='in' AND NOT handled",
+        (s.conv,),
+    ) == [(1,)]

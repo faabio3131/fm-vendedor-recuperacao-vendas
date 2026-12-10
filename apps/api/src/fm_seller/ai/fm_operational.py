@@ -161,6 +161,12 @@ def _context(
     return history, str(previous["body"]), True, memory
 
 
+HOURLY_LIMIT_NOTICE = (
+    "Recebi suas mensagens! Estou com muitas conversas agora e continuo com você "
+    "em alguns minutos. Se preferir, escreva atendimento humano."
+)
+
+
 def _defer(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, ids: list[uuid.UUID]) -> str:
     conn.execute(
         "UPDATE messages SET handled=false WHERE tenant_id=%s AND conversation_id=%s "
@@ -373,7 +379,18 @@ def handle_fm_turn(
     ).fetchone()
     assert recent is not None
     if recent["c"] >= hourly_limit:
-        return _defer(conn, tenant_id, conv_id, ids) if channel == "whatsapp" else "ignored"
+        if channel != "whatsapp":
+            return "ignored"
+        # Never go silent: tell the customer once per window, keep the messages
+        # for when the rolling window reopens.
+        noticed = conn.execute(
+            "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+            "AND direction='out' AND author='bot' AND body=%s AND created_at>%s LIMIT 1",
+            (tenant_id, conv_id, HOURLY_LIMIT_NOTICE, now - timedelta(hours=1)),
+        ).fetchone()
+        if noticed is None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", HOURLY_LIMIT_NOTICE)
+        return _defer(conn, tenant_id, conv_id, ids)
     limit = usage.monthly_limit(conn, tenant_id)
     if limit is None or usage.month_usage(conn, tenant_id, timezone)["calls"] >= limit:
         _set_human(conn, tenant_id, conv_id, "limite_do_plano")
