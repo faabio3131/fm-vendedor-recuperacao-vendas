@@ -731,6 +731,7 @@ def close_sale_reply(
     offer_rows: Sequence[Mapping[str, Any]],
     *,
     strict_iron: bool = False,
+    strict_kordena: bool = False,
 ) -> str | None:
     """Cliente comum: intenção clara de compra leva ao link cadastrado da oferta, sem modelo.
 
@@ -751,7 +752,7 @@ def close_sale_reply(
         or (words & _SEND_VERBS and "link" in words)
         or "vou levar" in phrase
         or "quero esse" in phrase
-        or (strict_iron and "link" in words)
+        or ((strict_iron or strict_kordena) and "link" in words)
     )
     offered = "enviar o link" in prev or "envie o link" in prev
     if not wants and not (offered and short in _CHECKOUT_YES | _CHOOSE_OFFER):
@@ -782,6 +783,11 @@ def close_sale_reply(
             and short in _CHECKOUT_YES | _CHOOSE_OFFER
         ):
             chosen = portfolio.iron_plan_selection(prev, usable)
+    elif strict_kordena:
+        usable = [o for o in usable if portfolio.checkout_allowed(o)]
+        chosen = portfolio.kordena_plan_selection(phrase, usable)
+        if not words & {"mensal", "anual"} and offered and short in _CHECKOUT_YES | _CHOOSE_OFFER:
+            chosen = portfolio.kordena_plan_selection(prev, usable)
     else:
         chosen = pick(phrase)
         if len(chosen) != 1:
@@ -800,6 +806,10 @@ def close_sale_reply(
             "Qual plano do Iron Fit você deseja (Start, Growth, Scale ou Enterprise) "
             "e qual periodicidade (mensal ou anual)?"
         )
+    if strict_kordena:
+        if not usable:
+            return portfolio.sale_blocked("Kordena")
+        return "Qual periodicidade do Kordena você prefere: mensal ou anual?"
     names = [str(o["name"]) for o in usable]
     if len(names) >= 2:
         return "Ótimo! Qual você quer levar: " + ", ".join(names[:-1]) + f" ou {names[-1]}?"
@@ -1724,11 +1734,7 @@ def _handle_conversation(
             )
             return "replied"
 
-    if (
-        not demo
-        and not pilot
-        and (not fm_portfolio or product in ("AtendeVendeIA", "Iron Fit Core"))
-    ):
+    if not demo and not pilot and (not fm_portfolio or product in portfolio.SELLABLE):
         prior_customer = [
             h["body"]
             for h in conn.execute(
@@ -1743,17 +1749,22 @@ def _handle_conversation(
             (conv_id,),
         ).fetchone()
         strict_iron = fm_portfolio and product == "Iron Fit Core"
+        strict_kordena = fm_portfolio and product == "Kordena"
         previous_bot_text = (
             fm_delivered_bot if fm_portfolio else (last_out["body"] if last_out else "")
         )
         closing_generic = (
             None
-            if strict_iron
+            if strict_iron or strict_kordena
             else quantity_total_reply(
                 inbound[-1]["body"], prior_customer, previous_bot_text, offer_rows
             )
         ) or close_sale_reply(
-            inbound[-1]["body"], previous_bot_text, offer_rows, strict_iron=strict_iron
+            inbound[-1]["body"],
+            previous_bot_text,
+            offer_rows,
+            strict_iron=strict_iron,
+            strict_kordena=strict_kordena,
         )
         if closing_generic is not None:
             enqueue_text(conn, tenant_id, conv_id, "bot", closing_generic)

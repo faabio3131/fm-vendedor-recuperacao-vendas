@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from dataclasses import dataclass, replace
 from typing import Any
@@ -11,6 +12,7 @@ from typing import Any
 import httpx
 from opentelemetry import metrics
 
+from fm_seller.ai.commercial_authority import CAP_BY_KEY
 from fm_seller.ai.fm_cognition import (
     FM_RESPONSE_SCHEMA,
     MAX_RESPONSE_CHARS,
@@ -217,7 +219,7 @@ class OpenAIModel:
                 replace(o, name=_safe_text(o.name), description=_safe_text(o.description))
                 for o in ctx.offers
             ),
-            knowledge=tuple((_safe_text(q), _safe_text(a)) for q, a in ctx.knowledge),
+            knowledge=tuple((_safe_knowledge_title(q), _safe_text(a)) for q, a in ctx.knowledge),
             history=tuple(
                 (role, _safe_text(body, prior_assistant=role == "assistant"))
                 for role, body in ctx.history[-12:]
@@ -248,3 +250,29 @@ class OpenAIModel:
                 tokens_in=result.tokens_in, tokens_out=result.tokens_out, problem=result.problem
             )
         return parse_fm_provider_response(result.envelope())
+
+
+def _safe_knowledge_title(text: str) -> str:
+    """Keep registered capability IDs (e.g. iron.access) that look like domains.
+
+    The legacy classifier contract requires FM_NEEDS IDs copied from these titles;
+    only exact registered IDs survive, everything else is still minimized.
+    """
+    kept: list[str] = []
+
+    def hold(match: re.Match[str]) -> str:
+        kept.append(match.group(0))
+        return f"FMCAPID{len(kept) - 1}X"
+
+    held = _CAP_ID.sub(hold, text)
+    safe = _safe_text(held)
+    for index, key in enumerate(kept):
+        safe = safe.replace(f"FMCAPID{index}X", key)
+    return safe
+
+
+_CAP_ID = re.compile(
+    r"(?<![\w.])(?:"
+    + "|".join(re.escape(k) for k in sorted(CAP_BY_KEY, key=len, reverse=True))
+    + r")(?![\w-])"
+)
