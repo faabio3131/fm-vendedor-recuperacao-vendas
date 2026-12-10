@@ -953,3 +953,15 @@ no runtime sem repetir diagnóstico pago aprovado; seguir F06/F07, chats
 dos quatro sites e WhatsApp dedicado com destinatário autorizado.
 Nenhum merge, deploy, chamada paga ou alteração de servidor neste bloco.
 F09 independente ao final; Gemini e Gate 0 de release continuam pendentes.
+
+### Checkpoint CI #650 — 10/12/2026
+
+[CI #650](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/48470147762)
+no SHA `0dcd7c91985eac1600b19e13e2a70020fcb69d06`: Web PASS; Ruff E501 em tests/test_web_chat.py:206
+(102/100 caracteres). Mypy, Pytest e E2E não executados nessa CI.
+Auditoria #59, NPM #61 e contrato Contabo #118 PASS. Corrigida somente
+a quebra de linha do decorador parametrizado, sem alterar asserções.
+Em worktree isolada no Windows, Ruff 0.16.1 check e format (226 arquivos),
+32 testes direcionados de OpenAI/configuração e mypy (138 fontes) PASS,
+processo com saída 0. Não confundir com CI oficial ou teste real no VPS.
+Nova CI integral obrigatória; manter Gate 0 NO-GO, sem merge/deploy.

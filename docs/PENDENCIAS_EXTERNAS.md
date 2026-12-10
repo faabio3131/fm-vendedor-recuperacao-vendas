@@ -213,3 +213,7 @@ OpenAI institucional temporário; diagnóstico OpenAI real já aprovado,
 novo modo exige CI e homologação isolada, orçamento e egress governados.
 Não atribuir certificação ao Gemini. Ver matriz PR4 para gates de canais,
 certificação independente e autorização específica de release.
+
+CI #650: falha apenas no lint do teste Web; correção de formatação e
+32 testes direcionados/mypy aprovados no Windows. CI oficial do novo SHA,
+homologação real e gates de release ainda necessários. Sem mudança no VPS.

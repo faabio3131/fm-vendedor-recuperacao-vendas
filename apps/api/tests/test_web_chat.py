@@ -203,7 +203,9 @@ def test_mixed_fm_web_catalog_lists_prices_and_closes_without_invalid_model(
     ) == [("bot", None)]
 
 
-@pytest.mark.parametrize("provider_flag", ["ai_openai_fallback_enabled", "ai_openai_primary_enabled"])
+@pytest.mark.parametrize(
+    "provider_flag", ["ai_openai_fallback_enabled", "ai_openai_primary_enabled"]
+)
 def test_four_official_sites_keep_their_knowledge_and_reserve_scope(
     s: WebChatSetup, provider_flag: str
 ) -> None:

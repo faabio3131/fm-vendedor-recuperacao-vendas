@@ -256,3 +256,10 @@ configuração, escopo e pendências. Nova CI obrigatória antes da troca
 isolada de API/Worker. Preservar Web, banco e homologação local dos quatro
 sites, não repetir diagnóstico pago. Gemini real pendente; certificar
 contingência OpenAI, canais e F09. Gate 0 NO-GO, sem merge ou produção.
+
+### Checkpoint CI #650 — 10/12/2026
+
+CI #650 no SHA 0dcd7c9 falhou exclusivamente no lint E501 do teste Web.
+Demais três workflows PASS. Formatação corrigida; Ruff local (226 arquivos),
+32 testes OpenAI/configuração e mypy (138 fontes) PASS. Ver matriz PR4.
+Nova CI obrigatória antes de ativar o modo OpenAI institucional no laboratório.
