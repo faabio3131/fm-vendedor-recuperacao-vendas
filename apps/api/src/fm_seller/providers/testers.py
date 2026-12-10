@@ -101,10 +101,54 @@ class MetaConnectionTester:
         return TestResult(True, f"Conectado a {ch.label}: {shown}.")
 
 
+_AI_OUTCOMES = {
+    "http_401": "A OpenAI recusou a chave (401). Confira se copiou a chave inteira.",
+    "http_403": "A OpenAI negou acesso (403). Confira as permissões da chave e do projeto.",
+    "http_404": "A OpenAI não encontrou o modelo (404). Confira o campo Modelo.",
+    "http_429": "A OpenAI recusou por limite ou falta de crédito (429). Confira o saldo.",
+    "http_402": "A OpenAI recusou por falta de pagamento (402). Confira o saldo.",
+    "timeout": "A OpenAI não respondeu a tempo. Tente de novo.",
+    "network": "Não foi possível falar com a OpenAI agora. Tente de novo.",
+}
+
+
+class AiKeyTester:
+    """Real check of the panel AI key (one tiny OpenAI call); others go to the fallback."""
+
+    def __init__(self, settings: Settings, fallback: ConnectionTester) -> None:
+        self._settings = settings
+        self._fallback = fallback
+
+    def test(self, provider: Provider, config: dict[str, str]) -> TestResult:
+        if provider.key != "ai_model":
+            return self._fallback.test(provider, config)
+        from fm_seller.ai.tenant_ai import build_openai, is_openai, openai_model_name
+
+        if not config.get("api_key"):
+            return TestResult(False, "Falta a chave de API.")
+        if not is_openai(config.get("provider_name", "")):
+            return TestResult(
+                False,
+                "Por enquanto só a OpenAI tem verificação automática. "
+                "Escreva OpenAI no campo Provedor do modelo.",
+            )
+        model = build_openai(config, self._settings)
+        if model is None:
+            return TestResult(False, "Chave ou modelo inválido.")
+        ok, outcome = model.check()
+        name = openai_model_name(config, self._settings)
+        if ok:
+            return TestResult(True, f"Conectado à OpenAI (modelo {name}).")
+        return TestResult(
+            False, _AI_OUTCOMES.get(outcome, f"A OpenAI não confirmou a conexão ({outcome}).")
+        )
+
+
 def build_tester(settings: Settings) -> ConnectionTester:
-    base: ConnectionTester = (
-        SimulatedTester() if settings.env in ("dev", "test") else UnavailableTester()
-    )
+    simulated = settings.env in ("dev", "test")
+    base: ConnectionTester = SimulatedTester() if simulated else UnavailableTester()
+    if not simulated:
+        base = AiKeyTester(settings, base)
     if settings.whatsapp_live and settings.env != "test":
         from fm_seller.channels.meta_api import MetaClient
 

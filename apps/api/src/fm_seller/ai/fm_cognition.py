@@ -473,7 +473,18 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
     )
 
 
-def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
+OUTAGE_FIRST = (
+    "Tive uma instabilidade técnica e não consegui responder agora. "
+    "Pode me mandar sua pergunta de novo daqui a alguns minutos?"
+)
+OUTAGE_SECOND = (
+    "A instabilidade continua, desculpe. Se preferir, escreva atendimento humano "
+    "que a equipe da FM continua com você."
+)
+_OUTAGE = frozenset(("provider_error", "model_failure", "model_unavailable"))
+
+
+def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) -> GovernedResult:
     # Never reuse a rejected proposal or authorize any action from a failure.
     # Keep only confirmed context; avoid repeating the same generic question.
     mentioned = portfolio.mentioned(" ".join(turn.inbound_texts))
@@ -510,6 +521,11 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult:
         if turn.prior_bot_delivered and turn.previous_bot in (first + limit, second + limit):
             text = second
         text += limit
+    if outage:
+        # Be honest about a provider outage instead of asking an empty question.
+        # Confirmed context stays in memory; the outage text claims no capability.
+        repeated = turn.prior_bot_delivered and turn.previous_bot in (OUTAGE_FIRST, OUTAGE_SECOND)
+        text = OUTAGE_SECOND if repeated else OUTAGE_FIRST
     return _govern(
         turn,
         memory,
@@ -635,7 +651,9 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     except ValueError:
         return FmCognitionResult(_fallback(turn, memory), 0, 0, 0, True, ("context_limit",))
     if not isinstance(model, FmCognitiveModel) or model.available is not True:
-        return FmCognitionResult(_fallback(turn, memory), 0, 0, 0, True, ("model_unavailable",))
+        return FmCognitionResult(
+            _fallback(turn, memory, outage=True), 0, 0, 0, True, ("model_unavailable",)
+        )
     for _ in range(MAX_MODEL_ATTEMPTS):
         attempts += 1
         try:
@@ -705,8 +723,9 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     # Do not turn rejected semantic proposals or malformed contexts into a
     # commercial answer. Only a pure provider failure may use exact pricing.
     price = _outage_price(turn, memory) if violations == ["provider_error"] else None
+    outage = bool(violations) and violations[-1] in _OUTAGE
     return FmCognitionResult(
-        price if price is not None else _fallback(turn, memory),
+        price if price is not None else _fallback(turn, memory, outage=outage),
         attempts,
         tokens_in,
         tokens_out,

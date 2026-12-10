@@ -48,6 +48,12 @@ def test_outbox_sends_only_last_trial_message_across_two_claimed(
             (tenant_id, conv, f"Mensagem {item}"),
         )
         ids.append(rows[0][0])
+    # The session DB is shared: older queued rows of other tests must not take the 2 claims.
+    env.sql(
+        "UPDATE messages SET status='failed' WHERE direction='out' AND status='queued' "
+        "AND tenant_id<>%s",
+        (tenant_id,),
+    )
     sender = SimulatedSender()
     result = flush_outbox(db, env.box, sender, now=NOW, limit=2)
     assert (result.sent, result.failed) == (1, 1)

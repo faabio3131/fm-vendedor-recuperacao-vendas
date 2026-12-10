@@ -965,3 +965,33 @@ Em worktree isolada no Windows, Ruff 0.16.1 check e format (226 arquivos),
 32 testes direcionados de OpenAI/configuração e mypy (138 fontes) PASS,
 processo com saída 0. Não confundir com CI oficial ou teste real no VPS.
 Nova CI integral obrigatória; manter Gate 0 NO-GO, sem merge/deploy.
+
+### Chave OpenAI do painel na V2 da FM — decisão do Diretor (10/12/2026)
+
+Contexto: produção `2408547` (V2 padrão no WhatsApp da FM) respondeu a
+contingência interna ("Não consegui confirmar esse detalhe…"), indício de
+provedor indisponível (Gemini sem crédito; `FM_AI_OPENAI_*` não comprovado
+no servidor). O Diretor salvou a chave OpenAI no cadastro "Modelo de IA
+próprio" (`ai_model`) e, em 10/12, aprovou que a AnaClara use esse cadastro.
+**Substitui**, apenas para o tenant institucional da FM, a regra de
+09/12 que mantinha `ai_model` separado de `FM_AI_OPENAI_*`.
+
+Configuração vigente nesta candidata (PR #176, SHA de referência
+`a75856aab81bf8ce00ee0a30b9cac4a7c23658c0` + este checkpoint documental):
+- Turno V2 do WhatsApp da FM: chave do painel primeiro (provedor contendo
+  "OpenAI"/"GPT"); modelo da plataforma como reserva só em `provider_error`.
+  Outros tenants, web, áudio e o caminho legado inalterados.
+- Modelo: campo opcional "Modelo" do painel, senão `FM_AI_OPENAI_MODEL`,
+  senão `gpt-6-luna` (aprovado em chamada real de 10/12, seção acima).
+- "Testar conexão" de `ai_model`: uma chamada real mínima à OpenAI; só marca
+  "conectada" com HTTP 200 e contrato válido; mensagens por status
+  (401/402/403/404/429/timeout/rede). Chave apenas no cabeçalho, nunca em log.
+- Falha de provedor na V2: mensagem honesta de instabilidade; na repetição,
+  oferece atendimento humano. Memória confirmada preservada.
+
+Evidência: Ruff, format, mypy e Pytest integral locais PASS; testes novos em
+`tests/test_tenant_ai.py` (sintéticos, MockTransport). Limitações: chamada
+real em produção e leitura da chave pelo worker no VPS não comprovadas.
+Pendências: CI dos quatro workflows no HEAD; após aprovação do Diretor,
+merge e promoção; então "Testar conexão" no painel e uma pergunta real no
+WhatsApp da FM. Próxima ação: aguardar CI e a decisão de merge/promoção.

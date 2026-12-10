@@ -30,6 +30,7 @@ from fm_seller.config import Settings
 from fm_seller.db import Database
 from fm_seller.providers.catalog import PROVIDERS
 from fm_seller.providers.testers import (
+    AiKeyTester,
     MetaConnectionTester,
     SimulatedTester,
     UnavailableTester,
@@ -380,7 +381,9 @@ def test_real_adapters_are_never_selected_in_test_and_only_when_live() -> None:
     assert isinstance(dev, SimulatedTemplateGateway) and dev.auto_approve
 
     assert isinstance(build_tester(_settings("test", True)), SimulatedTester)
-    assert isinstance(build_tester(_settings("staging", False)), UnavailableTester)
+    staging = build_tester(_settings("staging", False))
+    assert isinstance(staging, AiKeyTester)
+    assert isinstance(staging._fallback, UnavailableTester)
     assert isinstance(build_tester(_settings("prod", True)), MetaConnectionTester)
 
 

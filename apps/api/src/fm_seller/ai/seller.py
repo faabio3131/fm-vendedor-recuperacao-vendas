@@ -33,6 +33,7 @@ from fm_seller.ai.fm_operational import (
 )
 from fm_seller.ai.model import AiContext, AiModel, AiReply, InstitutionalPrimaryAiModel, OfferView
 from fm_seller.ai.sales_quality import fm_consultative_reply, needs_contextual_answer
+from fm_seller.ai.tenant_ai import PanelKeyFirstModel, saved_openai
 from fm_seller.channels.manual_attendance import resume_expired
 from fm_seller.channels.outbound import HANDOFF_MESSAGE, enqueue_photo, enqueue_text
 from fm_seller.channels.pilot_greeting import (
@@ -1192,9 +1193,10 @@ def _handle_conversation(
     )
     if v2_scope:
         assert pilot_settings is not None
+        panel = saved_openai(conn, box, tenant_id, pilot_settings)
         return handle_fm_turn(
             conn,
-            model,
+            PanelKeyFirstModel(panel, model) if panel is not None else model,
             pilot_settings,
             tenant_id,
             conv_id,
