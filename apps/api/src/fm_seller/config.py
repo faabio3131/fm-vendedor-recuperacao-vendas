@@ -140,8 +140,11 @@ class Settings(BaseSettings):
     # Explicit single-contact recovery test; no marketing for other customers.
     pilot_recovery_enabled: bool = False
 
-    # Separate activation gate. Construction/merge never enables FM v2.
+    # Separate activation gate for the full v2 (WhatsApp and the institutional web chat).
     institutional_cognition_v2_enabled: bool = False
+    # Owner decision 10/12/2026: v2 is the default on the FM institutional WhatsApp only.
+    # FM_INSTITUTIONAL_COGNITION_V2_WHATSAPP=false is the server-side kill switch.
+    institutional_cognition_v2_whatsapp: bool = True
 
     # Captura de eventos reais de checkout para conferir o formato (docs/OPERACAO.md). Desligada por
     # padrão; guarda o corpo cifrado, sem segredos, e apaga sozinha depois do prazo.

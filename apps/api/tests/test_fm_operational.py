@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from psycopg import IntegrityError
 
 from fm_seller.ai import fm_operational, usage
-from fm_seller.ai.fm_operational import institutional_scope
+from fm_seller.ai.fm_operational import institutional_scope, institutional_tenant
 from fm_seller.ai.model import AiModel, AiReply, SimulatedAiModel
 from fm_seller.ai.seller import _handle_conversation, run_ai_replies
 from fm_seller.api.app import create_app
@@ -763,3 +763,18 @@ def test_explicit_web_v2_requires_activation_and_correlates_response(s: Setup) -
         assert response.json()["protocol"] == "fm-web-v2"
         assert response.json()["request_id"] == body["request_id"]
         assert response.json()["reply_id"]
+
+
+def test_v2_is_default_on_fm_whatsapp_only_with_server_kill_switch() -> None:
+    tenant = uuid.uuid4()
+    base = Settings()
+    assert base.institutional_cognition_v2_whatsapp is True
+    assert base.institutional_cognition_v2_enabled is False
+    cfg = base.model_copy(update={"pilot_greeting_tenant_id": str(tenant)})
+    assert institutional_scope(cfg, tenant, "whatsapp")
+    assert not institutional_scope(cfg, uuid.uuid4(), "whatsapp")
+    assert not institutional_scope(cfg, tenant, "web")
+    assert institutional_tenant(cfg) is None  # web/worker exclusion stays explicit
+    off = cfg.model_copy(update={"institutional_cognition_v2_whatsapp": False})
+    assert not institutional_scope(off, tenant, "whatsapp")
+    assert not institutional_scope(base, tenant, "whatsapp")  # no canonical tenant
