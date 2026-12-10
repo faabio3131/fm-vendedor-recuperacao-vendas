@@ -142,3 +142,13 @@ def test_whatsapp_turn_uses_the_saved_panel_key(s: Setup, monkeypatch: pytest.Mo
 @pytest.fixture
 def s(env: Any, db: Any) -> Setup:
     return Setup(env, db)
+
+
+def test_prompt_asks_for_short_whatsapp_replies_without_generic_hedges() -> None:
+    from fm_seller.ai.fm_cognition import FM_SYSTEM_RULES
+    from fm_seller.ai.fm_knowledge import format_capability_matrix
+
+    assert "2 a 3 frases curtas" in FM_SYSTEM_RULES
+    assert "conforme a versão liberada" in FM_SYSTEM_RULES  # named as forbidden filler
+    matrix = format_capability_matrix()
+    assert "| DISPONÍVEL |" in matrix and "CONFORME CONFIGURAÇÃO" not in matrix
