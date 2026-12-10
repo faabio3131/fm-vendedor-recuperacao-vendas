@@ -263,3 +263,14 @@ CI #650 no SHA 0dcd7c9 falhou exclusivamente no lint E501 do teste Web.
 Demais três workflows PASS. Formatação corrigida; Ruff local (226 arquivos),
 32 testes OpenAI/configuração e mypy (138 fontes) PASS. Ver matriz PR4.
 Nova CI obrigatória antes de ativar o modo OpenAI institucional no laboratório.
+
+### Chave de IA do painel para a AnaClara (10/12/2026)
+
+Decisão do Diretor: a AnaClara da FM (cognição v2 no WhatsApp) usa a chave da OpenAI
+salva no painel em "Modelo de IA próprio" (`connections.provider='ai_model'`), sem
+variável no servidor. Ordem: chave do painel primeiro, modelo da plataforma como reserva
+em falha de provedor. Modelo padrão `gpt-6-luna` (campo opcional "Modelo" no painel).
+"Testar conexão" desse item faz uma chamada real mínima à OpenAI; só marca "conectada" com
+HTTP 200 e resposta válida. Falha de provedor gera mensagem honesta de instabilidade
+(na segunda vez oferece atendimento humano) em vez da pergunta genérica. Escopo do teste:
+sintético (MockTransport); chamada real em produção ainda não comprovada.

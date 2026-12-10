@@ -144,6 +144,12 @@ PROVIDERS: tuple[Provider, ...] = (
         fields=(
             Field("provider_name", "Provedor do modelo"),
             Field("api_key", "Chave de API", secret=True),
+            Field(
+                "model",
+                "Modelo",
+                required=False,
+                help="Em branco usa o modelo padrão da plataforma para esse provedor.",
+            ),
         ),
     ),
     Provider(

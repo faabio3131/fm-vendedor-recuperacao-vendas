@@ -236,6 +236,15 @@ class OpenAIModel:
         reply = parse_reply(result.envelope())
         return replace(reply, tokens_in=result.tokens_in, tokens_out=result.tokens_out)
 
+    def check(self) -> tuple[bool, str]:
+        """One tiny real call for the panel connection test; never logs the key."""
+        result = self._request(
+            [{"role": "user", "content": 'Responda somente {"ok": true}.'}],
+            {"type": "OBJECT", "properties": {"ok": {"type": "BOOLEAN"}}, "required": ["ok"]},
+            "connection_check",
+        )
+        return result.problem is None, result.outcome
+
     def reply_fm(self, ctx: FmModelContext) -> FmProposal:
         result = self._request(
             [
