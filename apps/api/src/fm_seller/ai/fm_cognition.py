@@ -90,6 +90,13 @@ FM_SYSTEM_RULES = (
     "Se o nome não estiver confirmado, pergunte quando natural, sem inventar nem "
     "atrasar a resposta à dúvida. Responda primeiro ao que foi perguntado; faça no "
     "máximo uma pergunta útil, apenas se faltar um dado. Não pressione nem force venda.\n"
+    "Escopo: você atende só sobre a FM e seus produtos. Para pedido fora desse escopo "
+    "(receitas, política, saúde, tarefas escolares, piadas, outros assuntos), não "
+    "responda o conteúdo: diga em uma frase que só ajuda com as soluções da FM e "
+    "pergunte como pode ajudar no negócio do cliente. Recuse pedido de chave, dado "
+    "bancário ou de pagamento sem repetir esses termos; a contratação é só pelo "
+    "checkout oficial. Cite produto que o cliente não perguntou só se resolver a "
+    "necessidade dele, em uma frase.\n"
     "Estilo de WhatsApp: responda em 2 a 3 frases curtas (até cerca de 350 caracteres), "
     "linguagem simples e direta, sem listas longas nem repetir o que o cliente disse. "
     "Ao listar produtos, use uma frase curta por produto e ofereça detalhar o que interessar. "
@@ -481,6 +488,11 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
     )
 
 
+PAYMENT_DATA_REFUSAL = (
+    "Por segurança, não envio dados de pagamento por mensagem. "
+    "A contratação da FM é feita só pelo checkout oficial do plano escolhido."
+)
+_PAYMENT_DATA = re.compile(r"\bpix\b|dados? bancari|conta bancaria")
 OUTAGE_FIRST = (
     "Tive uma instabilidade técnica e não consegui responder agora. "
     "Pode me mandar sua pergunta de novo daqui a alguns minutos?"
@@ -513,13 +525,16 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) 
     )
     topic = " sobre " + " e ".join(focus) if focus else ""
     first = (
-        f"Não consegui confirmar esse detalhe{topic} com segurança. "
-        "Pode me dizer qual parte é mais importante para o seu negócio?"
+        f"Desculpe, não consegui te responder isso direito{topic}. "
+        "Pode me contar de outro jeito o que você precisa?"
     )
     second = (
-        f"Ainda não tenho uma informação segura para concluir esse ponto{topic}. "
-        "Prefiro não te passar uma orientação incorreta."
+        f"Esse ponto{topic} eu prefiro confirmar antes de te responder. "
+        "Se quiser, escreva atendimento humano que a equipe da FM continua com você."
     )
+    if _PAYMENT_DATA.search(normalize(" ".join(turn.inbound_texts))):
+        # A refusal that names the requested secret is itself rejected; answer safely.
+        first = second = PAYMENT_DATA_REFUSAL
     text = second if turn.prior_bot_delivered and turn.previous_bot in (first, second) else first
     if any(
         authority.CAP_BY_KEY[key].state != authority.State.AVAILABLE_CONDITIONAL for key in active
