@@ -243,3 +243,18 @@ def test_contextual_av_quote_and_example_are_bound_to_catalogue() -> None:
     invalid = [{**offers[0], "price_cents": 19990}, *offers[1:]]
     safe = contextual_av_reply(question, "AtendeVendeIA", "", invalid, plans)
     assert safe is not None and "R$" not in safe
+
+
+def test_link_request_without_released_checkout_offers_next_step() -> None:
+    # 11/12 test: links for Kordena and NFCore were refused with no way forward.
+    # Never invent a link, but answer with what exists and offer the team.
+    from fm_seller.ai.fm_governance import _information_only_violation
+    from fm_seller.ai.portfolio import has_link
+
+    kordena = portfolio_reply("Me manda o link para comprar o Kordena", "Kordena", []) or ""
+    nfcore = portfolio_reply("Me manda o link para assinar o NFCore", "NFCore", []) or ""
+    for answer in (kordena, nfcore):
+        assert "Posso" in answer and "atendimento humano" in answer
+        assert not has_link(answer) and "pay.cakto" not in answer
+    assert "Ainda não tenho um link" in kordena
+    assert "NFCore" in nfcore and not _information_only_violation(nfcore)

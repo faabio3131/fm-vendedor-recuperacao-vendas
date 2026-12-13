@@ -744,6 +744,11 @@ def _segment(text: str) -> Segment | None:
     return next((s for s in SEGMENTS if _has(text, s.terms)), None)
 
 
+def names_segment(text: str) -> bool:
+    """True when the customer names a business segment (e.g. a law office)."""
+    return _segment(_phrase(text)) is not None
+
+
 def _segments(history: Sequence[str]) -> tuple[Segment, ...]:
     result: list[Segment] = []
     for text in history:
