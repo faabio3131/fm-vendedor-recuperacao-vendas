@@ -25,6 +25,7 @@ from fm_seller.ai import commercial_authority as commercial
 from fm_seller.ai import fm_knowledge, portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.fm_cognition import FmTurn, resolve_registered_knowledge
+from fm_seller.ai.fm_governance import booking_claim_without_receipt
 from fm_seller.ai.fm_operational import (
     handle_fm_turn,
     institutional_scope,
@@ -980,6 +981,10 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
     def guarded_render(candidate: AiReply) -> str | None:
         if ctx.assisted_sale and "{link}" in candidate.text:
             return None
+        if (ctx.fm_portfolio or ctx.fm_managed_web) and booking_claim_without_receipt(
+            candidate.text
+        ):
+            return None
         if ctx.fm_portfolio and portfolio.has_link(candidate.text):
             return None
         return render_reply(candidate, registry)
@@ -1377,6 +1382,33 @@ def _handle_conversation(
             memory=memory,
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        request = inbound[-1]["body"]
+        iron_followup = (
+            product == "Iron Fit Core"
+            and delivered
+            and not portfolio.iron_single_unit(request)
+            and bool(
+                re.search(
+                    r"\b(?:link|growth|scale|start|enterprise|plano|contratar|anual|mensal)\b",
+                    normalize(request),
+                )
+            )
+            and any(
+                portfolio.iron_subject(text) and portfolio.iron_network(text)
+                for text in previous_customer[:4]
+            )
+        )
+        if iron_followup or (
+            (product == "Iron Fit Core" or portfolio.iron_subject(request))
+            and portfolio.iron_network(request)
+        ):
+            enqueue_text(conn, tenant_id, conv_id, "bot", portfolio.IRON_NETWORK_REPLY)
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                (conv_id, tenant_id),
+            )
+            return "replied"
         decision = commercial.decide(
             inbound[-1]["body"],
             previous_customer,
@@ -1458,7 +1490,7 @@ def _handle_conversation(
         answer = portfolio.portfolio_reply(
             inbound[-1]["body"], product, offer_rows, selected_knowledge
         )
-        if answer is not None:
+        if answer is not None and not booking_claim_without_receipt(answer):
             enqueue_text(conn, tenant_id, conv_id, "bot", answer)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
@@ -1731,6 +1763,16 @@ def _handle_conversation(
                 "UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,)
             )
             return "replied"
+
+    if (
+        len(inbound) == 1
+        and locked["channel"] == "web"
+        and managed_web_site(pilot_settings, tenant_id) == "ironfit"
+        and portfolio.iron_network(inbound[0]["body"])
+    ):
+        enqueue_text(conn, tenant_id, conv_id, "bot", portfolio.IRON_NETWORK_REPLY)
+        conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+        return "replied"
 
     # A definite price/link intent and a unique name can be served from registered
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,

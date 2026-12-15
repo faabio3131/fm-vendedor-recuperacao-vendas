@@ -5,6 +5,15 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Retomada do Core FM — 15/12/2026
+
+Para a candidata de pré-vendas por segmento, confirmação de agenda e redes Iron
+Fit, usar o [checkpoint da matriz](ANACLARA_CERTIFICATION_PR4.md#checkpoint-de-pré-vendas-fm--15122026).
+A base efetivamente avaliada para esse bloco é `63b8c851`. Os resultados
+sintéticos não medem a redação espontânea do provedor real ou certificam
+release. A #178 de preço anual/link no Web legado continua uma frente separada.
+Não promover, ativar agenda, mudar cadastro ou abrir vendas a partir desta nota.
+
 ## Retomada prioritária — 09/12/2026
 
 **AnaClara institucional V1 — PR4, Gate 0 NO-GO.** Ler primeiro as regras
