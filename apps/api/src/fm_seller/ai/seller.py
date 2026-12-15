@@ -1411,13 +1411,13 @@ def _handle_conversation(
                 and portfolio.iron_network(request)
             )
         ):
-            reply = (
+            iron_scope_reply = (
                 "Entendi que o orçamento é para uma unidade. Antes de enviar um link, "
                 "a equipe da FM pode validar o plano para essa unidade."
                 if scoped_checkout
                 else portfolio.IRON_NETWORK_REPLY
             )
-            enqueue_text(conn, tenant_id, conv_id, "bot", reply)
+            enqueue_text(conn, tenant_id, conv_id, "bot", iron_scope_reply)
             conn.execute(
                 "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
                 "last_message_at=now() WHERE id=%s AND tenant_id=%s",
