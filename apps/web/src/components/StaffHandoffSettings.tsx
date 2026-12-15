@@ -1,0 +1,96 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+const ENDPOINT = "/v1/connections/staff-handoff";
+type AlertSettings = {
+  enabled: boolean;
+  masked_phone: string | null;
+  window_open: boolean;
+};
+
+export function StaffHandoffSettings() {
+  const [settings, setSettings] = useState<AlertSettings | null>(null);
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const digits = phone.trim().replace(/[+ ()-]/g, "");
+  const numberValid = /^\+?[\d ()-]+$/.test(phone.trim()) && /^[1-9]\d{9,14}$/.test(digits);
+
+  useEffect(() => {
+    let active = true;
+    api<AlertSettings>(ENDPOINT).then((value) => {
+      if (active) setSettings(value);
+    }).catch(() => {
+      if (active) setFeedback({ error: true, text: "Não foi possível consultar os avisos. Reabra a área restrita para tentar novamente." });
+    });
+    if (window.location.hash === "#avisos-atendimento") {
+      document.getElementById("avisos-atendimento")?.scrollIntoView();
+    }
+    return () => { active = false; };
+  }, []);
+
+  async function save(remove: boolean) {
+    if (busy || !settings || (!remove && (!numberValid || !consent))) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      setSettings(await api<AlertSettings>(ENDPOINT, {
+        method: "PUT",
+        body: JSON.stringify({
+          phone: remove ? null : `+${digits}`,
+          consent_confirmed: !remove && consent,
+        }),
+      }));
+      setPhone("");
+      setConsent(false);
+      setFeedback({
+        error: false,
+        text: remove ? "Avisos desativados." : "Número salvo. Nenhuma mensagem foi enviada ao salvar.",
+      });
+    } catch (err: unknown) {
+      setFeedback({ error: true, text: err instanceof Error ? err.message : "Não foi possível salvar os avisos." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card" id="avisos-atendimento" aria-labelledby="staff-handoff-title">
+      <h2 id="staff-handoff-title">Avisos de atendimento humano</h2>
+      <p>Quando alguém pedir uma pessoa, a equipe pode receber no WhatsApp um aviso com link para a fila. O aviso não inclui o nome, o telefone nem a conversa do cliente.</p>
+      <p className="muted">Antes de salvar, peça ao responsável que envie “atendimento humano” ao WhatsApp da empresa e confirme que esse contato interno está em atendimento humano. A entrega depende de um canal de envio habilitado e de uma janela de resposta válida.</p>
+      {settings?.enabled && (
+        <p>
+          <strong>Destino: {settings.masked_phone ?? "número cadastrado"}</strong>{" "}
+          <span className="muted">{settings.window_open ? "Janela de resposta aberta." : "Janela de resposta fechada: o WhatsApp do responsável precisa enviar uma mensagem à empresa para reabri-la."}</span>
+        </p>
+      )}
+      {settings && !settings.enabled && <p className="muted">Avisos desativados.</p>}
+      {settings?.enabled && <p className="muted">Desativar bloqueia avisos ainda não despachados. Envios já iniciados não podem ser recolhidos.</p>}
+      {!settings && !feedback && <p role="status">Carregando ajustes de aviso…</p>}
+      <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
+        <label>
+          WhatsApp do responsável
+          <input type="tel" inputMode="tel" autoComplete="off" maxLength={24} value={phone}
+            placeholder="+55 (DD) número" disabled={busy || !settings}
+            onChange={(event) => setPhone(event.target.value)} />
+        </label>
+        <label className="row">
+          <input type="checkbox" checked={consent} disabled={busy || !settings}
+            onChange={(event) => setConsent(event.target.checked)} />
+          Confirmo que este número é interno e que a pessoa autorizou receber avisos.
+        </label>
+        <div className="row">
+          <button className="primary" disabled={busy || !settings || !numberValid || !consent}>Salvar número</button>
+          {settings?.enabled && <button type="button" disabled={busy} onClick={() => void save(true)}>Desativar avisos</button>}
+          <Link href="/inbox">Abrir fila de conversas</Link>
+        </div>
+      </form>
+      {feedback && <p role={feedback.error ? "alert" : "status"} className={`alert ${feedback.error ? "bad" : "ok"}`}>{feedback.text}</p>}
+    </section>
+  );
+}

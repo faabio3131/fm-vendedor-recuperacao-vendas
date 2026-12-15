@@ -398,15 +398,22 @@ def test_fallback_counts_failed_attempts_and_never_transfers(s: Setup) -> None:
     assert s.projection()["pending_action"] is None
 
 
-def test_explicit_human_is_independent_of_model(s: Setup) -> None:
+@pytest.mark.parametrize(
+    "message",
+    ["Quero falar com um atendente", "Sim atendimento humano", "Sim, atendimento humano!"],
+)
+def test_explicit_human_is_independent_of_model(s: Setup, message: str) -> None:
     model = SimulatedAiModel()
-    s.incoming("Quero falar com um atendente")
+    s.incoming(message)
     assert s.process(model) == "handoffs"
     assert not model.calls and s.used()["calls"] == 0
     assert s.env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (s.conv,)) == [
         ("human", "pediu_atendente")
     ]
     assert len(s.replies()) == 1
+    s.incoming("Ainda posso ver os planos?")
+    assert s.process(model) == "ignored"
+    assert not model.calls and len(s.replies()) == 1
 
 
 def test_later_refusal_does_not_transfer(s: Setup) -> None:

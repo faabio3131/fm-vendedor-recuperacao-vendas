@@ -47,6 +47,7 @@ from fm_seller.channels.pilot_greeting import (
     pilot_contact,
 )
 from fm_seller.channels.social import identity_of
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name, first_name
 from fm_seller.db import Conn, Database
@@ -81,7 +82,20 @@ _HUMAN_COMMAND = re.compile(
     r"(?:passar|passe|passa|transferir|transfira|transfere|encaminhar|encaminhe|"
     r"chamar|chame) (?:(?:para|pra|com) )?)" + _HUMAN_TARGET + r"\b"
 )
-_HUMAN_SHORT = re.compile(r"^(?:atendimento humano|" + _HUMAN_TARGET + r")(?: por favor)?$")
+# A short confirmation still has to name human assistance. A bare "sim",
+# product questions and refusals must never turn into a transfer.
+_HUMAN_SHORT = re.compile(
+    r"^(?:(?:sim|pode ser|por favor) )*"
+    r"(?:(?:(?:quero|preciso de|gostaria de|prefiro) )?"
+    r"(?:atendimento humano|atendimento com "
+    + _HUMAN_TARGET
+    + r")|"
+    + _HUMAN_TARGET
+    + r"|(?:pode|podem) me colocar com "
+    + _HUMAN_TARGET
+    + r")"
+    r"(?: por favor)?$"
+)
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
 KORDENA_PERIOD_QUESTION = "Qual periodicidade do Kordena você prefere: mensal ou anual?"
 _KORDENA_PERIOD_QUESTION_NORM = normalize(KORDENA_PERIOD_QUESTION).strip("?!., ")
@@ -1225,6 +1239,8 @@ def _handle_conversation(
         for r in inbound
     ):
         _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)
+        if pilot_settings is not None:
+            enqueue_staff_handoff(conn, pilot_settings, tenant_id, conv_id, now)
         return "handoffs"
     recent = conn.execute(
         "SELECT count(*) AS c FROM messages WHERE conversation_id = %s AND direction = 'out' "

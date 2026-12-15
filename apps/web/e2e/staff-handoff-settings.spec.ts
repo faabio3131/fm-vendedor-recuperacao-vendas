@@ -1,0 +1,54 @@
+import { expect, test } from "@playwright/test";
+import { unlockRestricted } from "./helpers";
+
+test("aviso interno: link protegido, consentimento, máscara e desativação", async ({ page }) => {
+  const mockedPhone = "+12025550123"; // NANP test number (fictional range).
+  const writes: { phone: string | null; consent_confirmed: boolean }[] = [];
+  let configured = false;
+  await page.route("**/v1/connections/staff-handoff", async (route) => {
+    if (route.request().method() === "PUT") {
+      const body = route.request().postDataJSON() as (typeof writes)[number];
+      writes.push(body);
+      configured = body.phone !== null;
+    }
+    await route.fulfill({
+      json: {
+        enabled: configured,
+        masked_phone: configured ? "•••• 0123" : null,
+        window_open: false,
+      },
+    });
+  });
+
+  await page.goto("/login");
+  await page.getByLabel("Login de desenvolvimento (e-mail)").fill("demo@example.test");
+  await page.getByRole("button", { name: "Entrar (simulado)" }).click();
+  await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Principal" }).getByRole("link", { name: "Conversas" }).click();
+  const configLink = page.getByRole("link", { name: "Configurar avisos de atendimento" });
+  await expect(configLink).toHaveAttribute("href", "/connections#avisos-atendimento");
+  await configLink.click();
+  await expect(page.getByLabel("WhatsApp do responsável")).toHaveCount(0);
+  await unlockRestricted(page);
+
+  const card = page.getByRole("region", { name: "Avisos de atendimento humano" });
+  const save = card.getByRole("button", { name: "Salvar número" });
+  const field = card.getByLabel("WhatsApp do responsável");
+  await field.fill(mockedPhone);
+  await expect(save).toBeDisabled();
+  await card.getByRole("checkbox").check();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(card.getByRole("status")).toContainText("Nenhuma mensagem foi enviada");
+  await expect(card.getByText("Destino: •••• 0123")).toBeVisible();
+  await expect(card.getByText(/Janela de resposta fechada/)).toBeVisible();
+  await expect(field).toHaveValue("");
+  await expect(card.getByRole("link", { name: "Abrir fila de conversas" })).toHaveAttribute("href", "/inbox");
+
+  await card.getByRole("button", { name: "Desativar avisos" }).click();
+  await expect(card.getByRole("status")).toContainText("Avisos desativados.");
+  expect(writes).toEqual([
+    { phone: mockedPhone, consent_confirmed: true },
+    { phone: null, consent_confirmed: false },
+  ]);
+});
