@@ -19,6 +19,7 @@ from fm_seller.ai.fm_cognition import (
     FmTurn,
     first_contact_greeting,
     introduce_first_contact,
+    resolve_beauty_discovery,
     resolve_catalogue_price,
     resolve_iron_tier,
     resolve_registered_knowledge,
@@ -479,6 +480,10 @@ def handle_fm_turn(
         local = resolve_iron_tier(turn)
         if local is not None:
             source = "iron_tier"
+    if local is None and ready:
+        local = resolve_beauty_discovery(turn)
+        if local is not None:
+            source = "sector_fit"
     if local is None and ready:
         local = resolve_registered_knowledge(turn)
         if local is not None:

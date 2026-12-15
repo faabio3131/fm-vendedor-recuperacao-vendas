@@ -630,12 +630,44 @@ def _unexecuted_action(text: str, action: str) -> bool:
     return False
 
 
+_BOOKING_NOUN = r"(?:agendamentos?|reservas?|horarios?|consultas?|visitas?|atendimentos?)"
+_BOOKING_STATE = r"(?:confirmad[oa]s?|agendad[oa]s?|reservad[oa]s?|remarcad[oa]s?|cancelad[oa]s?)"
+_BOOKING_WITHOUT_RECEIPT = re.compile(
+    rf"\b{_BOOKING_NOUN} (?:ja )?(?:nao )?"
+    rf"(?:(?:esta|estao|foi|foram|ficou|ficaram|segue|seguem|encontra se) (?:ja )?)?"
+    rf"{_BOOKING_STATE}\b|"
+    rf"\b{_BOOKING_NOUN} (?:d[aeo]s?|para) [a-z0-9]+(?: [a-z0-9]+){{0,5}} "
+    rf"(?:esta|estao|foi|foram|ficou|ficaram) (?:ja )?{_BOOKING_STATE}\b|"
+    rf"\b{_BOOKING_STATE} (?:seu|sua|o|a|os|as) {_BOOKING_NOUN}\b|"
+    rf"\b(?:confirmei|confirmamos|reagendei|reagendamos|remarquei|remarcamos|cancelei|cancelamos)"
+    rf" (?:seu|sua|o|a|os|as) {_BOOKING_NOUN}\b"
+)
+_BOOKING_DENIAL = re.compile(r"\b(?:nenhum|nenhuma|sem|nao|ainda nao) (?:(?:o|a|seu|sua|houve) )*$")
+
+
+def booking_claim_without_receipt(text: str) -> bool:
+    """Institutional FM prose has no authority to settle a booking."""
+    for clause in _claim_clauses(text):
+        for claim in _BOOKING_WITHOUT_RECEIPT.finditer(clause):
+            prefix = clause[: claim.start()].rsplit(",", 1)[-1]
+            if (
+                "nao" in claim[0].split()
+                or _BOOKING_DENIAL.search(prefix)
+                or re.search(r"\b(?:se|caso) (?:(?:o|a|seu|sua) )*$", prefix)
+            ):
+                continue
+            return True
+    return False
+
+
 def commercial_content_violation(text: str, *, faq_question: bool = False) -> str | None:
     """Shared FM projection/output hygiene; catalogue renderers remain authoritative."""
     canonical = unicodedata.normalize("NFKC", text).replace("\u3002", ".").replace("\uff61", ".")
     if any(unicodedata.category(c) in {"Cf", "Cc"} and c not in "\n\t" for c in canonical):
         return "hidden_characters"
     norm = _phrase(canonical)
+    if not faq_question and booking_claim_without_receipt(canonical):
+        return "unsupported_promise"
     if portfolio.has_link(canonical) or _LINK.search(canonical) or _PIX.search(norm):
         return "untrusted_link_or_pix"
     if (
@@ -771,6 +803,14 @@ def validate_and_compose(
             return _reject("current_plan_action", "Informe somente o plano solicitado.")
     latest = _phrase(inbound_texts[-1])
     current = " ".join(_phrase(m) for m in inbound_texts)
+    if (
+        products == {"Iron Fit Core"}
+        and action in {"send_checkout_link", "list_iron_plans"}
+        and portfolio.iron_network(current)
+    ):
+        return _reject(
+            "iron_network_consultation", "Redes do Iron Fit precisam de avaliação da equipe."
+        )
     consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")
     blocked = _consent_blocked(consent_current) or any(
         _INBOUND_LINK.search(unicodedata.normalize("NFKC", m)) for m in inbound_texts

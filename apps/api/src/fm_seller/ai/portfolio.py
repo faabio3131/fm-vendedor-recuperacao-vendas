@@ -292,6 +292,41 @@ def student_count(text: str) -> int | None:
     return count if 0 < count <= 100_000 else None
 
 
+IRON_NETWORK_REPLY = (
+    "Para uma rede ou mais de uma unidade, o Iron Fit Core precisa de uma avaliação da FM. "
+    "Não recomendo contratar um plano de uma unidade pelo checkout. "
+    "Se quiser continuar, escreva atendimento humano para a equipe avaliar suas unidades."
+)
+_IRON_NETWORK = re.compile(
+    r"\b(?:rede de academias|multiplas unidades|varias unidades|mais de (?:uma|1) unidade|"
+    r"(?:2|[3-9]|[1-9]\d+|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|varias|varios)"
+    r"\s+(?:unidades|filiais|academias))\b"
+)
+
+
+def iron_single_unit(text: str) -> bool:
+    return bool(re.search(r"\b(?:uma|1|unica) unidade\b", normalize(text))) and not iron_network(
+        text
+    )
+
+
+def iron_subject(text: str) -> bool:
+    products = mentioned(text)
+    return products == {"Iron Fit Core"} or (
+        not products and bool(re.search(r"\bacademias?\b", normalize(text)))
+    )
+
+
+def iron_network(text: str) -> bool:
+    """Positive multi-location evidence; do not guess based on student count."""
+    phrase = " ".join(normalize(text).split())
+    for hit in _IRON_NETWORK.finditer(phrase):
+        prefix = phrase[: hit.start()]
+        if not re.search(r"\b(?:nao (?:tenho|temos|somos)(?: uma)?|sem) $", prefix):
+            return True
+    return False
+
+
 def iron_tier_for_students(count: int) -> tuple[str, int] | None:
     """Smallest tier that covers the count; None above Enterprise (sob consulta)."""
     return next(((tier, top) for tier, top in IRON_TIER_MAX_STUDENTS if count <= top), None)

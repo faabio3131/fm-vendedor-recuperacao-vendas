@@ -5,6 +5,35 @@ PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
 Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
 migrations ou o transporte real.
 
+## Checkpoint de pré-vendas FM — 15/12/2026
+
+Candidata separada a partir de `63b8c8514023cf36e9b90090885fe999bf282b96`, sem
+interferir na #178 ou no outro repositório do AtendeVendeIA. A bateria local em
+PostgreSQL e transporte simulados encontrou resposta inicial sem produto para
+estética, promessa de agenda sem execução e indicação de plano de unidade para
+rede. O novo bloco preserva:
+
+- Apresentação do AtendeVendeIA com exemplo e uma pergunta por negócio em descoberta
+  de estética, salão e barbearia. A recomendação não afirma que a agenda está
+  integrada. Exemplos distinguem barbearia de clínica e oficina de lava-rápido;
+  resposta usa necessidades mantidas quando o cliente rejeita só a agenda. Na
+  triagem, diferenciar loja pet, alimentação, serviços e lacunas de transporte
+  ou gestão jurídica sem prometer solução fora do portfólio.
+- Texto institucional e conhecimento cadastrado não podem afirmar reserva,
+  confirmação, remarcação ou cancelamento fictícios. O Core FM não tem recibo de
+  agenda; palavras do modelo nunca criam a ação. Se a proposta for barrada,
+  orientar sobre pedidos de horário sem declarar reserva. Nenhum canal real
+  foi usado neste checkpoint.
+- Rede ou múltiplas unidades do Iron Fit Core vai para avaliação humana, sem
+  preço de unidade ou link automático. A seleção de planos para uma unidade e
+  preços por período continuam lendo o catálogo autorizado. Verificar a pergunta
+  seguinte de link no mesmo contexto, não apenas a resposta inicial.
+
+Aceite interno: executar a bateria nos dois caminhos e as regressões dos canais
+com PostgreSQL local, Ruff e mypy strict. Aprovação, CI de PR, confirmação do SHA
+em execução e homologação com contato autorizado são etapas separadas. **Gate 0
+continua NO-GO para release.**
+
 ## Estado vigente e cronograma de fechamento — 10/12/2026
 
 **Gate 0: NO-GO.** Não há autorização de merge, migrations, alteração de configuração
