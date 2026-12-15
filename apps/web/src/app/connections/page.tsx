@@ -6,6 +6,7 @@ import { ProviderCard } from "@/components/ProviderCard";
 import { EvolutionWhatsAppCard } from "@/components/EvolutionWhatsAppCard";
 import { Shell, useMe } from "@/components/Shell";
 import { RestrictedGate } from "@/components/RestrictedGate";
+import { StaffHandoffSettings } from "@/components/StaffHandoffSettings";
 import { PaymentAccountSettings } from "@/components/PaymentAccountSettings";
 import { api, type Connection, type Provider } from "@/lib/api";
 
@@ -39,6 +40,7 @@ function Connections() {
   return (
     <>
       <h1>Área restrita — integrações e recebimentos</h1>
+      {canEdit && <StaffHandoffSettings />}
       <PaymentAccountSettings />
       <p className="muted">
         Informe aqui as credenciais da sua operação. Elas ficam cifradas e não aparecem de novo depois de salvas.

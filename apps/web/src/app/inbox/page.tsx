@@ -197,6 +197,7 @@ function Detail({ id, onChange }: { id: string; onChange: () => void }) {
 }
 
 function Inbox() {
+  const me = useMe();
   const [rows, setRows] = useState<ConversationRow[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const listRequest = useRef(0);
@@ -223,6 +224,7 @@ function Inbox() {
     <>
       <h1>Conversas</h1>
       <p className="muted">Quem escreveu no WhatsApp. As que precisam de uma pessoa aparecem primeiro.</p>
+      {me.tenant.role === "owner" && <p><Link href="/connections#avisos-atendimento">Configurar avisos de atendimento</Link></p>}
       {rows && rows.length === 0 && <div className="alert">Nenhuma conversa ainda. Elas aparecem quando um cliente escreve para o seu número.</div>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 8 }}>
         {(rows ?? []).filter((r) => !r.personal_contact).map((r) => (

@@ -28,6 +28,7 @@ from fm_seller.ai.fm_cognition import (
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import connected_whatsapp_provider, window_open
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name
 from fm_seller.db import Conn
@@ -362,8 +363,9 @@ def handle_fm_turn(
         if decision.ok and decision.handoff:
             if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
                 _set_human(conn, tenant_id, conv_id, "pediu_atendente")
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
                 return "handoffs"
-            return _persist(
+            outcome = _persist(
                 conn,
                 tenant_id,
                 conv_id,
@@ -374,6 +376,9 @@ def handle_fm_turn(
                 fallback=False,
                 violations=(),
             )
+            if outcome == "handoffs":
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
+            return outcome
     if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
         return _defer(conn, tenant_id, conv_id, ids) if channel == "whatsapp" else "ignored"
     recent = conn.execute(

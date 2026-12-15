@@ -31,6 +31,7 @@ from fm_seller.channels.reply_policy import (
     window_open,
 )
 from fm_seller.channels.social import BY_CHANNEL, identity_of
+from fm_seller.channels.staff_handoff import staff_destination
 from fm_seller.db import Database
 from fm_seller.money import format_brl
 from fm_seller.provisioning import trial
@@ -87,7 +88,7 @@ def flush_outbox(
                 "AND m.created_at >= cv.last_inbound_at AND cv.last_inbound_at >= %s "
                 "ORDER BY m.created_at LIMIT %s FOR UPDATE OF m SKIP LOCKED) "
                 "RETURNING id, tenant_id, conversation_id, author, body, "
-                "outbound_kind, outbound_photo_id",
+                "outbound_kind, outbound_photo_id, staff_alert",
                 (
                     now,
                     getattr(sender, "pilot_tenant_id", None),
@@ -104,7 +105,7 @@ def flush_outbox(
                 "WHERE m.direction = 'out' AND m.status = 'queued' AND cv.channel = ANY(%s) "
                 "ORDER BY m.created_at LIMIT %s FOR UPDATE OF m SKIP LOCKED) "
                 "RETURNING id, tenant_id, conversation_id, author, body, "
-                "outbound_kind, outbound_photo_id",
+                "outbound_kind, outbound_photo_id, staff_alert",
                 (now, channels, limit),
             ).fetchall()
     for row in rows:
@@ -240,6 +241,7 @@ def _send_one(
     now: datetime,
 ) -> bool:
     tenant_id, message_id = row["tenant_id"], row["id"]
+    staff_alert = row.get("staff_alert") is True
     if getattr(senders.get("whatsapp"), "pilot_only", False):
         pilot_sender = senders["whatsapp"]
         if row["author"] != "bot" or tenant_id != getattr(pilot_sender, "pilot_tenant_id", None):
@@ -247,7 +249,8 @@ def _send_one(
             return False
     with db.tx(tenant_id=tenant_id) as conn:
         ctx = conn.execute(
-            "SELECT cv.channel, cv.last_inbound_at, EXISTS (SELECT 1 FROM conversations pv "
+            "SELECT cv.channel, cv.status, cv.last_inbound_at, "
+            "EXISTS (SELECT 1 FROM conversations pv "
             "WHERE pv.tenant_id=cv.tenant_id AND pv.contact_id=cv.contact_id "
             "AND pv.personal_contact) AS personal_contact, cv.manual_pause_until, "
             "ct.phone, cc.external_id, "
@@ -265,6 +268,7 @@ def _send_one(
                 (tenant_id, row["conversation_id"], message_id),
             ).fetchone()
         )
+        configured_staff = staff_destination(conn, tenant_id) if staff_alert else None
         reason: str | None = None
         config: dict[str, str] = {}
         provider = "whatsapp_cloud"
@@ -279,6 +283,16 @@ def _send_one(
                 identity = identity_of(channel, recipient)
         if ctx is None or not recipient:
             reason = "sem_telefone" if ctx is None or ctx["channel"] == "whatsapp" else "sem_id"
+        elif staff_alert and (
+            ctx["channel"] != "whatsapp"
+            or ctx["status"] != "human"
+            or configured_staff is None
+            or configured_staff["id"] != row["conversation_id"]
+            or configured_staff["phone"] != recipient
+        ):
+            reason = "alerta_equipe_nao_autorizado"
+        elif staff_alert and not window_open(ctx["last_inbound_at"], now):
+            reason = "alerta_equipe_janela_24h_fechada"
         elif ctx["channel"] not in senders:
             reason = "canal_sem_adaptador"
         elif ctx["personal_contact"]:
