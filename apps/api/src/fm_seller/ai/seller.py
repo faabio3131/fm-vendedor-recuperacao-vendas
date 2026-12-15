@@ -1383,6 +1383,11 @@ def _handle_conversation(
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
         request = inbound[-1]["body"]
+        scoped_checkout = (
+            (product == "Iron Fit Core" or portfolio.iron_subject(request))
+            and portfolio.iron_budget_single_unit(request)
+            and bool(re.search(r"\b(?:link|checkout|contratar|comprar)\b", normalize(request)))
+        )
         iron_followup = (
             product == "Iron Fit Core"
             and delivered
@@ -1398,11 +1403,21 @@ def _handle_conversation(
                 for text in previous_customer[:4]
             )
         )
-        if iron_followup or (
-            (product == "Iron Fit Core" or portfolio.iron_subject(request))
-            and portfolio.iron_network(request)
+        if (
+            scoped_checkout
+            or iron_followup
+            or (
+                (product == "Iron Fit Core" or portfolio.iron_subject(request))
+                and portfolio.iron_network(request)
+            )
         ):
-            enqueue_text(conn, tenant_id, conv_id, "bot", portfolio.IRON_NETWORK_REPLY)
+            reply = (
+                "Entendi que o orçamento é para uma unidade. Antes de enviar um link, "
+                "a equipe da FM pode validar o plano para essa unidade."
+                if scoped_checkout
+                else portfolio.IRON_NETWORK_REPLY
+            )
+            enqueue_text(conn, tenant_id, conv_id, "bot", reply)
             conn.execute(
                 "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
                 "last_message_at=now() WHERE id=%s AND tenant_id=%s",

@@ -806,7 +806,10 @@ def validate_and_compose(
     if (
         products == {"Iron Fit Core"}
         and action in {"send_checkout_link", "list_iron_plans"}
-        and portfolio.iron_network(current)
+        and (
+            portfolio.iron_network(current)
+            or (action == "send_checkout_link" and portfolio.iron_budget_single_unit(current))
+        )
     ):
         return _reject(
             "iron_network_consultation", "Redes do Iron Fit precisam de avaliação da equipe."

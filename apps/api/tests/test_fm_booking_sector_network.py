@@ -103,7 +103,16 @@ def test_honest_booking_text_is_not_blocked(phrase: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "units", ["3 unidades", "três unidades", "duas filiais", "mais de uma unidade"]
+    "units",
+    [
+        "3 unidades",
+        "três unidades",
+        "duas filiais",
+        "mais de uma unidade",
+        "três endereços físicos",
+        "vários endereços",
+        "mais de um endereço",
+    ],
 )
 def test_iron_multi_unit_is_consultative_and_does_not_quote(units: str) -> None:
     question = f"Tenho uma academia com 280 alunos em {units}. Qual plano do Iron Fit serve?"
@@ -137,6 +146,73 @@ def test_iron_network_context_blocks_later_link_but_can_be_corrected() -> None:
     )
     assert single and "Growth" in single.governed.final_text
     assert "/mês" in single.governed.final_text and "/ano" in single.governed.final_text
+
+
+@pytest.mark.parametrize(
+    ("correction", "expected", "pricing"),
+    [
+        (
+            "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+            "Essa unidade tem 280 alunos. Qual plano serve?",
+            "Growth",
+            True,
+        ),
+        (
+            "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+            "As três têm 280 alunos ao todo. Qual plano serve?",
+            "Quantos alunos essa unidade tem?",
+            False,
+        ),
+        (
+            "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+            "Mas quero incluir duas filiais também. Tenho 280 alunos. Qual plano serve?",
+            "avaliação",
+            False,
+        ),
+        (
+            "Se só uma unidade faz parte deste orçamento, ainda atendemos em três endereços. "
+            "Tenho 280 alunos. Qual plano serve?",
+            "avaliação",
+            False,
+        ),
+        (
+            "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+            "Essa unidade tem 280 alunos. Manda o link anual.",
+            "avaliação",
+            False,
+        ),
+    ],
+)
+def test_iron_budget_correction_rechecks_scope_in_same_thread(
+    correction: str, expected: str, pricing: bool
+) -> None:
+    first = "Tenho 280 alunos em três endereços físicos. Qual plano do Iron Fit serve?"
+    network = resolve_iron_tier(turn(first))
+    assert network
+    previous = network.governed.final_text
+    result = resolve_iron_tier(
+        turn(
+            correction,
+            history=(("customer", first), ("assistant", previous)),
+            prior_bot_delivered=True,
+            previous_bot=previous,
+            memory=network.governed.updated_memory,
+        )
+    )
+    assert result and result.attempts == 0
+    answer = result.governed.final_text
+    assert expected in answer
+    assert ("R$" in answer) is pricing
+    assert "https://" not in answer
+    assert result.governed.updated_memory["pending_action"] is None
+
+
+def test_iron_one_address_or_email_addresses_are_not_a_network() -> None:
+    for detail in ("um endereço", "três endereços de e-mail para contato"):
+        question = f"Minha academia tem 280 alunos e {detail}. Qual plano do Iron Fit serve?"
+        assert not portfolio.iron_network(question)
+        result = resolve_iron_tier(turn(question))
+        assert result and "Growth" in result.governed.final_text
 
 
 def test_scope_managed_web_can_block_an_ungrounded_booking() -> None:

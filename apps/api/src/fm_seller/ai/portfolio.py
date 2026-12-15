@@ -297,17 +297,45 @@ IRON_NETWORK_REPLY = (
     "Não recomendo contratar um plano de uma unidade pelo checkout. "
     "Se quiser continuar, escreva atendimento humano para a equipe avaliar suas unidades."
 )
-_IRON_NETWORK = re.compile(
-    r"\b(?:rede de academias|multiplas unidades|varias unidades|mais de (?:uma|1) unidade|"
+_IRON_MULTI_COUNT = (
     r"(?:2|[3-9]|[1-9]\d+|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|varias|varios)"
-    r"\s+(?:unidades|filiais|academias))\b"
+)
+_IRON_LOCATIONS = r"(?:unidades|filiais|academias|enderecos(?: fisicos)?(?!\s+de\b))"
+_IRON_NETWORK = re.compile(
+    r"\b(?:rede de academias|multiplas unidades|mais de (?:uma|1) unidade|"
+    rf"mais de (?:um|1) endereco(?: fisico)?|{_IRON_MULTI_COUNT}\s+{_IRON_LOCATIONS})\b"
+)
+_IRON_SINGLE_BUDGET = re.compile(
+    rf"^(?:corrigindo(?: aqui)? )?(?:das {_IRON_MULTI_COUNT} {_IRON_LOCATIONS} )?"
+    r"(?:so|somente|apenas) (?:uma(?: unidade| filial| academia)?|1 unidade) "
+    r"(?:faz parte (?:deste|desse|do) orcamento|entra no orcamento|"
+    r"sera incluida (?:neste|nesse|no) orcamento)\b"
+)
+_IRON_BUDGET_STUDENTS = re.compile(
+    r"\b(?:essa|esta) (?:unidade|filial|academia) (?:tem|possui|atende) "
+    r"(\d[\d.,]*\s+(?:mil\s+)?alunos?)\b",
+    re.IGNORECASE,
 )
 
 
-def iron_single_unit(text: str) -> bool:
-    return bool(re.search(r"\b(?:uma|1|unica) unidade\b", normalize(text))) and not iron_network(
+def iron_budget_single_unit(text: str) -> bool:
+    return bool(_IRON_SINGLE_BUDGET.search(" ".join(normalize(text).split()))) and not iron_network(
         text
     )
+
+
+def iron_budget_student_count(text: str) -> int | None:
+    """A network total is not evidence of headcount at the budgeted location."""
+    matches = _IRON_BUDGET_STUDENTS.findall(" ".join(text.split()))
+    return student_count(matches[0]) if len(matches) == 1 else None
+
+
+def iron_single_unit(text: str) -> bool:
+    phrase = " ".join(normalize(text).split())
+    return (
+        bool(_IRON_SINGLE_BUDGET.search(phrase))
+        or bool(re.search(r"\b(?:uma|1|unica) unidade\b", phrase))
+    ) and not iron_network(text)
 
 
 def iron_subject(text: str) -> bool:
@@ -320,6 +348,7 @@ def iron_subject(text: str) -> bool:
 def iron_network(text: str) -> bool:
     """Positive multi-location evidence; do not guess based on student count."""
     phrase = " ".join(normalize(text).split())
+    phrase = _IRON_SINGLE_BUDGET.sub(" ", phrase)
     for hit in _IRON_NETWORK.finditer(phrase):
         prefix = phrase[: hit.start()]
         if not re.search(r"\b(?:nao (?:tenho|temos|somos)(?: uma)?|sem) $", prefix):
