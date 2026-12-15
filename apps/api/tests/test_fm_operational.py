@@ -235,6 +235,25 @@ def test_legacy_current_plan_price_overrides_stale_nfcore(
     ) == [("0", "catalogue")]
 
 
+def test_whatsapp_iron_network_address_and_same_thread_budget_correction(s: Setup) -> None:
+    model = Server().model(retries=0)
+    s.incoming("Tenho uma academia com 280 alunos em três endereços físicos. Qual plano serve?")
+    assert s.process(model) == "replied"
+    first = s.replies()[-1]
+    assert "avaliação" in first[1] and "Growth" not in first[1] and "https://" not in first[1]
+    s.env.sql("UPDATE messages SET status='read' WHERE id=%s", (first[0],))
+
+    s.incoming(
+        "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+        "Essa unidade tem 280 alunos. Qual plano serve?"
+    )
+    assert s.process(model) == "replied"
+    second = s.replies()[-1]
+    assert second[0] != first[0]
+    assert "Growth" in second[1] and "R$" in second[1] and "https://" not in second[1]
+    assert s.projection()["pending_action"] is None
+
+
 def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s: Setup) -> None:
     server = Server(ok({**GOOD, "customer_name_detected": "Camila"}))
     provider_id = uuid.uuid4().hex

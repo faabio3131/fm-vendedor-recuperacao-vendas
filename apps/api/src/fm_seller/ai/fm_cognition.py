@@ -768,10 +768,13 @@ def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
     ):
         return None
     single_now = portfolio.iron_single_unit(question)
+    budget_single = portfolio.iron_budget_single_unit(question)
+    if budget_single:
+        count = portfolio.iron_budget_student_count(question)
     earlier_network = (
         previous == {"Iron Fit Core"}
         and turn.prior_bot_delivered
-        and not single_now
+        and (not single_now or (budget_single and bool(_NOT_SIZING.search(phrase))))
         and bool(_SIZING.search(phrase) or _NOT_SIZING.search(phrase))
         and any(
             portfolio.iron_network(text) for role, text in turn.history[-8:] if role == "customer"
@@ -787,6 +790,20 @@ def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
             FmModelOutput(
                 network_reply,
                 "plan_inquiry",
+                ("Iron Fit Core",),
+                (),
+                "none",
+                bool(previous and previous != {"Iron Fit Core"}),
+            ),
+        )
+        return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
+    if budget_single and count is None and not _NOT_SIZING.search(phrase):
+        result = _govern(
+            turn,
+            memory,
+            FmModelOutput(
+                "Entendi que o orçamento é para uma unidade. Quantos alunos essa unidade tem?",
+                "clarification",
                 ("Iron Fit Core",),
                 (),
                 "none",
