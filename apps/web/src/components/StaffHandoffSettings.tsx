@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 const ENDPOINT = "/v1/connections/staff-handoff";
+const DEFAULT_PHONE_PREFIX = "+55 ";
 type AlertSettings = {
   enabled: boolean;
   masked_phone: string | null;
@@ -13,12 +14,16 @@ type AlertSettings = {
 
 export function StaffHandoffSettings() {
   const [settings, setSettings] = useState<AlertSettings | null>(null);
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(DEFAULT_PHONE_PREFIX);
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
-  const digits = phone.trim().replace(/[+ ()-]/g, "");
-  const numberValid = /^\+?[\d ()-]+$/.test(phone.trim()) && /^[1-9]\d{9,14}$/.test(digits);
+  const input = phone.trim();
+  const enteredDigits = input.replace(/[+ ()-]/g, "");
+  const digits = !input.startsWith("+") && /^[1-9]\d{9,10}$/.test(enteredDigits)
+    ? `55${enteredDigits}` : enteredDigits;
+  const numberValid = /^\+?[\d ()-]+$/.test(input) && (digits.startsWith("55")
+    ? /^55[1-9]\d{9,10}$/.test(digits) : /^[1-9]\d{9,14}$/.test(digits));
 
   useEffect(() => {
     let active = true;
@@ -45,7 +50,7 @@ export function StaffHandoffSettings() {
           consent_confirmed: !remove && consent,
         }),
       }));
-      setPhone("");
+      setPhone(DEFAULT_PHONE_PREFIX);
       setConsent(false);
       setFeedback({
         error: false,
@@ -76,9 +81,17 @@ export function StaffHandoffSettings() {
         <label>
           WhatsApp do responsável
           <input type="tel" inputMode="tel" autoComplete="off" maxLength={24} value={phone}
-            placeholder="+55 (DD) número" disabled={busy || !settings}
-            onChange={(event) => setPhone(event.target.value)} />
+            aria-describedby="staff-handoff-phone-help" disabled={busy || !settings}
+            onChange={(event) => setPhone(event.target.value)}
+            onPaste={(event) => {
+              const pasted = event.clipboardData.getData("text").trim();
+              if (phone === DEFAULT_PHONE_PREFIX && /^\+\d[\d ()-]*$/.test(pasted) && pasted.length <= 24) {
+                event.preventDefault();
+                setPhone(pasted);
+              }
+            }} />
         </label>
+        <p id="staff-handoff-phone-help" className="muted">Brasil: digite DDD e número após o +55. Para outro país, substitua pelo número completo com + e o DDI.</p>
         <label className="row">
           <input type="checkbox" checked={consent} disabled={busy || !settings}
             onChange={(event) => setConsent(event.target.checked)} />
