@@ -135,7 +135,7 @@ def test_whatsapp_turn_uses_the_saved_panel_key(s: Setup, monkeypatch: pytest.Mo
     platform = Server()
     assert s.process(platform.model()) == "replied"
     assert seen == [{"provider_name": "openAI", "api_key": KEY}]
-    assert s.replies()[-1][1].endswith(GOOD["reply_text"] + " Com quem eu falo?")
+    assert s.replies()[-1][1].endswith(GOOD["reply_text"] + " Como posso te chamar?")
     assert len(panel.requests) == 1 and not platform.requests
 
 
@@ -199,9 +199,64 @@ def test_new_conversation_greeting_introduces_and_asks_the_name(s: Setup) -> Non
     s.incoming("Oi, boa tarde")
     platform = Server()
     assert s.process(platform.model()) == "replied"
-    assert s.replies()[-1][1] == first_contact_greeting()
-    assert "AnaClara" in first_contact_greeting() and first_contact_greeting().endswith("?")
+    assert s.replies()[-1][1] == first_contact_greeting("Boa tarde!")
+    assert "Ana Clara" in first_contact_greeting() and first_contact_greeting().endswith("?")
     assert not platform.requests  # a greeting never depends on the model
+
+
+@pytest.mark.parametrize("v2", [True, False])
+def test_fm_greeting_with_name_then_identity_without_model(s: Setup, v2: bool) -> None:
+    s.incoming("BOA TARDE ANA CLARA")
+    platform = Server()
+    overrides = {"institutional_cognition_v2_enabled": v2}
+    assert s.process(platform.model(), s.cfg(**overrides)) == "replied"
+    assert s.replies()[-1][1] == (
+        "Boa tarde! Sou a Ana Clara, assistente virtual da FM Tecnologia. "
+        "Como posso te ajudar? E como posso te chamar?"
+    )
+    s.env.sql(
+        "UPDATE messages SET status='delivered',provider_message_id='sintetico-1' "
+        "WHERE conversation_id=%s AND direction='out' AND author='bot'",
+        (s.conv,),
+    )
+    s.incoming("Olá, Ana Clara")
+    assert s.process(platform.model(), s.cfg(**overrides)) == "replied"
+    assert s.replies()[-1][1] == "Olá! Como posso te ajudar?"
+    s.incoming("Boa noite, tudo bem?")
+    assert s.process(platform.model(), s.cfg(**overrides)) == "replied"
+    assert s.replies()[-1][1] == "Boa noite! Tudo bem, sim. Como posso te ajudar?"
+    s.incoming("Quem é vc?")
+    assert s.process(platform.model(), s.cfg(**overrides)) == "replied"
+    assert s.replies()[-1][1].startswith("Sou a Ana Clara, assistente virtual da FM Tecnologia.")
+    assert not platform.requests
+
+
+def test_failed_greeting_can_be_retried_on_new_customer_message(s: Setup) -> None:
+    platform = Server()
+    s.incoming("Boa tarde")
+    assert s.process(platform.model()) == "replied"
+    s.incoming("Oi, Ana Clara")
+    assert s.process(platform.model()) == "replied"
+    assert s.replies()[-1][1] == "Olá! Como posso te ajudar?"
+    s.env.sql(
+        "UPDATE messages SET status='failed' WHERE conversation_id=%s AND direction='out'",
+        (s.conv,),
+    )
+    s.incoming("Boa noite")
+    assert s.process(platform.model()) == "replied"
+    assert s.replies()[-1][1].startswith("Boa noite! Sou a Ana Clara")
+    assert not platform.requests
+
+
+def test_first_contact_answers_sector_question_before_asking_for_name(s: Setup) -> None:
+    s.incoming("Boa tarde, Ana Clara. Tenho uma clínica de estética. O que vocês oferecem?")
+    platform = Server()
+    assert s.process(platform.model()) == "replied"
+    answer = str(s.replies()[-1][1])
+    assert "Sou a Ana Clara" in answer
+    assert "AtendeVendeIA" in answer and "WhatsApp" in answer
+    assert "Como posso te chamar?" not in answer
+    assert not platform.requests
 
 
 def test_introduction_wraps_a_first_answer_once() -> None:
@@ -212,7 +267,7 @@ def test_introduction_wraps_a_first_answer_once() -> None:
     wrapped = introduce_first_contact(answer).final_text
     assert (
         wrapped
-        == f"{FIRST_CONTACT_INTRO} O Iron Fit organiza alunos e matrículas. Com quem eu falo?"
+        == f"{FIRST_CONTACT_INTRO} O Iron Fit organiza alunos e matrículas. Como posso te chamar?"
     )
     named = GovernedResult(True, "O Iron Fit organiza alunos.", detected_name="Camila")
     assert introduce_first_contact(named).final_text.endswith("organiza alunos.")

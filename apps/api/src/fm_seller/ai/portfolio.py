@@ -82,20 +82,61 @@ def has_link(text: str) -> bool:
     return bool(re.search(pattern, text, re.I))
 
 
+_GREETING = re.compile(
+    r"(?:(?:oi|ola)(?: (?:bom dia|boa tarde|boa noite))?|bom dia|boa tarde|boa noite|nos noite)"
+)
+ANA_IDENTITY = "Sou a Ana Clara, assistente virtual da FM Tecnologia."
+ANA_NAME_QUESTION = "E como posso te chamar?"
+
+
+def _without_vocative(message: str) -> str:
+    phrase = " ".join(normalize(message).split())
+    return re.sub(r" (?:ana clara|anaclara)$", "", phrase)
+
+
 def greeting_reply(messages: Sequence[str]) -> str | None:
-    """Only a batch of standalone greetings; never consume a substantive request."""
-    greetings = {"oi", "ola", "bom dia", "boa tarde", "boa noite", "nos noite"}
+    """Return only the greeting, without taking over substantive messages."""
     if not messages:
         return None
-    for message in messages:
-        phrase = " ".join(normalize(message).split())
-        if phrase not in greetings and phrase not in {
-            f"{hello} {period}"
-            for hello in ("oi", "ola")
-            for period in ("bom dia", "boa tarde", "boa noite")
-        }:
-            return None
-    return "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. Como posso ajudar você?"
+    phrases = [_without_vocative(message) for message in messages]
+    greeting_parts = [
+        phrase.removesuffix(" tudo bem") if phrase != "tudo bem" else "" for phrase in phrases
+    ]
+    if not all(
+        _GREETING.fullmatch(part) or phrase == "tudo bem"
+        for part, phrase in zip(greeting_parts, phrases, strict=True)
+    ):
+        return None
+    social = " Tudo bem, sim." if any(phrase.endswith("tudo bem") for phrase in phrases) else ""
+    for phrase in reversed(greeting_parts):
+        for period in ("bom dia", "boa tarde", "boa noite"):
+            if phrase.endswith(period) or (period == "boa noite" and phrase == "nos noite"):
+                return period.capitalize() + "!" + social
+    return "Olá!" + social
+
+
+def identity_reply(messages: Sequence[str]) -> str | None:
+    """Only standalone identity questions, optionally preceded by a greeting."""
+    if not messages:
+        return None
+    if len(messages) > 1 and greeting_reply(messages[:-1]) is None:
+        return None
+    phrase = _without_vocative(messages[-1])
+    question = re.sub(
+        r"^(?:(?:oi|ola) )?(?:bom dia |boa tarde |boa noite )|^(?:oi|ola) ", "", phrase
+    )
+    if question in {
+        "quem e voce",
+        "quem e vc",
+        "quem voce e",
+        "quem vc e",
+        "qual e seu nome",
+        "qual e o seu nome",
+        "como voce se chama",
+        "como vc se chama",
+    }:
+        return ANA_IDENTITY + " Posso ajudar você a conhecer as soluções da FM para o seu negócio."
+    return None
 
 
 def verified_model_handoff(reason: str | None, messages: Sequence[str]) -> str | None:

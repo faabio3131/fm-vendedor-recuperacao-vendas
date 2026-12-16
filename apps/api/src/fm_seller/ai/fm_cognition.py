@@ -100,8 +100,8 @@ FM_SYSTEM_RULES = (
     "checkout oficial. Cite produto que o cliente não perguntou só se resolver a "
     "necessidade dele, em uma frase.\n"
     "Se first_contact for verdadeiro, não se apresente nem pergunte o nome: o sistema "
-    "já abre a conversa com a apresentação e pergunta o nome; responda só à dúvida, "
-    "sem fazer pergunta.\n"
+    "cuida da abertura. Responda à dúvida com o que é relevante para o negócio; se faltar "
+    "um dado para orientar o próximo passo, faça uma única pergunta concreta.\n"
     "Quando o cliente informar um dado (ramo, porte, número de alunos, clientes ou "
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
@@ -498,15 +498,17 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
     )
 
 
-FIRST_CONTACT_INTRO = "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA."
-FIRST_CONTACT_NAME_QUESTION = "Com quem eu falo?"
+FIRST_CONTACT_INTRO = f"Olá! {portfolio.ANA_IDENTITY}"
+FIRST_CONTACT_NAME_QUESTION = "Como posso te chamar?"
 _LEADING_HELLO = re.compile(
     r"^\s*(?:ol[aá]|oi)(?:[\s,]+[A-ZÀ-Ú][\wà-ú]*)?\s*[!.,]\s*", re.IGNORECASE
 )
 
 
-def first_contact_greeting() -> str:
-    return f"{FIRST_CONTACT_INTRO} {FIRST_CONTACT_NAME_QUESTION}"
+def first_contact_greeting(greeting: str = "Olá!") -> str:
+    return (
+        f"{greeting} {portfolio.ANA_IDENTITY} Como posso te ajudar? {portfolio.ANA_NAME_QUESTION}"
+    )
 
 
 def _without_introduction(text: str) -> str:

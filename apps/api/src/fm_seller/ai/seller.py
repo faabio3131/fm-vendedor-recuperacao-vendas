@@ -24,7 +24,7 @@ from psycopg.types.json import Jsonb
 from fm_seller.ai import commercial_authority as commercial
 from fm_seller.ai import fm_knowledge, portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
-from fm_seller.ai.fm_cognition import FmTurn, resolve_registered_knowledge
+from fm_seller.ai.fm_cognition import FmTurn, first_contact_greeting, resolve_registered_knowledge
 from fm_seller.ai.fm_governance import booking_claim_without_receipt
 from fm_seller.ai.fm_operational import (
     handle_fm_turn,
@@ -1343,14 +1343,22 @@ def _handle_conversation(
     delivered = False
     memory: Mapping[str, Any] = {}
     if fm_portfolio:
-        greeting = portfolio.greeting_reply([row["body"] for row in inbound])
+        texts = [row["body"] for row in inbound]
+        greeting = portfolio.greeting_reply(texts)
+        opening = portfolio.identity_reply(texts)
         if greeting is not None:
-            if normalize(locked["name"] or "") in ("", "none", "null", "sem nome"):
-                greeting = (
-                    "Olá! Sou a AnaClara, consultora virtual da FM Tecnologia IA. "
-                    "Como posso chamar você?"
-                )
-            enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
+            prior_bot = conn.execute(
+                "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+                "AND direction='out' AND author='bot' AND status<>'failed' LIMIT 1",
+                (tenant_id, conv_id),
+            ).fetchone()
+            opening = (
+                first_contact_greeting(greeting)
+                if prior_bot is None
+                else f"{greeting} Como posso te ajudar?"
+            )
+        if opening is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", opening)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
     # A precise current AV price request takes precedence over historical NFCore/Kordena
