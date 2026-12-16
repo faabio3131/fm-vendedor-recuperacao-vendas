@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fm_seller.ai.model import SimulatedAiModel
+from fm_seller.ai.seller import run_ai_replies
 from fm_seller.channels.inbound import record_inbound
 from fm_seller.channels.outbox import _send_one, flush_outbox
 from fm_seller.channels.whatsapp import upsert_conversation
@@ -265,6 +266,26 @@ def test_configure_staff_then_open_window_without_customer_handoff(
         (s.tenant,),
     )[0]
     counts = {"messages": 0, "opt_outs": 0, "duplicates": 0}
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        for message_id, text, media in (
+            ("synthetic-staff-voice", "ativar avisos", "evo:synthetic-audio"),
+            ("synthetic-staff-other", "preciso de atendimento humano", None),
+        ):
+            record_inbound(
+                conn,
+                s.tenant,
+                contact_id=contact,
+                conv_id=destination,
+                identity=phone,
+                text=text,
+                message_id=message_id,
+                counts=counts,
+                media_id=media,
+            )
+    assert client.get(uri).json() == pending
+    assert s.env.sql("SELECT count(*) FROM messages WHERE conversation_id=%s", (destination,)) == [
+        (0,)
+    ]
     for _ in range(2):
         with s.db.tx(tenant_id=s.tenant) as conn:
             record_inbound(
@@ -315,3 +336,65 @@ def test_configure_staff_then_open_window_without_customer_handoff(
     }
     response = client.put(uri, json={"phone": "+" + phone, "consent_confirmed": True})
     assert response.status_code == 400 and phone not in response.text
+
+
+def test_configuring_staff_retires_pending_sales_and_voice(
+    setup: Setup, client: TestClient
+) -> None:
+    s = setup
+    assert login(client, s.email).status_code == 200
+    user = s.env.sql("SELECT id FROM users WHERE email=%s", (s.email,))[0][0]
+    password = "synthetic-staff-pending-passphrase"
+    restricted.provision(s.db, s.tenant, user, password)
+    assert client.post("/v1/auth/restricted/unlock", json={"password": password}).status_code == 200
+
+    s.incoming("quero falar com um humano", provider="synthetic-before-staff")
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        record_inbound(
+            conn,
+            s.tenant,
+            contact_id=s.contact,
+            conv_id=s.conv,
+            identity=s.phone,
+            text="[áudio]",
+            message_id="synthetic-voice-before-staff",
+            media_id="evo:synthetic-pending-media",
+            counts={"messages": 0, "duplicates": 0, "opt_outs": 0},
+        )
+    uri = "/v1/connections/staff-handoff"
+    response = client.put(uri, json={"phone": s.phone, "consent_confirmed": True})
+    assert response.status_code == 200
+    assert s.env.sql(
+        "SELECT handled,media_id,media_status FROM messages WHERE conversation_id=%s "
+        "ORDER BY provider_message_id",
+        (s.conv,),
+    ) == [(True, None, None), (True, None, "failed")]
+
+    # Disabling alerts must not replay text or audio left over from before assignment.
+    assert client.put(uri, json={"phone": None, "consent_confirmed": False}).status_code == 200
+    model = SimulatedAiModel()
+    assert s.process(model) == "ignored"
+    assert not model.calls and not s.replies()
+    assert s.env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (s.conv,)) == [
+        ("bot", None)
+    ]
+
+
+def test_existing_staff_assignment_blocks_pending_worker_and_locked_handler(setup: Setup) -> None:
+    s = setup
+    s.incoming("quero falar com um humano", provider="synthetic-legacy-pending")
+    # A setting saved by the prior version can coexist with an old queued message.
+    _configure(s, s.phone, s.conv)
+    model = SimulatedAiModel()
+    run_ai_replies(s.db, model, pilot_settings=s.cfg(), box=s.env.box)
+    assert s.env.sql("SELECT handled FROM messages WHERE conversation_id=%s", (s.conv,)) == [
+        (False,)
+    ]  # The worker did not claim this conversation.
+    assert s.process(model) == "ignored"  # Recheck covers previously selected work too.
+    assert not s.replies()
+    assert s.env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (s.conv,)) == [
+        ("bot", None)
+    ]
+    assert s.env.sql("SELECT handled FROM messages WHERE conversation_id=%s", (s.conv,)) == [
+        (True,)
+    ]

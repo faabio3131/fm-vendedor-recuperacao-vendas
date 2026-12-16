@@ -56,6 +56,17 @@ def _normalize_phone(phone: object) -> str:
     raise bad_request("staff_phone_invalid", "Informe um número internacional válido, com DDI.")
 
 
+def retire_staff_inbound(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID) -> None:
+    """Under the conversation lock, retire automation without erasing customer history."""
+    conn.execute(
+        "UPDATE messages SET handled=true, media_id=NULL, "
+        "media_status=CASE WHEN media_status='pending' THEN 'failed' ELSE media_status END "
+        "WHERE tenant_id=%s AND conversation_id=%s AND direction='in' "
+        "AND (NOT handled OR media_status='pending')",
+        (tenant_id, conv_id),
+    )
+
+
 def staff_destination(conn: Conn, tenant_id: uuid.UUID) -> dict[str, Any] | None:
     config = conn.execute(
         "SELECT conversation_id,recipient_phone_sha256 FROM staff_handoff_settings "
@@ -149,6 +160,7 @@ def put_staff_handoff(db: Database, principal: Principal, body: object) -> Staff
             "recipient_phone_sha256=EXCLUDED.recipient_phone_sha256",
             (tenant_id, selected["id"], _phone_digest(digits)),
         )
+        retire_staff_inbound(conn, tenant_id, conversation_id)
         audit(conn, tenant_id=tenant_id, actor=principal.user_id, action="fm.staff_handoff.enabled")
         return _status(selected)
 

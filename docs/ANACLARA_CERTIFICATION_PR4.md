@@ -1053,3 +1053,14 @@ jornadas atualizadas. Limitações: nada disso foi verificado no WhatsApp real; 
 segue dependente do Gemini. Pendências: CI dos quatro workflows no HEAD; aprovação do
 Diretor; merge e promoção única; repetir a bateria real. Próxima ação: aguardar CI e a
 decisão do Diretor.
+
+### Aceite do destinatário interno
+
+| Etapa | Critério | Evidência exigida |
+| --- | --- | --- |
+| Interna | Mensagens pendentes não passam pela IA nem entram na fila humana após cadastro ou descadastro | Regressão PostgreSQL isolado na candidata |
+| Interna | Áudio interno não renova a janela; comandos de texto controlam ativação e saída | Regressão da API e texto visível no painel |
+| Integração | Candidata com os quatro checks verdes no SHA exato | CI do GitHub, sem presumir deploy |
+| Operacional | Um aviso genérico no aparelho de suporte, com link para fila autenticada, sem dados do cliente | Ensaio real autorizado após confirmar o SHA na Contabo |
+
+Escopo e referência: [checkpoint de suporte](ANACLARA_DESTINATARIO_INTERNO_AVISOS_2026-12-16.md).

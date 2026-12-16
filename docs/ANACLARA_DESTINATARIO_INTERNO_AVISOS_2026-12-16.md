@@ -21,3 +21,25 @@ gerar atendimento; confirmar aviso único no envio simulado ao separar os dois
 números; comprovar opt-out e ausência de acesso pelo painel de conversas.
 Aceite real segue separado: confirmar um único aviso no aparelho de suporte,
 sem dados de cliente, com link para a fila autenticada. Sem deploy nesta etapa.
+
+## Complemento à versão integrada da PR #185
+
+Base desta candidata: `e6f703ea152f13c863bda00e497bea3cbb48c83c`.
+Ao cadastrar o WhatsApp interno, mensagens já pendentes deixam de participar
+do vendedor e áudios pendentes deixam de ir à transcrição. O cadastro e a
+retirada do trabalho pendente usam a mesma trava da conversa; o vendedor
+também confere o destinatário após obter a trava, caso já tenha separado
+aquele trabalho. A troca de configuração não apaga o histórico comercial.
+
+Os avisos internos usam comandos de texto: **ativar avisos** abre a janela;
+**SAIR** cancela. Não há renovação de janela nem transcrição automática para
+áudios internos. A área restrita informa essa regra e continua permitindo
+desativar o destino. O WhatsApp dos clientes mantém o fluxo de áudio existente.
+
+Testar com PostgreSQL isolado e mensagens sintéticas: cadastrar sobre texto e
+áudio pendentes, garantir que o desvio para suporte não ocorre e que nenhuma
+resposta é enfileirada, depois descadastrar e confirmar que o trabalho antigo
+não volta. Verificar que áudio interno não abre a janela e que o texto de
+ativação e descadastro continuam funcionando. Testar a instrução no painel em
+desktop, tablet e celular. CI e um envio real ao aparelho de suporte são
+evidências separadas. Sem alteração de esquema ou deploy.
