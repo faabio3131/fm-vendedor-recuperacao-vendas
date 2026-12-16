@@ -5,6 +5,14 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Retomada dos avisos ao suporte — 16/12/2026
+
+A PR #185 foi integrada sem promoção. Veja a [separação entre suporte e
+cliente](ANACLARA_DESTINATARIO_INTERNO_AVISOS_2026-12-16.md#complemento-à-versão-integrada-da-pr-185)
+e o aceite local na [matriz](ANACLARA_CERTIFICATION_PR4.md#aceite-do-destinatário-interno).
+Verificar a CI no SHA autorizado antes de pedir promoção. Entrega real
+no WhatsApp continua pendente.
+
 ## Retomada do Core FM — 15/12/2026
 
 Para a candidata de pré-vendas por segmento, confirmação de agenda e redes Iron

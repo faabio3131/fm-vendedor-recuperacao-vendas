@@ -69,7 +69,7 @@ export function StaffHandoffSettings() {
     <section className="card" id="avisos-atendimento" aria-labelledby="staff-handoff-title">
       <h2 id="staff-handoff-title">Avisos de atendimento humano</h2>
       <p>Quando alguém pedir uma pessoa, a equipe pode receber no WhatsApp um aviso com link para a fila. O aviso não inclui o nome, o telefone nem a conversa do cliente.</p>
-      <p className="muted">Salve o WhatsApp interno autorizado da equipe. Depois, peça ao responsável que envie “ativar avisos” pelo número cadastrado para o WhatsApp da empresa. Ele não precisa pedir atendimento nem entrar na fila. A entrega depende de um canal de envio habilitado e de uma janela de resposta válida.</p>
+      <p className="muted">Salve o WhatsApp interno autorizado da equipe. Depois, peça ao responsável que envie “ativar avisos” pelo número cadastrado para o WhatsApp da empresa. Para parar os avisos, envie “SAIR” por texto. Áudios não ativam nem cancelam avisos. Ele não precisa pedir atendimento nem entrar na fila. A entrega depende de um canal de envio habilitado e de uma janela de resposta válida.</p>
       {settings?.enabled && (
         <p>
           <strong>Destino: {settings.masked_phone ?? "número cadastrado"}</strong>{" "}

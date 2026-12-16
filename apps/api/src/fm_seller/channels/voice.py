@@ -19,6 +19,7 @@ from fm_seller.channels.evolution import EvolutionClient
 from fm_seller.channels.inbound import apply_opt_out
 from fm_seller.channels.meta_api import MetaClient, MetaError
 from fm_seller.channels.outbound import HANDOFF_MESSAGE, enqueue_text
+from fm_seller.channels.staff_handoff import retire_staff_inbound
 from fm_seller.db import Database
 from fm_seller.errors import AppError
 from fm_seller.recovery.optout import is_opt_out
@@ -103,6 +104,12 @@ def _finish(
             "SELECT id FROM conversations WHERE tenant_id=%s AND id=%s FOR UPDATE",
             (tenant_id, conv_id),
         )
+        if conn.execute(
+            "SELECT 1 FROM staff_handoff_settings WHERE tenant_id=%s AND conversation_id=%s",
+            (tenant_id, conv_id),
+        ).fetchone():
+            retire_staff_inbound(conn, tenant_id, conv_id)
+            return "failed"
         state = conn.execute(
             "SELECT media_status FROM messages WHERE tenant_id=%s AND id=%s FOR UPDATE",
             (tenant_id, msg_id),
@@ -180,6 +187,9 @@ def transcribe_pending(
         rows = conn.execute(
             "UPDATE messages SET media_attempts = media_attempts + 1, claimed_at = now() "
             "WHERE id IN (SELECT id FROM messages WHERE media_status = 'pending' "
+            "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+            "WHERE sh.tenant_id=messages.tenant_id "
+            "AND sh.conversation_id=messages.conversation_id) "
             "AND media_attempts < %s AND (claimed_at IS NULL OR claimed_at < "
             "now() - make_interval(mins => %s)) "
             "AND (%s::uuid IS NULL OR (tenant_id = %s::uuid AND EXISTS ("

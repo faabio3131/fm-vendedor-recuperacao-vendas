@@ -34,6 +34,7 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
 
   const card = page.getByRole("region", { name: "Avisos de atendimento humano" });
   await expect(card.getByText(/Ele não precisa pedir atendimento nem entrar na fila/)).toBeVisible();
+  await expect(card.getByText(/SAIR.*Áudios não ativam nem cancelam avisos/)).toBeVisible();
   await expect(card.getByText("Nenhum número cadastrado.")).toBeVisible();
   const save = card.getByRole("button", { name: "Salvar número" });
   const field = card.getByLabel("WhatsApp do responsável");

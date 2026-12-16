@@ -47,7 +47,7 @@ from fm_seller.channels.pilot_greeting import (
     pilot_contact,
 )
 from fm_seller.channels.social import identity_of
-from fm_seller.channels.staff_handoff import enqueue_staff_handoff
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff, retire_staff_inbound
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name, first_name
 from fm_seller.db import Conn, Database
@@ -1056,6 +1056,8 @@ def run_ai_replies(
             "JOIN conversations cv ON cv.id = m.conversation_id "
             "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' "
             "AND NOT cv.personal_contact "
+            "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+            "WHERE sh.tenant_id=cv.tenant_id AND sh.conversation_id=cv.id) "
             "AND NOT (cv.channel='web' AND cv.tenant_id IS NOT DISTINCT FROM %s::uuid) LIMIT %s",
             (canonical, limit),
         ).fetchall()
@@ -1134,6 +1136,17 @@ def _handle_conversation(
         (tenant_id, conv_id),
     ).fetchone()
     if locked is None or locked["status"] != "bot" or locked["personal_contact"]:
+        return "ignored"
+    # A recipient may have been assigned after the async worker selected this row.
+    # Read the current assignment only after acquiring the conversation lock.
+    if (
+        locked["channel"] == "whatsapp"
+        and conn.execute(
+            "SELECT 1 FROM staff_handoff_settings WHERE tenant_id=%s AND conversation_id=%s",
+            (tenant_id, conv_id),
+        ).fetchone()
+    ):
+        retire_staff_inbound(conn, tenant_id, conv_id)
         return "ignored"
     identity = (
         locked["phone"]

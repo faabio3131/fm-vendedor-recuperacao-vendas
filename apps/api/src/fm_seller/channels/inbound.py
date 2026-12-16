@@ -14,7 +14,7 @@ from fm_seller.channels.manual_attendance import resume_if_due
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.db import Conn
 from fm_seller.recovery.cases import stop_cold_cases
-from fm_seller.recovery.optout import is_opt_out, suppress_identity
+from fm_seller.recovery.optout import is_opt_out, normalize, suppress_identity
 
 OPT_OUT_REPLY = (
     "Tudo certo: você não vai mais receber mensagens nossas. Se mudar de ideia, é só nos escrever."
@@ -69,7 +69,12 @@ def record_inbound(
             suppress_identity(conn, tenant_id, identity, "opt_out")
         return
     if conversation and conversation["staff_recipient"]:
-        # Deduplicate the verified inbound without storing its contents or treating staff as a lead.
+        # Staff control is explicitly text-only. In particular, uninspected audio
+        # must not reopen the window or reach transcription or sales.
+        activate = media_id is None and normalize(text) == "ativar avisos"
+        if not (activate or optout):
+            return
+        # Deduplicate the control without retaining its contents or creating a lead.
         internal = conn.execute(
             "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
             "provider_message_id, handled) VALUES (%s,%s,'in','system','','received',%s,true) "
