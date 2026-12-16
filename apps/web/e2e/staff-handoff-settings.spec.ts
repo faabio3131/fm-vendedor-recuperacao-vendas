@@ -34,6 +34,23 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
   const card = page.getByRole("region", { name: "Avisos de atendimento humano" });
   const save = card.getByRole("button", { name: "Salvar número" });
   const field = card.getByLabel("WhatsApp do responsável");
+  const localPhone = "11900000000"; // Synthetic; requests are intercepted.
+  const brazilPhone = `+55${localPhone}`;
+  await expect(field).toHaveValue("+55 ");
+  await card.getByRole("checkbox").check();
+  await field.press("End");
+  await field.pressSequentially("11");
+  await expect(field).toHaveValue("+55 11");
+  await expect(save).toBeDisabled();
+  await field.pressSequentially(localPhone.slice(2));
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(card.getByRole("status")).toContainText("Nenhuma mensagem foi enviada");
+  await expect(field).toHaveValue("+55 ");
+  await field.fill(localPhone);
+  await card.getByRole("checkbox").check();
+  await save.click();
+  await expect(card.getByRole("status")).toContainText("Nenhuma mensagem foi enviada");
   await field.fill(mockedPhone);
   await expect(save).toBeDisabled();
   await card.getByRole("checkbox").check();
@@ -42,12 +59,14 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
   await expect(card.getByRole("status")).toContainText("Nenhuma mensagem foi enviada");
   await expect(card.getByText("Destino: •••• 0123")).toBeVisible();
   await expect(card.getByText(/Janela de resposta fechada/)).toBeVisible();
-  await expect(field).toHaveValue("");
+  await expect(field).toHaveValue("+55 ");
   await expect(card.getByRole("link", { name: "Abrir fila de conversas" })).toHaveAttribute("href", "/inbox");
 
   await card.getByRole("button", { name: "Desativar avisos" }).click();
   await expect(card.getByRole("status")).toContainText("Avisos desativados.");
   expect(writes).toEqual([
+    { phone: brazilPhone, consent_confirmed: true },
+    { phone: brazilPhone, consent_confirmed: true },
     { phone: mockedPhone, consent_confirmed: true },
     { phone: null, consent_confirmed: false },
   ]);
