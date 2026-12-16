@@ -48,6 +48,18 @@ promotion_ok() {
        .path == ".github/workflows/production-promotion.yml@refs/heads/main"))
   ' <<< "$payload" >/dev/null
 }
+verify_promotion() {
+  local sha="$1" payload
+  local workflow="actions/workflows/production-promotion.yml/runs"
+  if payload="$(github "$workflow?event=workflow_dispatch&head_sha=$sha&status=success&per_page=100")" &&
+     promotion_ok "$sha" "$payload"; then
+    return 0
+  fi
+  # The server-side filters can omit an existing run. Retry the bounded
+  # workflow list, but keep all of the original local approval predicates.
+  payload="$(github "$workflow?per_page=100")" || return 1
+  promotion_ok "$sha" "$payload"
+}
 resolve_refs() {
   local output
   output="$(git ls-remote --heads "$repo_url" refs/heads/main refs/heads/production)" || return 1
@@ -88,7 +100,7 @@ run_pull() {
   resolve_refs || { log "REF_LOOKUP_FAILED"; return 2; }
   [[ -n "$prod_sha" ]] || { log "NO_PRODUCTION_REF"; return 0; }
   [[ "$main_sha" == "$prod_sha" ]] || { log "PRODUCTION_NOT_CURRENT_MAIN"; return 0; }
-  local target="$prod_sha" previous payload promotion digest
+  local target="$prod_sha" previous payload digest
   archive=""
   inspect_live || { log "LIVE_SHA_UNVERIFIED"; return 2; }
   previous="$live_sha"
@@ -96,8 +108,7 @@ run_pull() {
   if [[ -e "$state/attempt-$target" ]]; then log "PREVIOUS_ATTEMPT_REQUIRES_RECONCILIATION:$target"; return 0; fi
   payload="$(github "commits/$target/check-runs?per_page=100")" || return 2
   gates_ok "$target" "$payload" || { log "CI_NOT_GREEN:$target"; return 0; }
-  promotion="$(github "actions/workflows/production-promotion.yml/runs?event=workflow_dispatch&head_sha=$target&status=success&per_page=100")" || return 2
-  promotion_ok "$target" "$promotion" || { log "DIRECTOR_PROMOTION_NOT_VERIFIED:$target"; return 0; }
+  verify_promotion "$target" || { log "DIRECTOR_PROMOTION_NOT_VERIFIED:$target"; return 0; }
   local cache="$state/source.git"
   if [[ ! -d "$cache" ]]; then git init --bare "$cache" >/dev/null; fi
   git -C "$cache" fetch --no-tags "$repo_url" refs/heads/main:refs/remotes/origin/main refs/heads/production:refs/remotes/origin/production

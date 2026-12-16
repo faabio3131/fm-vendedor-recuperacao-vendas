@@ -13,6 +13,9 @@ já certificado e a autorização explícita por SHA. Não altera outros SaaS.
 3. O timer local consulta main e production a cada cinco minutos. Só aceita igualdade
    dos SHAs, quatro checks do provedor esperado e execução bem-sucedida do workflow
    de promoção pelo Diretor, para o SHA exato. A branch sozinha não é autorização.
+   Se a listagem filtrada da API não comprovar a execução, o agendador lê
+   até 100 execuções do mesmo workflow e reaplica todos os critérios locais.
+   Sem uma promoção válida nesse conjunto, não publica.
 4. O poller executa como fm_deploy, usando apenas o sudoers existente e o guard.
    Sem chaves novas, sem Docker direto e sem abrir porta. O transporte GitHub é
    HTTPS público com verificação TLS. Se privatizar, implementar credencial de leitura
