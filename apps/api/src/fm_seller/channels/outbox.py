@@ -299,11 +299,15 @@ def _send_one(
             ).fetchone()
         ):
             reason = "destinatario_interno"
-        elif staff_alert and not window_open(ctx["last_inbound_at"], now):
+        elif (
+            staff_alert
+            and configured_staff is not None
+            and not window_open(configured_staff["last_inbound_at"], now)
+        ):
             reason = "alerta_equipe_janela_24h_fechada"
         elif ctx["channel"] not in senders:
             reason = "canal_sem_adaptador"
-        elif ctx["personal_contact"]:
+        elif ctx["personal_contact"] and not staff_alert:
             reason = "contato_pessoal"
         elif row["author"] in ("bot", "recovery") and ctx["manual_pause_until"] is not None:
             reason = "atendimento_manual"
@@ -358,7 +362,7 @@ def _send_one(
                         reason = "canal_sem_adaptador"
                 except CryptoError:
                     reason = "credencial_ilegivel"
-        if reason is None and ctx is not None:
+        if reason is None and ctx is not None and not staff_alert:
             in_window = window_open(ctx["last_inbound_at"], now)
             manual_evolution = (
                 row["author"] == "human"

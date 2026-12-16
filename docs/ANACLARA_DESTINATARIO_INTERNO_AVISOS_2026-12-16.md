@@ -43,3 +43,18 @@ não volta. Verificar que áudio interno não abre a janela e que o texto de
 ativação e descadastro continuam funcionando. Testar a instrução no painel em
 desktop, tablet e celular. CI e um envio real ao aparelho de suporte são
 evidências separadas. Sem alteração de esquema ou deploy.
+
+## Contato pessoal pode ser destinatário sem virar cliente
+
+Base: `0b50d5e7b4a2fa4a17e414a05ffd2219eade4d46`. O teste real encontrou
+um destino autorizado marcado como pessoal. A marcação continua intacta:
+não libera caixa de entrada, mensagens ordinárias, recuperação, transcrição
+nem acesso ao histórico pela IA. A exceção se limita ao aviso operacional,
+para o número exato autorizado na área restrita e com canal habilitado.
+
+Para o contato pessoal, a janela usa só o comprovante do comando de texto
+“ativar avisos”, sem guardar o conteúdo nem o ID original do provedor. A
+janela não usa conversas privadas anteriores, e áudio não a abre. “SAIR” e
+a desativação no painel continuam bloqueando novos envios, preservadas as
+demais regras de consentimento, isolamento por empresa, pausa manual e piloto.
+Sem mudança de esquema. A entrega real continua sendo um aceite separado.
