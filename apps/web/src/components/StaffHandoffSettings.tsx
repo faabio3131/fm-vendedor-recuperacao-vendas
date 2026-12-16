@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 const ENDPOINT = "/v1/connections/staff-handoff";
 const DEFAULT_PHONE_PREFIX = "+55 ";
 type AlertSettings = {
+  configured?: boolean;
   enabled: boolean;
   masked_phone: string | null;
   window_open: boolean;
@@ -18,6 +19,7 @@ export function StaffHandoffSettings() {
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; text: string } | null>(null);
+  const configured = settings?.configured ?? (settings?.enabled ? true : undefined);
   const input = phone.trim();
   const enteredDigits = input.replace(/[+ ()-]/g, "");
   const digits = !input.startsWith("+") && /^[1-9]\d{9,10}$/.test(enteredDigits)
@@ -74,8 +76,12 @@ export function StaffHandoffSettings() {
           <span className="muted">{settings.window_open ? "Janela de resposta aberta." : "Janela de resposta fechada: o WhatsApp do responsável precisa enviar uma mensagem à empresa para reabri-la."}</span>
         </p>
       )}
-      {settings && !settings.enabled && <p className="muted">Avisos desativados.</p>}
-      {settings?.enabled && <p className="muted">Desativar bloqueia avisos ainda não despachados. Envios já iniciados não podem ser recolhidos.</p>}
+      {configured === false && <p className="muted"><strong>Nenhum número cadastrado.</strong> Salve o WhatsApp autorizado do responsável para ativar os avisos.</p>}
+      {settings && configured === undefined && <p className="muted">Não foi possível confirmar se há um número cadastrado. Reabra a área restrita para consultar.</p>}
+      {configured && !settings?.enabled && (
+        <p className="muted"><strong>Número cadastrado, mas indisponível para avisos.</strong> Confirme que o contato autorizado continua em atendimento humano ou cadastre outro responsável.</p>
+      )}
+      {configured && <p className="muted">Desativar bloqueia avisos ainda não despachados. Envios já iniciados não podem ser recolhidos.</p>}
       {!settings && !feedback && <p role="status">Carregando ajustes de aviso…</p>}
       <form onSubmit={(event) => { event.preventDefault(); void save(false); }}>
         <label>
@@ -99,7 +105,7 @@ export function StaffHandoffSettings() {
         </label>
         <div className="row">
           <button className="primary" disabled={busy || !settings || !numberValid || !consent}>Salvar número</button>
-          {settings?.enabled && <button type="button" disabled={busy} onClick={() => void save(true)}>Desativar avisos</button>}
+          {configured && <button type="button" disabled={busy} onClick={() => void save(true)}>Desativar avisos</button>}
           <Link href="/inbox">Abrir fila de conversas</Link>
         </div>
       </form>

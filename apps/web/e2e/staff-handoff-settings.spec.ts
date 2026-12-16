@@ -13,6 +13,7 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
     }
     await route.fulfill({
       json: {
+        configured,
         enabled: configured,
         masked_phone: configured ? "•••• 0123" : null,
         window_open: false,
@@ -32,6 +33,7 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
   await unlockRestricted(page);
 
   const card = page.getByRole("region", { name: "Avisos de atendimento humano" });
+  await expect(card.getByText("Nenhum número cadastrado.")).toBeVisible();
   const save = card.getByRole("button", { name: "Salvar número" });
   const field = card.getByLabel("WhatsApp do responsável");
   const localPhone = "11900000000"; // Synthetic; requests are intercepted.
@@ -70,4 +72,30 @@ test("aviso interno: link protegido, consentimento, máscara e desativação", a
     { phone: mockedPhone, consent_confirmed: true },
     { phone: null, consent_confirmed: false },
   ]);
+});
+
+test("aviso interno: cadastro indisponível não se confunde com cadastro vazio", async ({ page }) => {
+  const writes: unknown[] = [];
+  let configured = true;
+  await page.route("**/v1/connections/staff-handoff", async (route) => {
+    if (route.request().method() === "PUT") {
+      writes.push(route.request().postDataJSON());
+      configured = false;
+    }
+    await route.fulfill({ json: { configured, enabled: false, masked_phone: null, window_open: false } });
+  });
+  await page.goto("/login");
+  await page.getByLabel("Login de desenvolvimento (e-mail)").fill("demo@example.test");
+  await page.getByRole("button", { name: "Entrar (simulado)" }).click();
+  await expect(page.getByRole("heading", { name: "Visão geral" })).toBeVisible();
+  await page.goto("/connections#avisos-atendimento");
+  await unlockRestricted(page);
+  const card = page.getByRole("region", { name: "Avisos de atendimento humano" });
+  await expect(card.getByText("Número cadastrado, mas indisponível para avisos.")).toBeVisible();
+  await expect(card.getByText("Nenhum número cadastrado.")).toHaveCount(0);
+  await expect(card.getByText("Janela de resposta fechada", { exact: false })).toHaveCount(0);
+  await expect(card.getByLabel("WhatsApp do responsável")).toHaveValue("+55 ");
+  await card.getByRole("button", { name: "Desativar avisos" }).click();
+  await expect(card.getByText("Nenhum número cadastrado.")).toBeVisible();
+  expect(writes).toEqual([{ phone: null, consent_confirmed: false }]);
 });
