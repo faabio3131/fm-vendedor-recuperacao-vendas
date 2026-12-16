@@ -33,6 +33,7 @@ _COLUMNS = "SELECT cv.id,cv.contact_id,cv.last_inbound_at,ct.phone"
 
 
 class StaffHandoffStatus(TypedDict):
+    configured: bool
     enabled: bool
     masked_phone: str | None
     window_open: bool
@@ -74,10 +75,16 @@ def staff_destination(conn: Conn, tenant_id: uuid.UUID) -> dict[str, Any] | None
     return destination if _phone_digest(phone) == config["recipient_phone_sha256"] else None
 
 
-def _status(row: dict[str, Any] | None) -> StaffHandoffStatus:
+def _status(row: dict[str, Any] | None, *, configured: bool = False) -> StaffHandoffStatus:
     if row is None:
-        return {"enabled": False, "masked_phone": None, "window_open": False}
+        return {
+            "configured": configured,
+            "enabled": False,
+            "masked_phone": None,
+            "window_open": False,
+        }
     return {
+        "configured": True,
         "enabled": True,
         "masked_phone": "•••• " + row["phone"][-4:],
         "window_open": window_open(row["last_inbound_at"], datetime.now(UTC)),
@@ -87,7 +94,13 @@ def _status(row: dict[str, Any] | None) -> StaffHandoffStatus:
 def get_staff_handoff(db: Database, principal: Principal) -> StaffHandoffStatus:
     require_owner(principal)
     with db.tx(tenant_id=principal.tenant_id, user_id=principal.user_id) as conn:
-        return _status(staff_destination(conn, principal.tenant_id))
+        destination = staff_destination(conn, principal.tenant_id)
+        if destination is not None:
+            return _status(destination)
+        configured = conn.execute(
+            "SELECT 1 FROM staff_handoff_settings WHERE tenant_id=%s", (principal.tenant_id,)
+        ).fetchone()
+        return _status(None, configured=configured is not None)
 
 
 def put_staff_handoff(db: Database, principal: Principal, body: object) -> StaffHandoffStatus:

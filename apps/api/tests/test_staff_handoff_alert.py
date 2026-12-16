@@ -188,7 +188,7 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     password = "synthetic-staff-settings-passphrase"
     restricted.provision(s.db, s.tenant, user, password)
     assert client.post("/v1/auth/restricted/unlock", json={"password": password}).status_code == 200
-    off = {"enabled": False, "masked_phone": None, "window_open": False}
+    off = {"configured": False, "enabled": False, "masked_phone": None, "window_open": False}
     assert client.get(uri).json() == off
     response = client.put(uri, json={**payload, "consent_confirmed": False})
     assert response.status_code == 400 and phone not in response.text
@@ -201,7 +201,13 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     assert s.env.sql(
         "SELECT count(*) FROM staff_handoff_settings WHERE tenant_id=%s", (s.tenant,)
     ) == [(0,)]
-    on = {"enabled": True, "masked_phone": "•••• " + phone[-4:], "window_open": True}
+    mask = "•••• " + phone[-4:]
+    on = {
+        "configured": True,
+        "enabled": True,
+        "masked_phone": mask,
+        "window_open": True,
+    }
     response = client.put(uri, json=payload)
     assert response.status_code == 200 and response.json() == on and phone not in response.text
     assert client.get(uri).json() == on
@@ -217,5 +223,12 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
         (destination,),
     )
     assert client.get(uri).json() == {**on, "window_open": False}
+    s.env.sql("UPDATE conversations SET status='bot' WHERE id=%s", (destination,))
+    response = client.get(uri)
+    assert response.json() == {**off, "configured": True}
+    assert phone not in response.text and mask not in response.text
+    assert s.env.sql(
+        "SELECT count(*) FROM messages WHERE tenant_id=%s AND staff_alert", (s.tenant,)
+    ) == [(0,)]
     assert client.put(uri, json={"phone": None, "consent_confirmed": False}).json() == off
     assert client.get(uri).json() == off
