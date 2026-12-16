@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from fm_seller.ai.model import SimulatedAiModel
+from fm_seller.channels.inbound import record_inbound
 from fm_seller.channels.outbox import _send_one, flush_outbox
 from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.db import Database
@@ -29,7 +30,7 @@ def _staff(s: Setup, tenant: uuid.UUID | None = None) -> tuple[str, uuid.UUID]:
     with s.db.tx(tenant_id=tenant) as conn:
         _, conversation = upsert_conversation(conn, tenant, phone, "")
         conn.execute(
-            "UPDATE conversations SET status='human', last_inbound_at=%s WHERE id=%s",
+            "UPDATE conversations SET last_inbound_at=%s WHERE id=%s",
             (datetime.now(UTC), conversation),
         )
     return phone, conversation
@@ -134,7 +135,8 @@ def test_staff_destination_must_be_separate_authorized_contact(setup: Setup, sce
     elif scenario == "own_conversation":
         _configure(s, s.phone, s.conv)
     s.incoming("atendimento humano")
-    assert s.process(SimulatedAiModel(), s.cfg(web_origin="https://app.example.test")) == "handoffs"
+    expected = "ignored" if scenario == "own_conversation" else "handoffs"
+    assert s.process(SimulatedAiModel(), s.cfg(web_origin="https://app.example.test")) == expected
     assert s.env.sql(
         "SELECT count(*) FROM messages WHERE tenant_id=%s AND staff_alert", (s.tenant,)
     ) == [(0,)]
@@ -197,7 +199,9 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     other = uuid.UUID(s.env.tenant("Other synthetic", f"{uuid.uuid4()}@example.test"))
     other_phone, _ = _staff(s, other)
     response = client.put(uri, json={**payload, "phone": other_phone})
-    assert response.status_code == 400 and other_phone not in response.text
+    assert response.status_code == 200 and other_phone not in response.text
+    assert response.json()["window_open"] is False  # Never reads another tenant's inbound.
+    assert client.put(uri, json={"phone": None, "consent_confirmed": False}).json() == off
     assert s.env.sql(
         "SELECT count(*) FROM staff_handoff_settings WHERE tenant_id=%s", (s.tenant,)
     ) == [(0,)]
@@ -217,13 +221,13 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     assert s.env.sql(
         "SELECT detail FROM audit_log WHERE tenant_id=%s AND action='fm.staff_handoff.enabled'",
         (s.tenant,),
-    ) == [({},)]
+    ) == [({},), ({},)]
     s.env.sql(
         "UPDATE conversations SET last_inbound_at=now()-interval '25 hours' WHERE id=%s",
         (destination,),
     )
     assert client.get(uri).json() == {**on, "window_open": False}
-    s.env.sql("UPDATE conversations SET status='bot' WHERE id=%s", (destination,))
+    s.env.sql("UPDATE conversations SET personal_contact=true WHERE id=%s", (destination,))
     response = client.get(uri)
     assert response.json() == {**off, "configured": True}
     assert phone not in response.text and mask not in response.text
@@ -232,3 +236,82 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     ) == [(0,)]
     assert client.put(uri, json={"phone": None, "consent_confirmed": False}).json() == off
     assert client.get(uri).json() == off
+
+
+def test_configure_staff_then_open_window_without_customer_handoff(
+    setup: Setup, client: TestClient
+) -> None:
+    s = setup
+    uri = "/v1/connections/staff-handoff"
+    assert login(client, s.email).status_code == 200
+    user = s.env.sql("SELECT id FROM users WHERE email=%s", (s.email,))[0][0]
+    password = "synthetic-staff-only-passphrase"
+    restricted.provision(s.db, s.tenant, user, password)
+    assert client.post("/v1/auth/restricted/unlock", json={"password": password}).status_code == 200
+    phone = "5511900000199"
+    response = client.put(uri, json={"phone": "+" + phone, "consent_confirmed": True})
+    assert response.status_code == 200
+    pending = {
+        "configured": True,
+        "enabled": True,
+        "masked_phone": "•••• 0199",
+        "window_open": False,
+    }
+    assert response.json() == pending
+    assert client.get(uri).json() == pending
+    destination, contact = s.env.sql(
+        "SELECT cv.id, cv.contact_id FROM conversations cv JOIN staff_handoff_settings sh "
+        "ON cv.id=sh.conversation_id WHERE sh.tenant_id=%s",
+        (s.tenant,),
+    )[0]
+    counts = {"messages": 0, "opt_outs": 0, "duplicates": 0}
+    for _ in range(2):
+        with s.db.tx(tenant_id=s.tenant) as conn:
+            record_inbound(
+                conn,
+                s.tenant,
+                contact_id=contact,
+                conv_id=destination,
+                identity=phone,
+                text="ativar avisos",
+                message_id="synthetic-staff-activation",
+                counts=counts,
+            )
+    assert counts == {"messages": 0, "opt_outs": 0, "duplicates": 1}
+    assert client.get(uri).json() == {**pending, "window_open": True}
+    assert s.env.sql(
+        "SELECT status,handoff_reason FROM conversations WHERE id=%s", (destination,)
+    ) == [("bot", None)]
+    assert s.env.sql(
+        "SELECT direction,author,body,handled FROM messages WHERE conversation_id=%s",
+        (destination,),
+    ) == [("in", "system", "", True)]
+    inbox = client.get("/v1/inbox")
+    assert inbox.status_code == 200 and str(destination) not in inbox.text
+    assert client.get(f"/v1/inbox/{destination}").status_code == 404
+    assert client.post(f"/v1/inbox/{destination}/reply", json={"body": "teste"}).status_code == 404
+    s.incoming("quero falar com um humano")
+    assert s.process(SimulatedAiModel(), s.cfg(web_origin="https://app.example.test")) == "handoffs"
+    assert s.env.sql(
+        "SELECT conversation_id FROM messages WHERE tenant_id=%s AND staff_alert", (s.tenant,)
+    ) == [(destination,)]
+    with s.db.tx(tenant_id=s.tenant) as conn:
+        record_inbound(
+            conn,
+            s.tenant,
+            contact_id=contact,
+            conv_id=destination,
+            identity=phone,
+            text="SAIR",
+            message_id="synthetic-staff-optout",
+            counts=counts,
+        )
+    assert counts["opt_outs"] == 1
+    assert client.get(uri).json() == {
+        "configured": True,
+        "enabled": False,
+        "masked_phone": None,
+        "window_open": False,
+    }
+    response = client.put(uri, json={"phone": "+" + phone, "consent_confirmed": True})
+    assert response.status_code == 400 and phone not in response.text

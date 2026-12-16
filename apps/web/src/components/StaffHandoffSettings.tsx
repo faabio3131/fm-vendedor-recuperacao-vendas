@@ -69,17 +69,17 @@ export function StaffHandoffSettings() {
     <section className="card" id="avisos-atendimento" aria-labelledby="staff-handoff-title">
       <h2 id="staff-handoff-title">Avisos de atendimento humano</h2>
       <p>Quando alguém pedir uma pessoa, a equipe pode receber no WhatsApp um aviso com link para a fila. O aviso não inclui o nome, o telefone nem a conversa do cliente.</p>
-      <p className="muted">Antes de salvar, peça ao responsável que envie “atendimento humano” ao WhatsApp da empresa e confirme que esse contato interno está em atendimento humano. A entrega depende de um canal de envio habilitado e de uma janela de resposta válida.</p>
+      <p className="muted">Salve o WhatsApp interno autorizado da equipe. Depois, peça ao responsável que envie “ativar avisos” pelo número cadastrado para o WhatsApp da empresa. Ele não precisa pedir atendimento nem entrar na fila. A entrega depende de um canal de envio habilitado e de uma janela de resposta válida.</p>
       {settings?.enabled && (
         <p>
           <strong>Destino: {settings.masked_phone ?? "número cadastrado"}</strong>{" "}
-          <span className="muted">{settings.window_open ? "Janela de resposta aberta." : "Janela de resposta fechada: o WhatsApp do responsável precisa enviar uma mensagem à empresa para reabri-la."}</span>
+          <span className="muted">{settings.window_open ? "Janela de resposta aberta." : "Janela de resposta fechada: envie “ativar avisos” do WhatsApp cadastrado para o WhatsApp da empresa."}</span>
         </p>
       )}
       {configured === false && <p className="muted"><strong>Nenhum número cadastrado.</strong> Salve o WhatsApp autorizado do responsável para ativar os avisos.</p>}
       {settings && configured === undefined && <p className="muted">Não foi possível confirmar se há um número cadastrado. Reabra a área restrita para consultar.</p>}
       {configured && !settings?.enabled && (
-        <p className="muted"><strong>Número cadastrado, mas indisponível para avisos.</strong> Confirme que o contato autorizado continua em atendimento humano ou cadastre outro responsável.</p>
+        <p className="muted"><strong>Número cadastrado, mas indisponível para avisos.</strong> Verifique se o número está bloqueado para mensagens ou cadastre outro responsável.</p>
       )}
       {configured && <p className="muted">Desativar bloqueia avisos ainda não despachados. Envios já iniciados não podem ser recolhidos.</p>}
       {!settings && !feedback && <p role="status">Carregando ajustes de aviso…</p>}

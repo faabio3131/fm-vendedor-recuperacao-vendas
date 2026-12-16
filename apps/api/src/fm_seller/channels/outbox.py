@@ -285,12 +285,20 @@ def _send_one(
             reason = "sem_telefone" if ctx is None or ctx["channel"] == "whatsapp" else "sem_id"
         elif staff_alert and (
             ctx["channel"] != "whatsapp"
-            or ctx["status"] != "human"
             or configured_staff is None
             or configured_staff["id"] != row["conversation_id"]
             or configured_staff["phone"] != recipient
         ):
             reason = "alerta_equipe_nao_autorizado"
+        elif (
+            not staff_alert
+            and row["author"] in ("bot", "recovery")
+            and conn.execute(
+                "SELECT 1 FROM staff_handoff_settings WHERE tenant_id=%s AND conversation_id=%s",
+                (tenant_id, row["conversation_id"]),
+            ).fetchone()
+        ):
+            reason = "destinatario_interno"
         elif staff_alert and not window_open(ctx["last_inbound_at"], now):
             reason = "alerta_equipe_janela_24h_fechada"
         elif ctx["channel"] not in senders:

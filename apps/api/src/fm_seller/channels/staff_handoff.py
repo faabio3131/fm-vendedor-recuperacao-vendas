@@ -10,6 +10,7 @@ from typing import Any, TypedDict
 from urllib.parse import urlsplit
 
 from fm_seller.channels.reply_policy import window_open
+from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.config import Settings
 from fm_seller.db import Conn, Database
 from fm_seller.errors import bad_request
@@ -21,8 +22,8 @@ STAFF_ALERT = "Aviso automático: há um atendimento aguardando a equipe. Abra a
 _ELIGIBLE = (
     " FROM conversations cv "
     "JOIN contacts ct ON ct.id=cv.contact_id AND ct.tenant_id=cv.tenant_id "
-    "WHERE cv.tenant_id=%s AND cv.channel='whatsapp' AND cv.status='human' "
-    "AND cv.manual_pause_until IS NULL AND cv.last_inbound_at IS NOT NULL "
+    "WHERE cv.tenant_id=%s AND cv.channel='whatsapp' "
+    "AND cv.manual_pause_until IS NULL "
     "AND ct.phone IS NOT NULL AND ct.phone<>'' "
     "AND NOT EXISTS (SELECT 1 FROM conversations pc WHERE pc.tenant_id=cv.tenant_id "
     "AND pc.contact_id=cv.contact_id AND pc.personal_contact) "
@@ -128,16 +129,19 @@ def put_staff_handoff(db: Database, principal: Principal, body: object) -> Staff
         if body["consent_confirmed"] is not True:
             raise bad_request("staff_consent_required", "Confirme o consentimento da equipe.")
         digits = _normalize_phone(phone)
-        rows = conn.execute(
-            _COLUMNS + _ELIGIBLE + "AND ct.phone=%s LIMIT 2", (tenant_id, digits)
-        ).fetchall()
-        if len(rows) != 1:
+        # The conversation is just the existing WhatsApp transport record.
+        # Do not create a human handoff or send a message when saving a recipient.
+        _, conversation_id = upsert_conversation(conn, tenant_id, digits, "")
+        selected = conn.execute(
+            _COLUMNS + _ELIGIBLE + "AND cv.id=%s FOR UPDATE OF cv",
+            (tenant_id, conversation_id),
+        ).fetchone()
+        if selected is None:
             raise bad_request(
                 "staff_destination_unavailable",
-                "Use um contato interno autorizado que já escreveu pelo WhatsApp "
-                "e esteja em atendimento humano nesta empresa.",
+                "Este número está indisponível para avisos. "
+                "Use outro contato interno autorizado ou verifique se o contato está bloqueado.",
             )
-        selected = rows[0]
         conn.execute(
             "INSERT INTO staff_handoff_settings(tenant_id,conversation_id,recipient_phone_sha256) "
             "VALUES(%s,%s,%s) ON CONFLICT (tenant_id) DO UPDATE SET "

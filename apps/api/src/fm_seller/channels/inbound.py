@@ -6,6 +6,7 @@ contato: telefone só com dígitos no WhatsApp, `canal:id` nos canais de rede so
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -55,14 +56,37 @@ def record_inbound(
     conversation = conn.execute(
         "SELECT EXISTS (SELECT 1 FROM conversations pv WHERE pv.tenant_id=cv.tenant_id "
         "AND pv.contact_id=cv.contact_id AND pv.personal_contact) AS personal_contact, "
-        "manual_pause_until FROM conversations cv WHERE tenant_id=%s AND id=%s",
-        (tenant_id, conv_id),
+        "cv.manual_pause_until, (cv.channel='whatsapp' AND EXISTS ("
+        "SELECT 1 FROM staff_handoff_settings sh WHERE sh.tenant_id=cv.tenant_id "
+        "AND sh.conversation_id=cv.id AND sh.recipient_phone_sha256=%s)) AS staff_recipient "
+        "FROM conversations cv WHERE tenant_id=%s AND id=%s",
+        (hashlib.sha256(identity.encode()).hexdigest(), tenant_id, conv_id),
     ).fetchone()
     if conversation and conversation["personal_contact"]:
         # Do not persist body, message ID or media for excluded contacts.
         # A consent revocation still applies, silently, without sending a reply.
         if optout:
             suppress_identity(conn, tenant_id, identity, "opt_out")
+        return
+    if conversation and conversation["staff_recipient"]:
+        # Deduplicate the verified inbound without storing its contents or treating staff as a lead.
+        internal = conn.execute(
+            "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
+            "provider_message_id, handled) VALUES (%s,%s,'in','system','','received',%s,true) "
+            "ON CONFLICT DO NOTHING RETURNING id",
+            (tenant_id, conv_id, message_id),
+        ).fetchone()
+        if internal is None:
+            counts["duplicates"] += 1
+            return
+        if optout:
+            suppress_identity(conn, tenant_id, identity, "opt_out")
+            counts["opt_outs"] += 1
+        else:
+            conn.execute(
+                "UPDATE conversations SET last_inbound_at=now() WHERE tenant_id=%s AND id=%s",
+                (tenant_id, conv_id),
+            )
         return
     paused = bool(conversation and conversation["manual_pause_until"] is not None)
     inserted = conn.execute(
