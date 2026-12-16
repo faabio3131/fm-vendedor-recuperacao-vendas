@@ -1064,3 +1064,9 @@ decisão do Diretor.
 | Operacional | Um aviso genérico no aparelho de suporte, com link para fila autenticada, sem dados do cliente | Ensaio real autorizado após confirmar o SHA na Contabo |
 
 Escopo e referência: [checkpoint de suporte](ANACLARA_DESTINATARIO_INTERNO_AVISOS_2026-12-16.md).
+
+Na candidata para contato pessoal, verificar também: marcação pessoal
+preservada; comando de texto abre janela sem usar conversas anteriores;
+mensagem comum ao mesmo destinatário não sai; aviso operacional simulado
+sai uma vez; descadastro continua vigente. Não promover sem CI no SHA
+exato e autorização. Não confundir simulação com entrega real.

@@ -62,24 +62,32 @@ def record_inbound(
         "FROM conversations cv WHERE tenant_id=%s AND id=%s",
         (hashlib.sha256(identity.encode()).hexdigest(), tenant_id, conv_id),
     ).fetchone()
-    if conversation and conversation["personal_contact"]:
+    activate = media_id is None and normalize(text) == "ativar avisos"
+    private = bool(conversation and conversation["personal_contact"])
+    internal_staff = bool(conversation and conversation["staff_recipient"])
+    if private and not (internal_staff and activate):
         # Do not persist body, message ID or media for excluded contacts.
         # A consent revocation still applies, silently, without sending a reply.
         if optout:
             suppress_identity(conn, tenant_id, identity, "opt_out")
+            if internal_staff:
+                counts["opt_outs"] += 1
         return
-    if conversation and conversation["staff_recipient"]:
-        # Staff control is explicitly text-only. In particular, uninspected audio
-        # must not reopen the window or reach transcription or sales.
-        activate = media_id is None and normalize(text) == "ativar avisos"
+    if internal_staff:
+        # Audio never opens the staff window or reaches transcription or sales.
         if not (activate or optout):
             return
-        # Deduplicate the control without retaining its contents or creating a lead.
+        # For an opted-in personal number, retain only a digest of the activation
+        # receipt, not its raw ID or content. Do not touch contact activity.
+        receipt_id = message_id
+        if private:
+            digest = hashlib.sha256(f"{tenant_id}:{conv_id}:{message_id}".encode()).hexdigest()
+            receipt_id = "staff-private-activation:" + digest
         internal = conn.execute(
             "INSERT INTO messages (tenant_id, conversation_id, direction, author, body, status, "
             "provider_message_id, handled) VALUES (%s,%s,'in','system','','received',%s,true) "
             "ON CONFLICT DO NOTHING RETURNING id",
-            (tenant_id, conv_id, message_id),
+            (tenant_id, conv_id, receipt_id),
         ).fetchone()
         if internal is None:
             counts["duplicates"] += 1
@@ -87,7 +95,7 @@ def record_inbound(
         if optout:
             suppress_identity(conn, tenant_id, identity, "opt_out")
             counts["opt_outs"] += 1
-        else:
+        elif not private:
             conn.execute(
                 "UPDATE conversations SET last_inbound_at=now() WHERE tenant_id=%s AND id=%s",
                 (tenant_id, conv_id),

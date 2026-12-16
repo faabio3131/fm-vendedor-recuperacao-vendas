@@ -25,12 +25,20 @@ _ELIGIBLE = (
     "WHERE cv.tenant_id=%s AND cv.channel='whatsapp' "
     "AND cv.manual_pause_until IS NULL "
     "AND ct.phone IS NOT NULL AND ct.phone<>'' "
-    "AND NOT EXISTS (SELECT 1 FROM conversations pc WHERE pc.tenant_id=cv.tenant_id "
-    "AND pc.contact_id=cv.contact_id AND pc.personal_contact) "
     "AND NOT EXISTS (SELECT 1 FROM suppressions sp WHERE sp.tenant_id=cv.tenant_id "
     "AND sp.identity=ct.phone) "
 )
-_COLUMNS = "SELECT cv.id,cv.contact_id,cv.last_inbound_at,ct.phone"
+# Ordinary personal traffic must never renew the opt-in window. Only a
+# verified text command recorded by record_inbound can open it.
+_COLUMNS = (
+    "SELECT cv.id,cv.contact_id,ct.phone,CASE WHEN EXISTS ("
+    "SELECT 1 FROM conversations pc WHERE pc.tenant_id=cv.tenant_id "
+    "AND pc.contact_id=cv.contact_id AND pc.personal_contact) THEN ("
+    "SELECT max(m.created_at) FROM messages m WHERE m.tenant_id=cv.tenant_id "
+    "AND m.conversation_id=cv.id AND m.direction='in' AND m.author='system' "
+    "AND m.provider_message_id LIKE 'staff-private-activation:%%') "
+    "ELSE cv.last_inbound_at END AS last_inbound_at"
+)
 
 
 class StaffHandoffStatus(TypedDict):

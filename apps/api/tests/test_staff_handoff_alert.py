@@ -230,8 +230,8 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     assert client.get(uri).json() == {**on, "window_open": False}
     s.env.sql("UPDATE conversations SET personal_contact=true WHERE id=%s", (destination,))
     response = client.get(uri)
-    assert response.json() == {**off, "configured": True}
-    assert phone not in response.text and mask not in response.text
+    assert response.json() == {**on, "window_open": False}
+    assert phone not in response.text
     assert s.env.sql(
         "SELECT count(*) FROM messages WHERE tenant_id=%s AND staff_alert", (s.tenant,)
     ) == [(0,)]
@@ -239,8 +239,9 @@ def test_staff_settings_require_owner_grant_and_consent_and_never_send(
     assert client.get(uri).json() == off
 
 
+@pytest.mark.parametrize("private", [False, True], ids=["ordinary", "personal"])
 def test_configure_staff_then_open_window_without_customer_handoff(
-    setup: Setup, client: TestClient
+    setup: Setup, client: TestClient, private: bool
 ) -> None:
     s = setup
     uri = "/v1/connections/staff-handoff"
@@ -250,6 +251,13 @@ def test_configure_staff_then_open_window_without_customer_handoff(
     restricted.provision(s.db, s.tenant, user, password)
     assert client.post("/v1/auth/restricted/unlock", json={"password": password}).status_code == 200
     phone = "5511900000199"
+    if private:
+        with s.db.tx(tenant_id=s.tenant) as conn:
+            _, conv = upsert_conversation(conn, s.tenant, phone, "")
+            conn.execute(
+                "UPDATE conversations SET personal_contact=true,status='human' WHERE id=%s",
+                (conv,),
+            )
     response = client.put(uri, json={"phone": "+" + phone, "consent_confirmed": True})
     assert response.status_code == 200
     pending = {
@@ -302,11 +310,22 @@ def test_configure_staff_then_open_window_without_customer_handoff(
     assert client.get(uri).json() == {**pending, "window_open": True}
     assert s.env.sql(
         "SELECT status,handoff_reason FROM conversations WHERE id=%s", (destination,)
-    ) == [("bot", None)]
+    ) == [("human" if private else "bot", None)]
     assert s.env.sql(
         "SELECT direction,author,body,handled FROM messages WHERE conversation_id=%s",
         (destination,),
     ) == [("in", "system", "", True)]
+    if private:
+        assert s.env.sql(
+            "SELECT personal_contact,last_inbound_at FROM conversations WHERE id=%s",
+            (destination,),
+        ) == [(True, None)]
+        (receipt,) = s.env.sql(
+            "SELECT provider_message_id FROM messages WHERE conversation_id=%s",
+            (destination,),
+        )[0]
+        assert receipt.startswith("staff-private-activation:")
+        assert "synthetic-staff-activation" not in receipt
     inbox = client.get("/v1/inbox")
     assert inbox.status_code == 200 and str(destination) not in inbox.text
     assert client.get(f"/v1/inbox/{destination}").status_code == 404
@@ -316,6 +335,40 @@ def test_configure_staff_then_open_window_without_customer_handoff(
     assert s.env.sql(
         "SELECT conversation_id FROM messages WHERE tenant_id=%s AND staff_alert", (s.tenant,)
     ) == [(destination,)]
+    if private:
+        s.env.sql(
+            "UPDATE connections SET config_encrypted=%s WHERE tenant_id=%s "
+            "AND provider='evolution'",
+            (
+                s.env.box.encrypt(
+                    {"instance_name": "synthetic"}, tenant_id=s.tid, provider="evolution"
+                ),
+                s.tid,
+            ),
+        )
+        sender = SyntheticEvolutionSender()
+        with s.db.tx(tenant_id=s.tenant) as conn:
+            staff_row = conn.execute(
+                "UPDATE messages SET status='sending' WHERE conversation_id=%s AND staff_alert "
+                "RETURNING *",
+                (destination,),
+            ).fetchone()
+            assert staff_row is not None
+            ordinary_row = conn.execute(
+                "INSERT INTO messages(tenant_id,conversation_id,direction,author,body,status) "
+                "VALUES (%s,%s,'out','human','synthetic ordinary reply','sending') RETURNING *",
+                (s.tenant, destination),
+            ).fetchone()
+            assert ordinary_row is not None
+        assert not _send_one(s.db, s.env.box, {"whatsapp": sender}, ordinary_row, datetime.now(UTC))
+        assert _send_one(s.db, s.env.box, {"whatsapp": sender}, staff_row, datetime.now(UTC))
+        assert sender.texts == [
+            (
+                phone,
+                "Aviso automático: há um atendimento aguardando a equipe. "
+                "Abra a fila de conversas: https://app.example.test/inbox",
+            )
+        ]
     with s.db.tx(tenant_id=s.tenant) as conn:
         record_inbound(
             conn,
