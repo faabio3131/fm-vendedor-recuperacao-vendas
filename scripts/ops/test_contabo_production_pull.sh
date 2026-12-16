@@ -67,7 +67,22 @@ github() {
         .check_runs |= map(.head_sha=$sha | .conclusion=$result)
       ' <<< "$payload_fixture"
       ;;
+    actions/workflows/*head_sha=*)
+      if [[ "${TEST_FILTER_EMPTY:-no}" == yes ]]; then
+        printf '{"workflow_runs":[]}\n'
+      else
+        github "actions/workflows/fallback"
+      fi
+      ;;
     actions/workflows/*)
+      case "${TEST_APPROVAL:-yes}" in
+        wrong_owner)
+          jq -c --arg sha "$add" '.workflow_runs[0] |= (.head_sha=$sha | .triggering_actor.login="other")' <<< "$promotion_fixture"
+          return
+          ;;
+        wrong_sha) printf '%s\n' "$promotion_fixture"; return ;;
+        api_failure) return 2 ;;
+      esac
       if [[ "${TEST_APPROVAL:-yes}" == yes ]]; then
         jq -c --arg sha "$add" '.workflow_runs[0].head_sha=$sha' <<< "$promotion_fixture"
       else
@@ -104,6 +119,10 @@ promotion_fixture="$promotion"
 [[ ! -s "$call_log" ]]
 (TEST_APPROVAL=no; run_pull)
 [[ ! -s "$call_log" ]]
+for invalid in wrong_owner wrong_sha api_failure; do
+  (TEST_FILTER_EMPTY=yes; TEST_APPROVAL="$invalid"; run_pull)
+  [[ ! -s "$call_log" ]]
+done
 (TEST_CI=failure; run_pull)
 [[ ! -s "$call_log" ]]
 git -C "$origin" branch -f production "$old"
@@ -125,7 +144,7 @@ set -e
 state="$tmp/clean-state"
 mkdir "$state"
 : > "$call_log"
-(run_pull)
+(TEST_FILTER_EMPTY=yes; run_pull)
 [[ "$(cat "$live_file")" == "$add" && ! -e "$state/recovery-required" ]]
 [[ "$(cat "$call_log")" == $'stage\ndeploy' ]]
 grep -q "^verified $add " "$state/attempt-$add"

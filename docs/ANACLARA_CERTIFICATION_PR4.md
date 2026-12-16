@@ -1070,3 +1070,15 @@ preservada; comando de texto abre janela sem usar conversas anteriores;
 mensagem comum ao mesmo destinatário não sai; aviso operacional simulado
 sai uma vez; descadastro continua vigente. Não promover sem CI no SHA
 exato e autorização. Não confundir simulação com entrega real.
+
+### Cronograma operacional do aviso interno — 16/12/2026
+
+| Etapa | Estado | Evidência ou condição para avançar |
+| --- | --- | --- |
+| PR #187: correção do contato pessoal | Integrada e promovida no GitHub, instalação não confirmada | A [promoção #21](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49837543635) aponta para `64203d0`. A última inspeção da Contabo mostrou `0b50d5e`. |
+| PR #188: validação da promoção | Candidata, aguarda CI no novo HEAD | O agendador consulta o mesmo workflow sem os filtros quando a lista filtrada não comprova a promoção; os critérios de aprovação não mudam. |
+| PR #188: auditoria de dependências | Correção incluída; aguarda auditoria no novo HEAD | No `10f6915`, [API, Web e E2E](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852777911) e [contrato do agendador](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852778597) passaram. A [auditoria Node](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852778706) falhou no `semver`. O lockfile usa agora `7.8.6` em produção e `6.3.2` nos consumidores de desenvolvimento, conforme [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). |
+| Merge e instalação do agendador | Pendentes, decisões separadas | CI do HEAD, autorização de merge e CI pós-merge. Validar a consulta alternativa no host sem aplicar mudanças; obter autorização específica para instalar o agendador e promover o SHA exato. |
+| Aceite operacional do WhatsApp | Pendente | Confirmar o SHA e a saúde na Contabo. Separar o destinatário interno do contato de teste e comprovar exatamente um aviso, sem dados do cliente. |
+
+A CI de uma revisão anterior não certifica o novo commit. Merge, instalação ou publicação não estão autorizados por este registro.

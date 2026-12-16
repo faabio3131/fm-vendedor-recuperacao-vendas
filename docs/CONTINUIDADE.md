@@ -7,11 +7,10 @@ documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta
 
 ## Retomada dos avisos ao suporte — 16/12/2026
 
-A PR #185 foi integrada sem promoção. Veja a [separação entre suporte e
-cliente](ANACLARA_DESTINATARIO_INTERNO_AVISOS_2026-12-16.md#complemento-à-versão-integrada-da-pr-185)
-e o aceite local na [matriz](ANACLARA_CERTIFICATION_PR4.md#aceite-do-destinatário-interno).
-Verificar a CI no SHA autorizado antes de pedir promoção. Entrega real
-no WhatsApp continua pendente.
+A PR #187 foi promovida no GitHub, mas a inspeção ainda mostrou a versão anterior na Contabo.
+A PR #188 corrige a validação da promoção e atualiza a dependência Node indicada na auditoria.
+Consultar a [matriz e cronograma atualizados](ANACLARA_CERTIFICATION_PR4.md#cronograma-operacional-do-aviso-interno--16122026)
+antes de autorizar merge, instalação ou deploy. Entrega real no WhatsApp continua pendente.
 
 ## Retomada do Core FM — 15/12/2026
 

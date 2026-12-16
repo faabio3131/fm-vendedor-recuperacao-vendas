@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["httpx2>=2.0,<3", "pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = ["httpx2>=2.0,<3", "pytest>=8", "ruff>=0.6", "mypy==2.4.1"]
 
 [build-system]
 requires = ["setuptools>=68"]
