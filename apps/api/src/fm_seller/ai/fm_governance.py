@@ -699,6 +699,17 @@ def _prose_violation(text: str) -> str | None:
     return None
 
 
+def asks_customer_name(text: str) -> bool:
+    """Recognize the same name request in history and in the outgoing reply."""
+    return bool(
+        re.search(
+            r"\b(?:seu nome|como (?:posso|devo) (?:te )?cham(?:ar|a)|"
+            r"com quem (?:eu )?falo)\b",
+            _phrase(text),
+        )
+    )
+
+
 def _name_evidenced(
     name: str,
     messages: Sequence[str],
@@ -707,16 +718,7 @@ def _name_evidenced(
 ) -> bool:
     escaped = re.escape(_phrase(name))
     return any(
-        (
-            delivered
-            and _phrase(message) == _phrase(name)
-            and bool(
-                re.search(
-                    r"\b(?:seu nome|como posso cham|como devo cham|com quem (?:eu )?falo)",
-                    _phrase(previous_bot),
-                )
-            )
-        )
+        (delivered and _phrase(message) == _phrase(name) and asks_customer_name(previous_bot))
         or bool(
             re.search(
                 r"\b(?:meu nome e |me chamo |pode me chamar de |sou (?:o |a )?)" + escaped + r"\b",
@@ -1020,15 +1022,7 @@ def validate_and_compose(
         "returning_customer": bool(previous_bot) or memory.get("returning_customer") is True,
         "intro_done": memory.get("intro_done") is True or "anaclara" in norm,
         "name_asked": memory.get("name_asked") is True
-        or (
-            not clean_name(customer_name)
-            and bool(
-                re.search(
-                    r"\b(?:seu nome|como posso cham|como devo cham)",
-                    norm,
-                )
-            )
-        ),
+        or (not clean_name(customer_name) and asks_customer_name(final)),
         "segment": segment,
         "products_in_focus": list(output.products_in_focus),
         "active_capabilities": list(output.capability_ids),

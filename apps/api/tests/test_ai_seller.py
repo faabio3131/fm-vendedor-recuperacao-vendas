@@ -464,7 +464,7 @@ def test_fm_portfolio_greeting_after_human_history(s: Setup, db: Database, greet
     assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
     assert not model.calls
     assert s.conv_state() == ("bot", None)
-    assert "Como posso ajudar" in s.outbound()[-1][1]
+    assert "Como posso te ajudar?" in s.outbound()[-1][1]
     s.say("Quero falar com uma pessoa")
     assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
     assert s.conv_state() == ("human", "pediu_atendente")

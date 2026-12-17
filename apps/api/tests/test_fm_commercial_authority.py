@@ -170,7 +170,7 @@ def test_fm_name_capture_and_unknown_capability_are_safe(env: Env, db: Database)
     model = SimulatedAiModel(forced=AiReply("Garantimos qualquer integração sem limitações."))
     s.say("Olá")
     assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
-    assert "Como posso chamar" in s.outbound()[-1][1]
+    assert "E como posso te chamar?" in s.outbound()[-1][1]
     s.say("Me chamo Dani Silva")
     assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
     assert env.sql(

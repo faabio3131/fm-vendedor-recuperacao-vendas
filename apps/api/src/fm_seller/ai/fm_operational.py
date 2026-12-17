@@ -436,9 +436,18 @@ def handle_fm_turn(
         ).fetchone()
         is None
     )
-    if first_contact and portfolio.greeting_reply(list(texts)) is not None:
+    greeting = portfolio.greeting_reply(texts)
+    identity = portfolio.identity_reply(texts)
+    opening = identity
+    if greeting is not None:
+        opening = (
+            first_contact_greeting(greeting)
+            if first_contact
+            else f"{greeting} Como posso te ajudar?"
+        )
+    if opening is not None:
         hello = validate_and_compose(
-            FmModelOutput(first_contact_greeting(), "greeting", (), (), "none", False),
+            FmModelOutput(opening, "greeting", (), (), "none", False),
             inbound_texts=texts,
             offers=(),
             av_plans=(),
