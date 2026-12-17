@@ -26,6 +26,7 @@ from fm_seller.ai.fm_governance import (
     FmModelOutput,
     GovernedResult,
     _fresh_pending,
+    asks_customer_name,
     booking_claim_without_receipt,
     parse_fm_output,
     sanitize_detected_name,
@@ -539,6 +540,8 @@ def introduce_first_contact(governed: GovernedResult) -> GovernedResult:
     if text == governed.final_text:
         return governed
     memory = dict(governed.updated_memory)
+    if asks_customer_name(text):
+        memory["name_asked"] = True
     if "response_sha256" in memory:
         memory["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
     return replace(governed, final_text=text, updated_memory=memory)

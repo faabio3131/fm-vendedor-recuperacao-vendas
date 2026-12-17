@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -283,6 +284,38 @@ def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s
         "SELECT count(*) FROM audit_log WHERE tenant_id=%s AND action='fm.cognition.turn'",
         (s.tid,),
     ) == [(1,)]
+
+
+@pytest.mark.parametrize(
+    "status,receipt,expected_name",
+    [
+        ("queued", False, ""),
+        ("sent", True, ""),
+        ("delivered", False, ""),
+        ("delivered", True, "Dani Silva"),
+        ("read", True, "Dani Silva"),
+    ],
+)
+@pytest.mark.parametrize("standalone", [True, False])
+def test_wa_name_after_opening_requires_provider_delivery(
+    s: Setup, status: str, receipt: bool, expected_name: str, standalone: bool
+) -> None:
+    answer = {**GOOD, "reply_text": "O AtendeVendeIA pode apoiar seu atendimento."}
+    named = {**GOOD, "customer_name_detected": "Dani Silva"}
+    server = Server(ok(named)) if standalone else Server(ok(answer), ok(named))
+    s.incoming("Oi" if standalone else "Como funciona o AtendeVendeIA?")
+    assert s.process(server.model()) == "replied"
+    first = s.replies()[0]
+    assert "como posso te chamar?" in first[1].lower()
+    assert s.projection()["name_asked"] is True
+    assert s.projection()["response_sha256"] == hashlib.sha256(first[1].encode()).hexdigest()
+    s.env.sql(
+        "UPDATE messages SET status=%s,provider_message_id=%s WHERE id=%s",
+        (status, uuid.uuid4().hex if receipt else None, first[0]),
+    )
+    s.incoming("Dani Silva")
+    assert s.process(server.model()) == "replied"
+    assert s.env.sql("SELECT name FROM contacts WHERE id=%s", (s.contact,)) == [(expected_name,)]
 
 
 @pytest.mark.parametrize(
