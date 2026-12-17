@@ -9,6 +9,7 @@ para uma pessoa em vez de a plataforma fingir que a IA respondeu.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -111,6 +112,9 @@ class FallbackAiModel:
             )
             return self._fallback.reply(ctx)
 
+    def _primary_fm_context(self, ctx: FmModelContext) -> FmModelContext:
+        return ctx
+
     def reply_fm(self, ctx: FmModelContext) -> FmProposal:
         # A malformed/unsafe proposal is a semantic rejection, not a reason to
         # bypass the orchestrator's single corrective attempt via the reserve.
@@ -118,12 +122,14 @@ class FallbackAiModel:
         reserve = self._fallback
         if not isinstance(primary, FmCognitiveModel) or not primary.available:
             return FmProposal(problem="provider_error")
-        result = primary.reply_fm(ctx)
+        result = primary.reply_fm(self._primary_fm_context(ctx))
         if (
             result.problem != "provider_error"
             or not isinstance(reserve, FmCognitiveModel)
             or not reserve.available
         ):
+            return result
+        if ctx.deadline is not None and time.monotonic() >= ctx.deadline:
             return result
         log.warning("modelo institucional principal indisponível; usando reserva")
         try:
@@ -145,6 +151,18 @@ class FallbackAiModel:
 
 class InstitutionalFallbackAiModel(FallbackAiModel):
     """Reuse the existing fallback and isolate the second provider to institutional text."""
+
+    # Leave room for the local response path within the 15-second target.
+    # HTTP client timeouts bound individual operations, not wall-clock delivery.
+    fm_turn_budget_seconds = 14.0
+    _fm_primary_slice_seconds = 5.0
+
+    def _primary_fm_context(self, ctx: FmModelContext) -> FmModelContext:
+        if ctx.deadline is None:
+            return ctx
+        return replace(
+            ctx, deadline=min(ctx.deadline, time.monotonic() + self._fm_primary_slice_seconds)
+        )
 
     def __init__(self, primary: AiModel, fallback: AiModel, general: AiModel) -> None:
         super().__init__(primary, fallback)
