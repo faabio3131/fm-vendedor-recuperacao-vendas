@@ -178,6 +178,7 @@ CAPABILITIES = (
             "reservas",
             "marcar horario",
             "marcar consulta",
+            "agendar visitas",
             "horarios disponiveis",
         ),
         "agenda e agendamento de serviços",
@@ -384,6 +385,7 @@ CAPABILITIES = (
             "processos judiciais",
             "controle processual",
             "prazos judiciais",
+            "prazos de processos",
             "gestao juridica",
             "processo judicial",
             "processos juridicos",
@@ -508,6 +510,7 @@ SEGMENTS = (
             "prestador de servicos",
             "prestacao de servicos",
             "assistencia tecnica",
+            "manutencao residencial",
             "imobiliaria",
             "consultoria",
             "pet shop",
@@ -621,7 +624,7 @@ def _bound(memory: Mapping[str, Any], previous_bot: str, delivered: bool) -> boo
     )
 
 
-def _qualify(segment: Segment) -> Decision:
+def _qualify(segment: Segment, question_text: str = "") -> Decision:
     # School administration is not a verified capability. Do not offer it as a
     # selectable known product feature.
     question = (
@@ -629,7 +632,67 @@ def _qualify(segment: Segment) -> Decision:
         if segment.key == "education"
         else segment.question
     )
+    if segment.key == "beauty":
+        question = beauty_opening(question_text)
     return Decision(question, "qualify_segment", segment.key, options=SEGMENT_OPTIONS[segment.key])
+
+
+def beauty_opening(text: str) -> str:
+    phrase = _phrase(text)
+    if _has(phrase, ("barbearia",)):
+        return (
+            "Para sua barbearia, eu indicaria o AtendeVendeIA. Ele responde no WhatsApp "
+            "sobre cortes e barba e recebe pedidos de horário para sua equipe. "
+            "Sua prioridade é responder clientes, apresentar serviços ou organizar a agenda?"
+        )
+    if _has(phrase, ("salao de beleza",)):
+        return (
+            "Para seu salão, eu indicaria o AtendeVendeIA. Ele explica no WhatsApp os "
+            "serviços cadastrados, como corte e escova, e recebe pedidos de horário. "
+            "Sua prioridade é responder clientes, apresentar serviços ou organizar a agenda?"
+        )
+    return (
+        "Para sua clínica de estética, eu indicaria o AtendeVendeIA. Ele responde dúvidas "
+        "no WhatsApp, explica os procedimentos cadastrados e recebe pedidos de horário "
+        "para sua equipe. Sua prioridade é responder clientes, apresentar procedimentos ou "
+        "organizar a agenda?"
+    )
+
+
+def beauty_discovery(question: str) -> Decision | None:
+    """Only an explicit new-business discovery, not a medical or pricing request."""
+    phrase = _phrase(question)
+    segment = _segment(phrase)
+    if segment is None or segment.key != "beauty" or portfolio.mentioned(question):
+        return None
+    if not _has(
+        phrase,
+        (
+            "o que voces oferecem",
+            "o que voce tem",
+            "o que voces tem",
+            "qual solucao",
+            "como podem ajudar",
+            "como pode ajudar",
+        ),
+    ):
+        return None
+    if _commercial(phrase) or _has(
+        phrase,
+        (
+            "diagnostico",
+            "prescricao",
+            "garantir",
+            "cancelar",
+            "reembolso",
+            "nao quero",
+            "nao preciso",
+        ),
+    ):
+        return None
+    if _match_caps(phrase, None, segment):
+        return None
+    return _qualify(segment, question)
 
 
 def _quantified_choice_count(text: str) -> int | None:
@@ -1124,11 +1187,61 @@ def decide(
         )
 
     if _has(text, ("nao quero", "nao preciso", "nao tenho interesse", "nao me interessa")):
+        contrast = re.fullmatch(
+            r"nao (?:quero|preciso)(?: de)? (?:agenda|agendamentos?|agendar)"
+            r"(?: mas)? (?:eu )?(?:so )?quero (.{2,250})",
+            text,
+        )
+        if contrast and not _has(contrast[1], ("nao", "nem", "sem")):
+            needs = [c for c in _match_caps(contrast[1], AV, segment) if c.key == "av.attendance"]
+            if needs:
+                return _render_fit(needs, segment, AV, customer_text=question)
         return Decision(
             "Tudo bem. Podemos conversar sobre outra necessidade, se você quiser.",
             "declined",
             key,
         )
+    if not portfolio.mentioned(question) and not (words & {"nao", "sem", "exceto"}):
+        if (
+            current_segment
+            and current_segment.key == "retail"
+            and _has(text, ("perco vendas", "perdendo vendas", "perda de vendas"))
+            and "whatsapp" in words
+        ):
+            return Decision(
+                "Para sua loja, eu indicaria o AtendeVendeIA. Ele responde no WhatsApp com "
+                "os dados do seu catálogo e ajuda a organizar interessados que ainda não "
+                "compraram. Hoje você perde mais vendas por demora na resposta ou por "
+                "falta de retorno?",
+                "available_fit",
+                key,
+                ("av.attendance", "av.recovery"),
+                active=("av.attendance", "av.recovery"),
+            )
+        if (
+            current_segment
+            and current_segment.key == "food"
+            and _has(text, ("controlar caixa", "controle de caixa"))
+            and _has(text, ("delivery", "entregas"))
+        ):
+            return Decision(
+                "Eu indicaria avaliar o Kordena para os pedidos e o delivery da sua operação. "
+                "Para o caixa, vale conferir com a equipe o fluxo de abertura e fechamento "
+                "que sua unidade precisa. Você atende só delivery ou também balcão?",
+                "available_fit",
+                key,
+                ("kordena.orders", "kordena.delivery"),
+                active=("kordena.orders", "kordena.delivery"),
+            )
+        if "transportadora" in words and _has(
+            text, ("rastrear caminhoes", "rastrear frota", "calcular frete")
+        ):
+            return Decision(
+                "Não tenho rastreamento de frota ou cálculo de frete confirmados no portfólio. "
+                + DEV_CTA,
+                "development_offered",
+                key,
+            )
     if _commercial(text):
         return None  # Existing deterministic catalogue and checkout authority.
 
@@ -1153,7 +1266,7 @@ def decide(
 
     matches = _match_caps(text, explicit, segment)
     if current_segment and not matches:
-        return _qualify(current_segment)
+        return _qualify(current_segment, question)
 
     need_cue = _has(
         text,
@@ -1217,7 +1330,7 @@ def decide(
                 key,
             )
         if segment is not None:
-            return _qualify(segment)
+            return _qualify(segment, question)
         if _has(text, ("trabalho com", "tenho uma empresa", "meu ramo", "meu negocio")):
             return Decision(
                 "Qual rotina você quer melhorar nesse negócio: atendimento, vendas ou operação?",
@@ -1247,6 +1360,7 @@ def decide(
         segment,
         explicit,
         detail=_has(text, ("detalhes", "exemplo", "exemplos", "na pratica", "me explique")),
+        customer_text=question,
     )
 
 
@@ -1256,6 +1370,7 @@ def _render_fit(
     explicit: str | None,
     *,
     detail: bool = False,
+    customer_text: str = "",
 ) -> Decision:
     key = segment.key if segment else None
     gaps = [c for c in matches if c.state == State.NOT_VERIFIED]
@@ -1282,6 +1397,7 @@ def _render_fit(
         key in ("beauty", "health")
         and {"av.attendance", "av.procedure_info", "av.schedule"}.issubset({c.key for c in matches})
         and len(matches) == 3
+        and not _has(_phrase(customer_text), ("barbearia", "salao de beleza"))
     ):
         return Decision(
             "Para sua clínica, o AtendeVendeIA pode ajudar em três frentes:\n"
@@ -1337,10 +1453,23 @@ def _render_fit(
                 examples = {
                     "legal": "No escritório, ela pode receber novos contatos, esclarecer "
                     "dúvidas administrativas e identificar o assunto para sua equipe.",
-                    "vehicle": "No lava-rápido, ela pode explicar serviços e receber pedidos "
-                    "de atendimento; isso não equivale ao controle de veículos ou caixa.",
-                    "beauty": "Na clínica, ela pode explicar procedimentos cadastrados e "
-                    "receber pedidos de horário, sem aconselhamento clínico.",
+                    "vehicle": (
+                        "Na oficina, ela pode explicar serviços cadastrados e receber "
+                        "pedidos de revisão, sem substituir a ordem de serviço."
+                        if _has(_phrase(customer_text), ("oficina", "revisao", "revisoes"))
+                        else "No lava-rápido, ela pode explicar serviços e receber pedidos "
+                        "de atendimento; isso não equivale ao controle de veículos ou caixa."
+                    ),
+                    "beauty": (
+                        "Na barbearia, ela pode explicar os cortes cadastrados e receber "
+                        "pedidos de horário."
+                        if _has(_phrase(customer_text), ("barbearia",))
+                        else "No salão, ela pode explicar os serviços cadastrados e receber "
+                        "pedidos de horário."
+                        if _has(_phrase(customer_text), ("salao de beleza",))
+                        else "Ela pode explicar os serviços cadastrados e receber pedidos "
+                        "de horário, sem aconselhamento clínico."
+                    ),
                     "health": "Ela pode esclarecer dúvidas administrativas e receber "
                     "pedidos de atendimento, sem orientar diagnóstico ou tratamento.",
                 }
@@ -1371,7 +1500,12 @@ def _render_fit(
             )
     if gaps:
         facts = "; ".join(c.fact for c in gaps)
-        parts.append(f"Já {facts} ainda não têm aderência confirmada.")
+        if key == "legal" and any(c.key == "av.attendance" for c in matches):
+            parts.append(
+                "Não temos aderência confirmada para controlar prazos de processos jurídicos."
+            )
+        else:
+            parts.append(f"Já {facts} ainda não têm aderência confirmada.")
     if pending and not gaps and explicit:
         parts.append(
             "Não posso confirmar integração ou operação real sem a evidência correspondente."

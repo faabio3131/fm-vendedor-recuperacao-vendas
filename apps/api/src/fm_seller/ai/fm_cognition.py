@@ -26,6 +26,8 @@ from fm_seller.ai.fm_governance import (
     FmModelOutput,
     GovernedResult,
     _fresh_pending,
+    asks_customer_name,
+    booking_claim_without_receipt,
     parse_fm_output,
     sanitize_detected_name,
     validate_and_compose,
@@ -99,8 +101,8 @@ FM_SYSTEM_RULES = (
     "checkout oficial. Cite produto que o cliente não perguntou só se resolver a "
     "necessidade dele, em uma frase.\n"
     "Se first_contact for verdadeiro, não se apresente nem pergunte o nome: o sistema "
-    "já abre a conversa com a apresentação e pergunta o nome; responda só à dúvida, "
-    "sem fazer pergunta.\n"
+    "cuida da abertura. Responda à dúvida com o que é relevante para o negócio; se faltar "
+    "um dado para orientar o próximo passo, faça uma única pergunta concreta.\n"
     "Quando o cliente informar um dado (ramo, porte, número de alunos, clientes ou "
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
@@ -503,15 +505,17 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
     )
 
 
-FIRST_CONTACT_INTRO = "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA."
-FIRST_CONTACT_NAME_QUESTION = "Com quem eu falo?"
+FIRST_CONTACT_INTRO = f"Olá! {portfolio.ANA_IDENTITY}"
+FIRST_CONTACT_NAME_QUESTION = "Como posso te chamar?"
 _LEADING_HELLO = re.compile(
     r"^\s*(?:ol[aá]|oi)(?:[\s,]+[A-ZÀ-Ú][\wà-ú]*)?\s*[!.,]\s*", re.IGNORECASE
 )
 
 
-def first_contact_greeting() -> str:
-    return f"{FIRST_CONTACT_INTRO} {FIRST_CONTACT_NAME_QUESTION}"
+def first_contact_greeting(greeting: str = "Olá!") -> str:
+    return (
+        f"{greeting} {portfolio.ANA_IDENTITY} Como posso te ajudar? {portfolio.ANA_NAME_QUESTION}"
+    )
 
 
 def _without_introduction(text: str) -> str:
@@ -542,6 +546,8 @@ def introduce_first_contact(governed: GovernedResult) -> GovernedResult:
     if text == governed.final_text:
         return governed
     memory = dict(governed.updated_memory)
+    if asks_customer_name(text):
+        memory["name_asked"] = True
     if "response_sha256" in memory:
         memory["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
     return replace(governed, final_text=text, updated_memory=memory)
@@ -731,6 +737,30 @@ _NOT_SIZING = re.compile(
 )
 
 
+def resolve_beauty_discovery(turn: FmTurn) -> FmCognitionResult | None:
+    if not turn.institutional_authorized or turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    decision = authority.beauty_discovery(turn.inbound_texts[0])
+    if decision is None:
+        return None
+    memory = _bound_memory(turn)
+    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
+    result = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            decision.text,
+            "product_discovery",
+            ("AtendeVendeIA",),
+            ("av.attendance",),
+            "none",
+            bool(previous - {"AtendeVendeIA"}),
+            detected_segment="beauty",
+        ),
+    )
+    return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
+
+
 def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
     """Recommend the Iron Fit tier from the stated number of students.
 
@@ -743,17 +773,63 @@ def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
         return None
     question = turn.inbound_texts[0]
     count = portfolio.student_count(question)
-    if count is None:
-        return None
     phrase = " ".join(normalize(question).split())
-    if _NOT_SIZING.search(phrase) or ("?" in question and not _SIZING.search(phrase)):
-        return None
     memory = _bound_memory(turn)
     current = portfolio.mentioned(question)
     previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
     gym = bool(_GYM.search(phrase))
     if current - {"Iron Fit Core"} or not (
         "Iron Fit Core" in current or gym or previous == {"Iron Fit Core"}
+    ):
+        return None
+    single_now = portfolio.iron_single_unit(question)
+    budget_single = portfolio.iron_budget_single_unit(question)
+    if budget_single:
+        count = portfolio.iron_budget_student_count(question)
+    earlier_network = (
+        previous == {"Iron Fit Core"}
+        and turn.prior_bot_delivered
+        and (not single_now or (budget_single and bool(_NOT_SIZING.search(phrase))))
+        and bool(_SIZING.search(phrase) or _NOT_SIZING.search(phrase))
+        and any(
+            portfolio.iron_network(text) for role, text in turn.history[-8:] if role == "customer"
+        )
+    )
+    if portfolio.iron_network(question) or earlier_network:
+        network_reply = portfolio.IRON_NETWORK_REPLY
+        if count is not None and portfolio.iron_tier_for_students(count) is None:
+            network_reply = "Para esse porte, a opção Enterprise é sob consulta. " + network_reply
+        result = _govern(
+            turn,
+            memory,
+            FmModelOutput(
+                network_reply,
+                "plan_inquiry",
+                ("Iron Fit Core",),
+                (),
+                "none",
+                bool(previous and previous != {"Iron Fit Core"}),
+            ),
+        )
+        return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
+    if budget_single and count is None and not _NOT_SIZING.search(phrase):
+        result = _govern(
+            turn,
+            memory,
+            FmModelOutput(
+                "Entendi que o orçamento é para uma unidade. Quantos alunos essa unidade tem?",
+                "clarification",
+                ("Iron Fit Core",),
+                (),
+                "none",
+                bool(previous and previous != {"Iron Fit Core"}),
+            ),
+        )
+        return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
+    if (
+        count is None
+        or _NOT_SIZING.search(phrase)
+        or ("?" in question and not _SIZING.search(phrase))
     ):
         return None
     tier = portfolio.iron_tier_for_students(count)
@@ -810,6 +886,7 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     memory = _bound_memory(turn)
     attempts = tokens_in = tokens_out = 0
     violations: list[str] = []
+    rejected_booking = False
     try:
         ctx = _project(turn, memory)
     except ValueError:
@@ -883,12 +960,29 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     )
                 else:
                     code = governed.violation_code or code
+                    rejected_booking |= booking_claim_without_receipt(proposal.output.reply_text)
         violations.append(code)
         ctx = replace(ctx, correction=code)
     # Do not turn rejected semantic proposals or malformed contexts into a
     # commercial answer. Only a pure provider failure may use exact pricing.
     price = _outage_price(turn, memory) if violations == ["provider_error"] else None
     outage = bool(violations) and violations[-1] in _OUTAGE
+    if rejected_booking and not turn.explicit_human:
+        safe = _govern(
+            turn,
+            memory,
+            FmModelOutput(
+                "Nenhum horário foi confirmado por aqui. Posso explicar como sua equipe "
+                "pode receber pedidos de horário pelo AtendeVendeIA.",
+                "clarification",
+                ("AtendeVendeIA",),
+                (),
+                "none",
+                True,
+            ),
+        )
+        if safe.ok:
+            return FmCognitionResult(safe, attempts, tokens_in, tokens_out, True, tuple(violations))
     return FmCognitionResult(
         price if price is not None else _fallback(turn, memory, outage=outage),
         attempts,

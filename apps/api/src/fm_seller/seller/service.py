@@ -585,6 +585,7 @@ class SellerService:
                 "AND pv.personal_contact) AS personal_contact, cv.manual_pause_until, "
                 "cv.channel, ct.name, ct.phone, cc.external_id, "
                 "(SELECT body FROM messages m WHERE m.conversation_id = cv.id "
+                "AND NOT m.staff_alert AND NOT (m.direction='in' AND m.author='system') "
                 "ORDER BY m.created_at DESC LIMIT 1) AS preview "
                 "FROM conversations cv JOIN contacts ct ON ct.id = cv.contact_id "
                 "LEFT JOIN contact_channels cc ON cc.contact_id = ct.id "
@@ -593,6 +594,13 @@ class SellerService:
                 "AND NOT EXISTS (SELECT 1 FROM conversations private "
                 "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
                 "AND private.personal_contact) "
+                "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+                "WHERE sh.tenant_id=cv.tenant_id AND sh.conversation_id=cv.id) "
+                "AND (EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id=cv.tenant_id "
+                "AND m.conversation_id=cv.id AND m.direction='in' AND m.author='customer') "
+                "OR NOT EXISTS (SELECT 1 FROM messages m WHERE m.tenant_id=cv.tenant_id "
+                "AND m.conversation_id=cv.id AND m.direction='in' AND m.author='system' "
+                "AND m.body='')) "
                 "ORDER BY (cv.status = 'human') DESC, cv.last_message_at DESC LIMIT %s",
                 (status, status, max(1, min(limit, 100))),
             ).fetchall()
@@ -632,7 +640,9 @@ class SellerService:
                 "AND cc.channel = cv.channel WHERE cv.id = %s "
                 "AND NOT EXISTS (SELECT 1 FROM conversations private "
                 "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
-                "AND private.personal_contact) FOR SHARE OF cv",
+                "AND private.personal_contact) "
+                "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+                "WHERE sh.tenant_id=cv.tenant_id AND sh.conversation_id=cv.id) FOR SHARE OF cv",
                 (conv_id,),
             ).fetchone()
             if conv is None:
@@ -656,7 +666,9 @@ class SellerService:
             )
             rows = conn.execute(
                 "SELECT id, direction, author, body, status, error, created_at FROM messages "
-                "WHERE conversation_id = %s ORDER BY created_at DESC LIMIT 100",
+                "WHERE conversation_id = %s AND NOT staff_alert "
+                "AND NOT (direction='in' AND author='system' AND body='') "
+                "ORDER BY created_at DESC LIMIT 100",
                 (conv_id,),
             ).fetchall()
         now = datetime.now(UTC)
@@ -702,7 +714,9 @@ class SellerService:
                 "SELECT channel, last_inbound_at FROM conversations cv WHERE id = %s "
                 "AND NOT EXISTS (SELECT 1 FROM conversations private "
                 "WHERE private.tenant_id=cv.tenant_id AND private.contact_id=cv.contact_id "
-                "AND private.personal_contact) FOR UPDATE",
+                "AND private.personal_contact) "
+                "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+                "WHERE sh.tenant_id=cv.tenant_id AND sh.conversation_id=cv.id) FOR UPDATE",
                 (conv_id,),
             ).fetchone()
             if conv is None:

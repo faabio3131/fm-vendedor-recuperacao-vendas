@@ -5,6 +5,35 @@ PR #171 integrada; CI pós-merge 47949221563, 1422 API + 96 E2E.
 Gate 0 permanece NO-GO. Este bloco não altera configurações, flags, cadastro, produção,
 migrations ou o transporte real.
 
+## Checkpoint de pré-vendas FM — 15/12/2026
+
+Candidata separada a partir de `63b8c8514023cf36e9b90090885fe999bf282b96`, sem
+interferir na #178 ou no outro repositório do AtendeVendeIA. A bateria local em
+PostgreSQL e transporte simulados encontrou resposta inicial sem produto para
+estética, promessa de agenda sem execução e indicação de plano de unidade para
+rede. O novo bloco preserva:
+
+- Apresentação do AtendeVendeIA com exemplo e uma pergunta por negócio em descoberta
+  de estética, salão e barbearia. A recomendação não afirma que a agenda está
+  integrada. Exemplos distinguem barbearia de clínica e oficina de lava-rápido;
+  resposta usa necessidades mantidas quando o cliente rejeita só a agenda. Na
+  triagem, diferenciar loja pet, alimentação, serviços e lacunas de transporte
+  ou gestão jurídica sem prometer solução fora do portfólio.
+- Texto institucional e conhecimento cadastrado não podem afirmar reserva,
+  confirmação, remarcação ou cancelamento fictícios. O Core FM não tem recibo de
+  agenda; palavras do modelo nunca criam a ação. Se a proposta for barrada,
+  orientar sobre pedidos de horário sem declarar reserva. Nenhum canal real
+  foi usado neste checkpoint.
+- Rede ou múltiplas unidades do Iron Fit Core vai para avaliação humana, sem
+  preço de unidade ou link automático. A seleção de planos para uma unidade e
+  preços por período continuam lendo o catálogo autorizado. Verificar a pergunta
+  seguinte de link no mesmo contexto, não apenas a resposta inicial.
+
+Aceite interno: executar a bateria nos dois caminhos e as regressões dos canais
+com PostgreSQL local, Ruff e mypy strict. Aprovação, CI de PR, confirmação do SHA
+em execução e homologação com contato autorizado são etapas separadas. **Gate 0
+continua NO-GO para release.**
+
 ## Estado vigente e cronograma de fechamento — 10/12/2026
 
 **Gate 0: NO-GO.** Não há autorização de merge, migrations, alteração de configuração
@@ -1025,9 +1054,38 @@ segue dependente do Gemini. Pendências: CI dos quatro workflows no HEAD; aprova
 Diretor; merge e promoção única; repetir a bateria real. Próxima ação: aguardar CI e a
 decisão do Diretor.
 
+### Aceite do destinatário interno
+
+| Etapa | Critério | Evidência exigida |
+| --- | --- | --- |
+| Interna | Mensagens pendentes não passam pela IA nem entram na fila humana após cadastro ou descadastro | Regressão PostgreSQL isolado na candidata |
+| Interna | Áudio interno não renova a janela; comandos de texto controlam ativação e saída | Regressão da API e texto visível no painel |
+| Integração | Candidata com os quatro checks verdes no SHA exato | CI do GitHub, sem presumir deploy |
+| Operacional | Um aviso genérico no aparelho de suporte, com link para fila autenticada, sem dados do cliente | Ensaio real autorizado após confirmar o SHA na Contabo |
+
+Escopo e referência: [checkpoint de suporte](ANACLARA_DESTINATARIO_INTERNO_AVISOS_2026-12-16.md).
+
+Na candidata para contato pessoal, verificar também: marcação pessoal
+preservada; comando de texto abre janela sem usar conversas anteriores;
+mensagem comum ao mesmo destinatário não sai; aviso operacional simulado
+sai uma vez; descadastro continua vigente. Não promover sem CI no SHA
+exato e autorização. Não confundir simulação com entrega real.
+
+### Cronograma operacional do aviso interno — 16/12/2026
+
+| Etapa | Estado | Evidência ou condição para avançar |
+| --- | --- | --- |
+| PR #187: correção do contato pessoal | Integrada e promovida no GitHub, instalação não confirmada | A [promoção #21](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49837543635) aponta para `64203d0`. A última inspeção da Contabo mostrou `0b50d5e`. |
+| PR #188: validação da promoção | Candidata, aguarda CI no novo HEAD | O agendador consulta o mesmo workflow sem os filtros quando a lista filtrada não comprova a promoção; os critérios de aprovação não mudam. |
+| PR #188: auditoria de dependências | Correção incluída; aguarda auditoria no novo HEAD | No `10f6915`, [API, Web e E2E](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852777911) e [contrato do agendador](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852778597) passaram. A [auditoria Node](https://github.com/faabio3131/fm-vendedor-recuperacao-vendas/actions/runs/49852778706) falhou no `semver`. O lockfile usa agora `7.8.6` em produção e `6.3.2` nos consumidores de desenvolvimento, conforme [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). |
+| Merge e instalação do agendador | Pendentes, decisões separadas | CI do HEAD, autorização de merge e CI pós-merge. Validar a consulta alternativa no host sem aplicar mudanças; obter autorização específica para instalar o agendador e promover o SHA exato. |
+| Aceite operacional do WhatsApp | Pendente | Confirmar o SHA e a saúde na Contabo. Separar o destinatário interno do contato de teste e comprovar exatamente um aviso, sem dados do cliente. |
+
+A CI de uma revisão anterior não certifica o novo commit. Merge, instalação ou publicação não estão autorizados por este registro.
+
 ### Teste real de 10–11/12 — troca de assunto e link sem oferta (13/12/2026)
 
-Base: `main` em `63b8c85` (PR #177). Falhas observadas pelo Diretor no painel, na
+Base original: `main` em `63b8c85` (PR #177); atualizada com `main` em `33f892f` (PR #191) em 19/12. Falhas observadas pelo Diretor no painel, na
 conversa de teste de 10/12 (23h BRT) e no relato de 11/12:
 1. Depois de explicar o Kordena, a pergunta "Tenho um escritório de advocacia, o que
    você tem para mim" recebeu "não consegui te responder isso direito sobre Kordena".

@@ -19,6 +19,7 @@ from fm_seller.ai.fm_cognition import (
     FmTurn,
     first_contact_greeting,
     introduce_first_contact,
+    resolve_beauty_discovery,
     resolve_catalogue_price,
     resolve_iron_tier,
     resolve_registered_knowledge,
@@ -27,6 +28,7 @@ from fm_seller.ai.fm_cognition import (
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import connected_whatsapp_provider, window_open
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name
 from fm_seller.db import Conn
@@ -361,8 +363,9 @@ def handle_fm_turn(
         if decision.ok and decision.handoff:
             if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
                 _set_human(conn, tenant_id, conv_id, "pediu_atendente")
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
                 return "handoffs"
-            return _persist(
+            outcome = _persist(
                 conn,
                 tenant_id,
                 conv_id,
@@ -373,6 +376,9 @@ def handle_fm_turn(
                 fallback=False,
                 violations=(),
             )
+            if outcome == "handoffs":
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
+            return outcome
     if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
         return _defer(conn, tenant_id, conv_id, ids) if channel == "whatsapp" else "ignored"
     recent = conn.execute(
@@ -430,9 +436,18 @@ def handle_fm_turn(
         ).fetchone()
         is None
     )
-    if first_contact and portfolio.greeting_reply(list(texts)) is not None:
+    greeting = portfolio.greeting_reply(texts)
+    identity = portfolio.identity_reply(texts)
+    opening = identity
+    if greeting is not None:
+        opening = (
+            first_contact_greeting(greeting)
+            if first_contact
+            else f"{greeting} Como posso te ajudar?"
+        )
+    if opening is not None:
         hello = validate_and_compose(
-            FmModelOutput(first_contact_greeting(), "greeting", (), (), "none", False),
+            FmModelOutput(opening, "greeting", (), (), "none", False),
             inbound_texts=texts,
             offers=(),
             av_plans=(),
@@ -479,6 +494,10 @@ def handle_fm_turn(
         local = resolve_iron_tier(turn)
         if local is not None:
             source = "iron_tier"
+    if local is None and ready:
+        local = resolve_beauty_discovery(turn)
+        if local is not None:
+            source = "sector_fit"
     if local is None and ready:
         local = resolve_registered_knowledge(turn)
         if local is not None:
