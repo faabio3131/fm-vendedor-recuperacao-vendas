@@ -1082,3 +1082,28 @@ exato e autorização. Não confundir simulação com entrega real.
 | Aceite operacional do WhatsApp | Pendente | Confirmar o SHA e a saúde na Contabo. Separar o destinatário interno do contato de teste e comprovar exatamente um aviso, sem dados do cliente. |
 
 A CI de uma revisão anterior não certifica o novo commit. Merge, instalação ou publicação não estão autorizados por este registro.
+
+### Teste real de 10–11/12 — troca de assunto e link sem oferta (13/12/2026)
+
+Base original: `main` em `63b8c85` (PR #177); atualizada com `main` em `33f892f` (PR #191) em 19/12. Falhas observadas pelo Diretor no painel, na
+conversa de teste de 10/12 (23h BRT) e no relato de 11/12:
+1. Depois de explicar o Kordena, a pergunta "Tenho um escritório de advocacia, o que
+   você tem para mim" recebeu "não consegui te responder isso direito sobre Kordena".
+   Causa: as duas propostas do modelo foram rejeitadas pela governança (o código exato
+   fica no registro `fm.cognition.turn`, não acessível deste ambiente) e a contingência
+   reaproveitou o produto da memória quando a mensagem atual não citava produto.
+   Correção: se a mensagem nomeia um segmento de negócio e nenhum produto, a
+   contingência não cita nem arrasta o produto anterior (memória limpa, troca marcada).
+   Propostas plausíveis para escritório de advocacia passam na governança (testadas).
+2. Pedido de link do Kordena e do NFCore recusado sem caminho. Causa: NFCore é só
+   informativo e o Kordena ainda não tem ofertas mensal/anual com checkout Cakto
+   cadastradas na época (resolvido em 14/12, ver PR #192). Correção: a recusa continua sem inventar link,
+   mas oferece explicar produto e planos e cita "atendimento humano"; o mesmo vale
+   para a instrução ao modelo e para a dica de nova tentativa `checkout_not_allowed`.
+3. Recusa de Pix: comportamento correto, já aponta o checkout oficial. Sem mudança.
+
+Evidência: Ruff, format, mypy e Pytest integral locais PASS (Postgres 16 local);
+testes **sintéticos** novos em `tests/test_fm_cognition.py` e `tests/test_fm_portfolio.py`.
+Limitações: nada verificado no WhatsApp real; o motivo exato da rejeição de 10/12
+depende do registro de produção. Pendências e ordem de liberação: ver o cronograma
+de liberação da Ana Clara (19/12). Gate 0 segue NO-GO.
