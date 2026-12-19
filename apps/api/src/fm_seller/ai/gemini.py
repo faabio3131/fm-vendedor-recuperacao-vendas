@@ -372,6 +372,7 @@ class GeminiModel:
         self._transport = transport
         self._url = f"{base_url.rstrip('/')}/models/{model}:generateContent"
         self._thinking_level = thinking_level
+        self._timeout = timeout
         self._retries = max(0, retries)
         self._sleep = sleep
         self._client = httpx.Client(timeout=timeout, transport=transport)
@@ -445,7 +446,7 @@ class GeminiModel:
         started = time.monotonic()
         outcomes: list[str] = []
         try:
-            data = self._post(body, outcomes=outcomes)
+            data = self._post(body, outcomes=outcomes, deadline=ctx.deadline)
         except ProviderUnavailable:
             proposal = FmProposal(problem="provider_error")
         except AiModelError:
@@ -512,12 +513,27 @@ class GeminiModel:
             _count(usage.get("candidatesTokenCount")) + _count(usage.get("thoughtsTokenCount")),
         )
 
-    def _post(self, body: dict[str, Any], *, outcomes: list[str] | None = None) -> dict[str, Any]:
+    def _post(
+        self,
+        body: dict[str, Any],
+        *,
+        outcomes: list[str] | None = None,
+        deadline: float | None = None,
+    ) -> dict[str, Any]:
         last = "erro desconhecido"
         unavailable = False
-        for attempt in range(self._retries + 1):
+        retries = self._retries if deadline is None else 0
+        timeout = self._timeout
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ProviderUnavailable("prazo do turno esgotado")
+            timeout = min(timeout, remaining)
+        for attempt in range(retries + 1):
             try:
-                res = self._client.post(self._url, json=body, headers={"x-goog-api-key": self._key})
+                res = self._client.post(
+                    self._url, json=body, headers={"x-goog-api-key": self._key}, timeout=timeout
+                )
             except httpx.HTTPError as exc:  # tempo esgotado, rede: tenta de novo
                 last = f"rede: {type(exc).__name__}"
                 unavailable = True
@@ -551,7 +567,7 @@ class GeminiModel:
                 unavailable = res.status_code in RETRY_STATUS | {401, 402, 403, 404, 408}
                 if res.status_code not in RETRY_STATUS:
                     break  # chave/modelo/pedido inválido: repetir não adianta
-            if attempt < self._retries:
+            if attempt < retries:
                 self._sleep(1.0 + attempt)
         if unavailable:
             raise ProviderUnavailable(last)

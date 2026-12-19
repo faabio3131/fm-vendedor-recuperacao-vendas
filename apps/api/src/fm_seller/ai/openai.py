@@ -144,8 +144,13 @@ class OpenAIModel:
         messages: list[dict[str, str]],
         schema: dict[str, Any],
         name: str,
+        *,
+        deadline: float | None = None,
     ) -> _Completion:
         started = time.monotonic()
+        remaining = deadline - started if deadline is not None else self._timeout
+        if remaining <= 0:
+            return _Completion(problem="provider_error", outcome="deadline_exhausted")
         payload = {
             "model": self.model,
             "messages": messages,
@@ -158,7 +163,7 @@ class OpenAIModel:
         }
         try:
             with httpx.Client(
-                timeout=self._timeout,
+                timeout=min(self._timeout, remaining),
                 transport=self._transport,
                 follow_redirects=False,
                 trust_env=False,
@@ -253,6 +258,7 @@ class OpenAIModel:
             ],
             FM_RESPONSE_SCHEMA,
             "fm_cognition_v2",
+            deadline=ctx.deadline,
         )
         if result.problem:
             return FmProposal(

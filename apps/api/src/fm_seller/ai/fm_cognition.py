@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -257,6 +258,8 @@ class FmModelContext:
     data_json: str
     offer_ids: tuple[str, ...]
     correction: str | None = None
+    # Local monotonic deadline; never serialized into a provider prompt.
+    deadline: float | None = None
 
 
 @dataclass(frozen=True)
@@ -566,7 +569,9 @@ OUTAGE_SECOND = (
     "A instabilidade continua, desculpe. Se preferir, escreva atendimento humano "
     "que a equipe da FM continua com você."
 )
-_OUTAGE = frozenset(("provider_error", "model_failure", "model_unavailable"))
+_OUTAGE = frozenset(
+    ("provider_error", "model_failure", "model_unavailable", "turn_budget_exhausted")
+)
 
 
 def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) -> GovernedResult:
@@ -895,7 +900,13 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
         return FmCognitionResult(
             _fallback(turn, memory, outage=True), 0, 0, 0, True, ("model_unavailable",)
         )
+    budget = getattr(model, "fm_turn_budget_seconds", None)
+    if isinstance(budget, (int, float)) and budget > 0:
+        ctx = replace(ctx, deadline=time.monotonic() + budget)
     for _ in range(MAX_MODEL_ATTEMPTS):
+        if ctx.deadline is not None and time.monotonic() >= ctx.deadline:
+            violations.append("turn_budget_exhausted")
+            break
         attempts += 1
         try:
             proposal = model.reply_fm(ctx)
