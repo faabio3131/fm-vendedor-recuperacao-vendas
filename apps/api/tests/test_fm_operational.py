@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from psycopg import IntegrityError
 
 from fm_seller.ai import fm_operational, usage
+from fm_seller.ai.fm_cognition import FIRST_CONTACT_INTRO
 from fm_seller.ai.fm_operational import institutional_scope, institutional_tenant
 from fm_seller.ai.model import AiModel, AiReply, SimulatedAiModel
 from fm_seller.ai.seller import _handle_conversation, run_ai_replies
@@ -234,6 +236,25 @@ def test_legacy_current_plan_price_overrides_stale_nfcore(
     ) == [("0", "catalogue")]
 
 
+def test_whatsapp_iron_network_address_and_same_thread_budget_correction(s: Setup) -> None:
+    model = Server().model(retries=0)
+    s.incoming("Tenho uma academia com 280 alunos em três endereços físicos. Qual plano serve?")
+    assert s.process(model) == "replied"
+    first = s.replies()[-1]
+    assert "avaliação" in first[1] and "Growth" not in first[1] and "https://" not in first[1]
+    s.env.sql("UPDATE messages SET status='read' WHERE id=%s", (first[0],))
+
+    s.incoming(
+        "Corrigindo: das três academias, só uma faz parte deste orçamento. "
+        "Essa unidade tem 280 alunos. Qual plano serve?"
+    )
+    assert s.process(model) == "replied"
+    second = s.replies()[-1]
+    assert second[0] != first[0]
+    assert "Growth" in second[1] and "R$" in second[1] and "https://" not in second[1]
+    assert s.projection()["pending_action"] is None
+
+
 def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s: Setup) -> None:
     server = Server(ok({**GOOD, "customer_name_detected": "Camila"}))
     provider_id = uuid.uuid4().hex
@@ -243,7 +264,11 @@ def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s
     # Use the real worker entry point, with the same tenant-bound transaction.
     run_ai_replies(s.db, server.model(), pilot_settings=s.cfg(), box=s.env.box)
     rows = s.replies()
-    assert len(rows) == 1 and rows[0][2] == "queued" and rows[0][1] == GOOD["reply_text"]
+    assert (
+        len(rows) == 1
+        and rows[0][2] == "queued"
+        and rows[0][1] == f"{FIRST_CONTACT_INTRO} {GOOD['reply_text']}"
+    )
     assert server.projected()["current_inbound"][0] == "Meu nome é Camila, vc atende?"
     assert server.projected()["history"] == []
     assert s.projection()["response_message_id"] == str(rows[0][0])
@@ -259,6 +284,38 @@ def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s
         "SELECT count(*) FROM audit_log WHERE tenant_id=%s AND action='fm.cognition.turn'",
         (s.tid,),
     ) == [(1,)]
+
+
+@pytest.mark.parametrize(
+    "status,receipt,expected_name",
+    [
+        ("queued", False, ""),
+        ("sent", True, ""),
+        ("delivered", False, ""),
+        ("delivered", True, "Dani Silva"),
+        ("read", True, "Dani Silva"),
+    ],
+)
+@pytest.mark.parametrize("standalone", [True, False])
+def test_wa_name_after_opening_requires_provider_delivery(
+    s: Setup, status: str, receipt: bool, expected_name: str, standalone: bool
+) -> None:
+    answer = {**GOOD, "reply_text": "O AtendeVendeIA pode apoiar seu atendimento."}
+    named = {**GOOD, "customer_name_detected": "Dani Silva"}
+    server = Server(ok(named)) if standalone else Server(ok(answer), ok(named))
+    s.incoming("Oi" if standalone else "Como funciona o AtendeVendeIA?")
+    assert s.process(server.model()) == "replied"
+    first = s.replies()[0]
+    assert "como posso te chamar?" in first[1].lower()
+    assert s.projection()["name_asked"] is True
+    assert s.projection()["response_sha256"] == hashlib.sha256(first[1].encode()).hexdigest()
+    s.env.sql(
+        "UPDATE messages SET status=%s,provider_message_id=%s WHERE id=%s",
+        (status, uuid.uuid4().hex if receipt else None, first[0]),
+    )
+    s.incoming("Dani Silva")
+    assert s.process(server.model()) == "replied"
+    assert s.env.sql("SELECT name FROM contacts WHERE id=%s", (s.contact,)) == [(expected_name,)]
 
 
 @pytest.mark.parametrize(
@@ -374,15 +431,22 @@ def test_fallback_counts_failed_attempts_and_never_transfers(s: Setup) -> None:
     assert s.projection()["pending_action"] is None
 
 
-def test_explicit_human_is_independent_of_model(s: Setup) -> None:
+@pytest.mark.parametrize(
+    "message",
+    ["Quero falar com um atendente", "Sim atendimento humano", "Sim, atendimento humano!"],
+)
+def test_explicit_human_is_independent_of_model(s: Setup, message: str) -> None:
     model = SimulatedAiModel()
-    s.incoming("Quero falar com um atendente")
+    s.incoming(message)
     assert s.process(model) == "handoffs"
     assert not model.calls and s.used()["calls"] == 0
     assert s.env.sql("SELECT status,handoff_reason FROM conversations WHERE id=%s", (s.conv,)) == [
         ("human", "pediu_atendente")
     ]
     assert len(s.replies()) == 1
+    s.incoming("Ainda posso ver os planos?")
+    assert s.process(model) == "ignored"
+    assert not model.calls and len(s.replies()) == 1
 
 
 def test_later_refusal_does_not_transfer(s: Setup) -> None:
@@ -778,3 +842,21 @@ def test_v2_is_default_on_fm_whatsapp_only_with_server_kill_switch() -> None:
     off = cfg.model_copy(update={"institutional_cognition_v2_whatsapp": False})
     assert not institutional_scope(off, tenant, "whatsapp")
     assert not institutional_scope(base, tenant, "whatsapp")  # no canonical tenant
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Vocês fazem atendimento no WhatsApp e quanto custa pra começar?",
+        "Tenho uma clínica de estética. Qual solução vocês oferecem e quanto custa?",
+    ],
+)
+def test_mixed_commercial_question_reaches_governed_model(s: Setup, question: str) -> None:
+    server = Server(ok())
+    s.incoming(question)
+    assert s.process(server.model()) == "replied"
+    assert len(server.requests) == 1
+    assert s.env.sql(
+        "SELECT detail->>'source' FROM audit_log WHERE tenant_id=%s AND action='fm.cognition.turn'",
+        (s.tid,),
+    ) == [("cognition",)]

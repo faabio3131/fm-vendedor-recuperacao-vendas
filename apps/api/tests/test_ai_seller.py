@@ -355,6 +355,13 @@ def test_link_marker_inside_a_question_is_refused() -> None:
         "O atendimento humano faz parte do plano?",
         "Quantas pessoas podem usar o aplicativo?",
         "Não quero falar com um atendente",
+        "Sim, mas não quero atendimento humano",
+        "Não preciso de atendimento humano agora",
+        "Vocês oferecem atendimento humano?",
+        "Se eu escrever atendimento humano, o que acontece?",
+        "O sistema precisa de um atendente para funcionar?",
+        "Sim, quero saber como funciona o atendimento humano",
+        "Sim",
         "Qual a responsabilidade da equipe?",
     ],
 )
@@ -370,6 +377,14 @@ def test_human_handoff_requires_intent_not_a_keyword(text: str) -> None:
         "Gostaria de falar com alguém da equipe",
         "Boa tarde, pode me transferir para um humano?",
         "Atendimento humano",
+        "Sim atendimento humano",
+        "Sim, atendimento humano, por favor!",
+        "Pode ser atendimento humano",
+        "Sim, quero falar com alguém",
+        "Quero atendimento humano",
+        "Gostaria de atendimento humano",
+        "Podem me colocar com uma pessoa?",
+        "Por favor, atendimento com uma pessoa",
         "Gerente, por favor",
         "Pode me chamar um atendente?",
     ],
@@ -449,7 +464,7 @@ def test_fm_portfolio_greeting_after_human_history(s: Setup, db: Database, greet
     assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
     assert not model.calls
     assert s.conv_state() == ("bot", None)
-    assert "Como posso ajudar" in s.outbound()[-1][1]
+    assert "Como posso te ajudar?" in s.outbound()[-1][1]
     s.say("Quero falar com uma pessoa")
     assert run_ai_replies(db, model, pilot_settings=settings).handoffs == 1
     assert s.conv_state() == ("human", "pediu_atendente")

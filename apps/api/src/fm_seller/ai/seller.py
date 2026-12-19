@@ -24,7 +24,8 @@ from psycopg.types.json import Jsonb
 from fm_seller.ai import commercial_authority as commercial
 from fm_seller.ai import fm_knowledge, portfolio, usage
 from fm_seller.ai.abbreviations import expand_abbreviations
-from fm_seller.ai.fm_cognition import FmTurn, resolve_registered_knowledge
+from fm_seller.ai.fm_cognition import FmTurn, first_contact_greeting, resolve_registered_knowledge
+from fm_seller.ai.fm_governance import booking_claim_without_receipt
 from fm_seller.ai.fm_operational import (
     handle_fm_turn,
     institutional_scope,
@@ -46,6 +47,7 @@ from fm_seller.channels.pilot_greeting import (
     pilot_contact,
 )
 from fm_seller.channels.social import identity_of
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff, retire_staff_inbound
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name, first_name
 from fm_seller.db import Conn, Database
@@ -60,6 +62,8 @@ from fm_seller.services import audit
 
 log = logging.getLogger("fm_seller.seller")
 MAX_BOT_REPLIES_PER_HOUR = 10
+# A real FM sales conversation easily passes 10 replies/hour (test 10/12/2026).
+FM_INSTITUTIONAL_REPLIES_PER_HOUR = 40
 # Only the single tenant/contact authorized for the FM pilot gets a longer consultative
 # exchange. General SaaS tenants retain the original strict anti-abuse ceiling.
 MAX_PILOT_DEMO_REPLIES_PER_HOUR = 40
@@ -78,7 +82,20 @@ _HUMAN_COMMAND = re.compile(
     r"(?:passar|passe|passa|transferir|transfira|transfere|encaminhar|encaminhe|"
     r"chamar|chame) (?:(?:para|pra|com) )?)" + _HUMAN_TARGET + r"\b"
 )
-_HUMAN_SHORT = re.compile(r"^(?:atendimento humano|" + _HUMAN_TARGET + r")(?: por favor)?$")
+# A short confirmation still has to name human assistance. A bare "sim",
+# product questions and refusals must never turn into a transfer.
+_HUMAN_SHORT = re.compile(
+    r"^(?:(?:sim|pode ser|por favor) )*"
+    r"(?:(?:(?:quero|preciso de|gostaria de|prefiro) )?"
+    r"(?:atendimento humano|atendimento com "
+    + _HUMAN_TARGET
+    + r")|"
+    + _HUMAN_TARGET
+    + r"|(?:pode|podem) me colocar com "
+    + _HUMAN_TARGET
+    + r")"
+    r"(?: por favor)?$"
+)
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
 KORDENA_PERIOD_QUESTION = "Qual periodicidade do Kordena você prefere: mensal ou anual?"
 _KORDENA_PERIOD_QUESTION_NORM = normalize(KORDENA_PERIOD_QUESTION).strip("?!., ")
@@ -1021,6 +1038,10 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
     def guarded_render(candidate: AiReply) -> str | None:
         if ctx.assisted_sale and "{link}" in candidate.text:
             return None
+        if (ctx.fm_portfolio or ctx.fm_managed_web) and booking_claim_without_receipt(
+            candidate.text
+        ):
+            return None
         if ctx.fm_portfolio and portfolio.has_link(candidate.text):
             return None
         return render_reply(candidate, registry)
@@ -1078,6 +1099,8 @@ def run_ai_replies(
             "JOIN conversations cv ON cv.id = m.conversation_id "
             "WHERE m.direction = 'in' AND NOT m.handled AND cv.status = 'bot' "
             "AND NOT cv.personal_contact "
+            "AND NOT EXISTS (SELECT 1 FROM staff_handoff_settings sh "
+            "WHERE sh.tenant_id=cv.tenant_id AND sh.conversation_id=cv.id) "
             "AND NOT (cv.channel='web' AND cv.tenant_id IS NOT DISTINCT FROM %s::uuid) LIMIT %s",
             (canonical, limit),
         ).fetchall()
@@ -1156,6 +1179,17 @@ def _handle_conversation(
         (tenant_id, conv_id),
     ).fetchone()
     if locked is None or locked["status"] != "bot" or locked["personal_contact"]:
+        return "ignored"
+    # A recipient may have been assigned after the async worker selected this row.
+    # Read the current assignment only after acquiring the conversation lock.
+    if (
+        locked["channel"] == "whatsapp"
+        and conn.execute(
+            "SELECT 1 FROM staff_handoff_settings WHERE tenant_id=%s AND conversation_id=%s",
+            (tenant_id, conv_id),
+        ).fetchone()
+    ):
+        retire_staff_inbound(conn, tenant_id, conv_id)
         return "ignored"
     identity = (
         locked["phone"]
@@ -1252,7 +1286,7 @@ def _handle_conversation(
                 asks_for_human(row["body"]) and not commercial.product_staffing_request(row["body"])
                 for row in inbound
             ),
-            hourly_limit=MAX_BOT_REPLIES_PER_HOUR,
+            hourly_limit=FM_INSTITUTIONAL_REPLIES_PER_HOUR,
         )
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     if any(
@@ -1261,6 +1295,8 @@ def _handle_conversation(
         for r in inbound
     ):
         _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)
+        if pilot_settings is not None:
+            enqueue_staff_handoff(conn, pilot_settings, tenant_id, conv_id, now)
         return "handoffs"
     recent = conn.execute(
         "SELECT count(*) AS c FROM messages WHERE conversation_id = %s AND direction = 'out' "
@@ -1350,14 +1386,22 @@ def _handle_conversation(
     delivered = False
     memory: Mapping[str, Any] = {}
     if fm_portfolio:
-        greeting = portfolio.greeting_reply([row["body"] for row in inbound])
+        texts = [row["body"] for row in inbound]
+        greeting = portfolio.greeting_reply(texts)
+        opening = portfolio.identity_reply(texts)
         if greeting is not None:
-            if normalize(locked["name"] or "") in ("", "none", "null", "sem nome"):
-                greeting = (
-                    "Olá! Sou a AnaClara, consultora virtual da FM Tecnologia IA. "
-                    "Como posso chamar você?"
-                )
-            enqueue_text(conn, tenant_id, conv_id, "bot", greeting)
+            prior_bot = conn.execute(
+                "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+                "AND direction='out' AND author='bot' AND status<>'failed' LIMIT 1",
+                (tenant_id, conv_id),
+            ).fetchone()
+            opening = (
+                first_contact_greeting(greeting)
+                if prior_bot is None
+                else f"{greeting} Como posso te ajudar?"
+            )
+        if opening is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", opening)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
     # A precise current AV price request takes precedence over historical NFCore/Kordena
@@ -1418,6 +1462,48 @@ def _handle_conversation(
             memory=memory,
         )
         offer_rows = [o for o in offer_rows if portfolio.checkout_allowed(o)]
+        request = inbound[-1]["body"]
+        scoped_checkout = (
+            (product == "Iron Fit Core" or portfolio.iron_subject(request))
+            and portfolio.iron_budget_single_unit(request)
+            and bool(re.search(r"\b(?:link|checkout|contratar|comprar)\b", normalize(request)))
+        )
+        iron_followup = (
+            product == "Iron Fit Core"
+            and delivered
+            and not portfolio.iron_single_unit(request)
+            and bool(
+                re.search(
+                    r"\b(?:link|growth|scale|start|enterprise|plano|contratar|anual|mensal)\b",
+                    normalize(request),
+                )
+            )
+            and any(
+                portfolio.iron_subject(text) and portfolio.iron_network(text)
+                for text in previous_customer[:4]
+            )
+        )
+        if (
+            scoped_checkout
+            or iron_followup
+            or (
+                (product == "Iron Fit Core" or portfolio.iron_subject(request))
+                and portfolio.iron_network(request)
+            )
+        ):
+            iron_scope_reply = (
+                "Entendi que o orçamento é para uma unidade. Antes de enviar um link, "
+                "a equipe da FM pode validar o plano para essa unidade."
+                if scoped_checkout
+                else portfolio.IRON_NETWORK_REPLY
+            )
+            enqueue_text(conn, tenant_id, conv_id, "bot", iron_scope_reply)
+            conn.execute(
+                "UPDATE conversations SET fm_commercial_context='{}'::jsonb, "
+                "last_message_at=now() WHERE id=%s AND tenant_id=%s",
+                (conv_id, tenant_id),
+            )
+            return "replied"
         decision = commercial.decide(
             inbound[-1]["body"],
             previous_customer,
@@ -1499,7 +1585,7 @@ def _handle_conversation(
         answer = portfolio.portfolio_reply(
             inbound[-1]["body"], product, offer_rows, selected_knowledge
         )
-        if answer is not None:
+        if answer is not None and not booking_claim_without_receipt(answer):
             enqueue_text(conn, tenant_id, conv_id, "bot", answer)
             conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
             return "replied"
@@ -1772,6 +1858,16 @@ def _handle_conversation(
                 "UPDATE conversations SET last_message_at = now() WHERE id = %s", (conv_id,)
             )
             return "replied"
+
+    if (
+        len(inbound) == 1
+        and locked["channel"] == "web"
+        and managed_web_site(pilot_settings, tenant_id) == "ironfit"
+        and portfolio.iron_network(inbound[0]["body"])
+    ):
+        enqueue_text(conn, tenant_id, conv_id, "bot", portfolio.IRON_NETWORK_REPLY)
+        conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+        return "replied"
 
     # A definite price/link intent and a unique name can be served from registered
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,

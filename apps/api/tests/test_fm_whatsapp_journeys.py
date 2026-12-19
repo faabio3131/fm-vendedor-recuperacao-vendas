@@ -12,6 +12,7 @@ import pytest
 from pydantic import SecretStr
 
 from fm_seller.ai import commercial_authority as authority
+from fm_seller.ai.fm_cognition import FIRST_CONTACT_INTRO
 from fm_seller.ai.model import AiModel
 from fm_seller.ai.seller import run_ai_replies
 from fm_seller.channels.evolution_runtime import (
@@ -254,7 +255,8 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
         elif scenario == "reserve_legal":
             inbound("Tenho um escritório de advocacia")
             process()
-            assert send() == legal_question
+            # A new conversation opens with AnaClara's introduction.
+            assert send() == f"{FIRST_CONTACT_INTRO} {legal_question}"
             inbound("As duas opções")
             process()
             body = send()
@@ -265,7 +267,9 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert s.projection()["pending_action"] == "awaiting_dev_consent"
             assert "cliente já respondeu" in reserve_server.request(2)["messages"][0]["content"]
             projected = json.loads(reserve_server.request(2)["messages"][1]["content"])
-            assert projected["last_delivered_assistant"] == legal_question
+            assert (
+                projected["last_delivered_assistant"] == f"{FIRST_CONTACT_INTRO} {legal_question}"
+            )
             assert projected["current_inbound"] == ["As duas opções"]
             assert s.used() == {"calls": 2, "failures": 0, "tokens_in": 39, "tokens_out": 27}
         elif scenario == "reserve_outage":

@@ -5,6 +5,22 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Retomada dos avisos ao suporte — 16/12/2026
+
+A PR #187 foi promovida no GitHub, mas a inspeção ainda mostrou a versão anterior na Contabo.
+A PR #188 corrige a validação da promoção e atualiza a dependência Node indicada na auditoria.
+Consultar a [matriz e cronograma atualizados](ANACLARA_CERTIFICATION_PR4.md#cronograma-operacional-do-aviso-interno--16122026)
+antes de autorizar merge, instalação ou deploy. Entrega real no WhatsApp continua pendente.
+
+## Retomada do Core FM — 15/12/2026
+
+Para a candidata de pré-vendas por segmento, confirmação de agenda e redes Iron
+Fit, usar o [checkpoint da matriz](ANACLARA_CERTIFICATION_PR4.md#checkpoint-de-pré-vendas-fm--15122026).
+A base efetivamente avaliada para esse bloco é `63b8c851`. Os resultados
+sintéticos não medem a redação espontânea do provedor real ou certificam
+release. A #178 de preço anual/link no Web legado continua uma frente separada.
+Não promover, ativar agenda, mudar cadastro ou abrir vendas a partir desta nota.
+
 ## Retomada prioritária — 09/12/2026
 
 **AnaClara institucional V1 — PR4, Gate 0 NO-GO.** Ler primeiro as regras
@@ -274,3 +290,14 @@ em falha de provedor. Modelo padrão `gpt-6-luna` (campo opcional "Modelo" no pa
 HTTP 200 e resposta válida. Falha de provedor gera mensagem honesta de instabilidade
 (na segunda vez oferece atendimento humano) em vez da pergunta genérica. Escopo do teste:
 sintético (MockTransport); chamada real em produção ainda não comprovada.
+
+### Bateria real de 10/12 e correções da PR #177 (10/12/2026)
+
+Produção `f1b1c3f`: o Diretor testou 15 perguntas no WhatsApp da FM (real). A IA
+responde com a chave do painel. Falhas: receita de bolo respondida, Pix caindo na
+contingência, respostas longas com ressalvas, 280 alunos sem indicação de plano,
+silêncio nas perguntas 13 a 15 (limite de 10 respostas/hora com adiamento mudo) e
+áudio sem resposta (transcrição depende do Gemini, sem crédito). Decisão do Diretor:
+juntar as correções e fazer uma única promoção, só após testes e aprovação.
+Correções na PR #177 (detalhes na matriz PR4). Próxima ação: CI verde, aprovação do
+Diretor, merge, promoção e repetição da bateria real.

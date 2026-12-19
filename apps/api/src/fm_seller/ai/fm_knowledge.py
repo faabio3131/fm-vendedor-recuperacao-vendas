@@ -30,7 +30,7 @@ FM_INSTITUTIONAL_DOSSIER = (
     "consentimento, sem promessa de prazo, preço ou viabilidade."
 )
 _LABELS = {
-    State.AVAILABLE_CONDITIONAL: "DISPONÍVEL CONFORME CONFIGURAÇÃO",
+    State.AVAILABLE_CONDITIONAL: "DISPONÍVEL",
     State.INTERNAL_EVIDENCE: "EM CONFIRMAÇÃO DE LIBERAÇÃO",
     State.IN_VALIDATION: "EM VALIDAÇÃO",
     State.NOT_VERIFIED: "NÃO COBERTO",

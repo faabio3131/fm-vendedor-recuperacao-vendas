@@ -17,13 +17,18 @@ from psycopg.types.json import Jsonb
 from fm_seller.ai import portfolio, usage
 from fm_seller.ai.fm_cognition import (
     FmTurn,
+    first_contact_greeting,
+    introduce_first_contact,
+    resolve_beauty_discovery,
     resolve_catalogue_price,
+    resolve_iron_tier,
     resolve_registered_knowledge,
     run_fm_cognition,
 )
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
 from fm_seller.channels.outbound import enqueue_text
 from fm_seller.channels.reply_policy import connected_whatsapp_provider, window_open
+from fm_seller.channels.staff_handoff import enqueue_staff_handoff
 from fm_seller.config import Settings
 from fm_seller.contact_names import clean_name
 from fm_seller.db import Conn
@@ -159,6 +164,12 @@ def _context(
         # but cannot carry pending v2 authorizations.
         return history, str(previous["body"]), True, {}
     return history, str(previous["body"]), True, memory
+
+
+HOURLY_LIMIT_NOTICE = (
+    "Recebi suas mensagens! Estou com muitas conversas agora e continuo com você "
+    "em alguns minutos. Se preferir, escreva atendimento humano."
+)
 
 
 def _defer(conn: Conn, tenant_id: uuid.UUID, conv_id: uuid.UUID, ids: list[uuid.UUID]) -> str:
@@ -352,8 +363,9 @@ def handle_fm_turn(
         if decision.ok and decision.handoff:
             if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
                 _set_human(conn, tenant_id, conv_id, "pediu_atendente")
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
                 return "handoffs"
-            return _persist(
+            outcome = _persist(
                 conn,
                 tenant_id,
                 conv_id,
@@ -364,6 +376,9 @@ def handle_fm_turn(
                 fallback=False,
                 violations=(),
             )
+            if outcome == "handoffs":
+                enqueue_staff_handoff(conn, cfg, tenant_id, conv_id, now)
+            return outcome
     if not _transport_ready(conn, cfg, tenant_id, channel, locked, now):
         return _defer(conn, tenant_id, conv_id, ids) if channel == "whatsapp" else "ignored"
     recent = conn.execute(
@@ -373,7 +388,18 @@ def handle_fm_turn(
     ).fetchone()
     assert recent is not None
     if recent["c"] >= hourly_limit:
-        return _defer(conn, tenant_id, conv_id, ids) if channel == "whatsapp" else "ignored"
+        if channel != "whatsapp":
+            return "ignored"
+        # Never go silent: tell the customer once per window, keep the messages
+        # for when the rolling window reopens.
+        noticed = conn.execute(
+            "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+            "AND direction='out' AND author='bot' AND body=%s AND created_at>%s LIMIT 1",
+            (tenant_id, conv_id, HOURLY_LIMIT_NOTICE, now - timedelta(hours=1)),
+        ).fetchone()
+        if noticed is None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", HOURLY_LIMIT_NOTICE)
+        return _defer(conn, tenant_id, conv_id, ids)
     limit = usage.monthly_limit(conn, tenant_id)
     if limit is None or usage.month_usage(conn, tenant_id, timezone)["calls"] >= limit:
         _set_human(conn, tenant_id, conv_id, "limite_do_plano")
@@ -399,6 +425,53 @@ def handle_fm_turn(
         "limits->>'ai_replies_per_month' AS quota FROM plans "
         "WHERE key IN ('av-essencial','av-profissional','av-escala') AND active"
     ).fetchall()
+    # A conversation starts when AnaClara has never answered in it: she
+    # introduces herself and asks the customer's name (WhatsApp profile names
+    # are not a confirmed name).
+    first_contact = (
+        conn.execute(
+            "SELECT 1 FROM messages WHERE tenant_id=%s AND conversation_id=%s "
+            "AND direction='out' AND author='bot' AND status<>'failed' LIMIT 1",
+            (tenant_id, conv_id),
+        ).fetchone()
+        is None
+    )
+    greeting = portfolio.greeting_reply(texts)
+    identity = portfolio.identity_reply(texts)
+    opening = identity
+    if greeting is not None:
+        opening = (
+            first_contact_greeting(greeting)
+            if first_contact
+            else f"{greeting} Como posso te ajudar?"
+        )
+    if opening is not None:
+        hello = validate_and_compose(
+            FmModelOutput(opening, "greeting", (), (), "none", False),
+            inbound_texts=texts,
+            offers=(),
+            av_plans=(),
+            knowledge=(),
+            memory=memory,
+            customer_name="",
+            now_iso=now.isoformat(),
+            previous_bot=previous,
+            prior_bot_delivered=delivered,
+            last_inbound_id=str(ids[-1]),
+        )
+        if hello.ok:
+            return _persist(
+                conn,
+                tenant_id,
+                conv_id,
+                locked["contact_id"],
+                ids,
+                hello,
+                attempts=0,
+                fallback=False,
+                violations=(),
+                source="greeting",
+            )
     turn = FmTurn(
         institutional_authorized=True,
         inbound_texts=texts,
@@ -413,9 +486,18 @@ def handle_fm_turn(
         prior_bot_delivered=delivered,
         last_inbound_id=str(ids[-1]),
         explicit_human=explicit_human,
+        first_contact=first_contact,
     )
     local = resolve_catalogue_price(turn) if ready else None
     source = "catalogue" if local is not None else "cognition"
+    if local is None and ready:
+        local = resolve_iron_tier(turn)
+        if local is not None:
+            source = "iron_tier"
+    if local is None and ready:
+        local = resolve_beauty_discovery(turn)
+        if local is not None:
+            source = "sector_fit"
     if local is None and ready:
         local = resolve_registered_knowledge(turn)
         if local is not None:
@@ -433,13 +515,16 @@ def handle_fm_turn(
             tokens_out=result.tokens_out,
         )
     violations = result.violations + (() if ready else ("portfolio_not_ready",))
+    governed = result.governed
+    if first_contact and not result.fallback:
+        governed = introduce_first_contact(governed)
     return _persist(
         conn,
         tenant_id,
         conv_id,
         locked["contact_id"],
         ids,
-        result.governed,
+        governed,
         attempts=result.attempts,
         fallback=result.fallback,
         violations=violations,

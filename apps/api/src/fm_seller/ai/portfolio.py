@@ -72,9 +72,15 @@ def sale_blocked(product: str | None) -> str:
     if product in INFORMATION_ONLY:
         return (
             f"O {product} ainda não está disponível para contratação. "
-            "Posso explicar suas funcionalidades, planos e valores cadastrados."
+            "Posso explicar suas funcionalidades, planos e valores cadastrados. "
+            "Se quiser falar com a equipe da FM, escreva atendimento humano."
         )
-    return "Ainda não tenho um link de pagamento Cakto validado para essa oferta."
+    # Never invent a link; answer with what exists and offer a way forward.
+    return (
+        "Ainda não tenho um link de pagamento Cakto validado para essa oferta. "
+        "Posso te explicar o produto e os planos agora. "
+        "Se quiser falar com a equipe da FM sobre a contratação, escreva atendimento humano."
+    )
 
 
 def has_link(text: str) -> bool:
@@ -82,20 +88,61 @@ def has_link(text: str) -> bool:
     return bool(re.search(pattern, text, re.I))
 
 
+_GREETING = re.compile(
+    r"(?:(?:oi|ola)(?: (?:bom dia|boa tarde|boa noite))?|bom dia|boa tarde|boa noite|nos noite)"
+)
+ANA_IDENTITY = "Sou a Ana Clara, assistente virtual da FM Tecnologia."
+ANA_NAME_QUESTION = "E como posso te chamar?"
+
+
+def _without_vocative(message: str) -> str:
+    phrase = " ".join(normalize(message).split())
+    return re.sub(r" (?:ana clara|anaclara)$", "", phrase)
+
+
 def greeting_reply(messages: Sequence[str]) -> str | None:
-    """Only a batch of standalone greetings; never consume a substantive request."""
-    greetings = {"oi", "ola", "bom dia", "boa tarde", "boa noite", "nos noite"}
+    """Return only the greeting, without taking over substantive messages."""
     if not messages:
         return None
-    for message in messages:
-        phrase = " ".join(normalize(message).split())
-        if phrase not in greetings and phrase not in {
-            f"{hello} {period}"
-            for hello in ("oi", "ola")
-            for period in ("bom dia", "boa tarde", "boa noite")
-        }:
-            return None
-    return "Olá! Sou a AnaClara, assistente virtual da FM Tecnologia IA. Como posso ajudar você?"
+    phrases = [_without_vocative(message) for message in messages]
+    greeting_parts = [
+        phrase.removesuffix(" tudo bem") if phrase != "tudo bem" else "" for phrase in phrases
+    ]
+    if not all(
+        _GREETING.fullmatch(part) or phrase == "tudo bem"
+        for part, phrase in zip(greeting_parts, phrases, strict=True)
+    ):
+        return None
+    social = " Tudo bem, sim." if any(phrase.endswith("tudo bem") for phrase in phrases) else ""
+    for phrase in reversed(greeting_parts):
+        for period in ("bom dia", "boa tarde", "boa noite"):
+            if phrase.endswith(period) or (period == "boa noite" and phrase == "nos noite"):
+                return period.capitalize() + "!" + social
+    return "Olá!" + social
+
+
+def identity_reply(messages: Sequence[str]) -> str | None:
+    """Only standalone identity questions, optionally preceded by a greeting."""
+    if not messages:
+        return None
+    if len(messages) > 1 and greeting_reply(messages[:-1]) is None:
+        return None
+    phrase = _without_vocative(messages[-1])
+    question = re.sub(
+        r"^(?:(?:oi|ola) )?(?:bom dia |boa tarde |boa noite )|^(?:oi|ola) ", "", phrase
+    )
+    if question in {
+        "quem e voce",
+        "quem e vc",
+        "quem voce e",
+        "quem vc e",
+        "qual e seu nome",
+        "qual e o seu nome",
+        "como voce se chama",
+        "como vc se chama",
+    }:
+        return ANA_IDENTITY + " Posso ajudar você a conhecer as soluções da FM para o seu negócio."
+    return None
 
 
 def verified_model_handoff(reason: str | None, messages: Sequence[str]) -> str | None:
@@ -270,6 +317,122 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
         and checkout_allowed(offer)
         and " ".join(normalize(str(offer["name"])).split()) == expected
     ]
+
+
+# Student ceilings of each Iron Fit Core tier, as published on the official
+# plans page (ironfitcore.com.br/#planos, confirmed by Fábio on 10/12/2026).
+# Prices never come from here: only from the registered Cakto offers.
+IRON_TIER_MAX_STUDENTS = (("Start", 100), ("Growth", 300), ("Scale", 700), ("Enterprise", 1500))
+_STUDENTS = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)\s*(mil\s+)?alunos?\b")
+
+
+def student_count(text: str) -> int | None:
+    """Approximate number of students the customer stated, if exactly one."""
+    found = _STUDENTS.findall(" ".join(text.lower().split()))
+    if len(found) != 1:
+        return None
+    digits, thousand = found[0]
+    if "," in digits and not thousand:
+        return None  # "1,5 alunos" is not a head count
+    value = float(digits.replace(".", "").replace(",", "."))
+    count = round(value * (1000 if thousand else 1))
+    return count if 0 < count <= 100_000 else None
+
+
+IRON_NETWORK_REPLY = (
+    "Para uma rede ou mais de uma unidade, o Iron Fit Core precisa de uma avaliação da FM. "
+    "Não recomendo contratar um plano de uma unidade pelo checkout. "
+    "Se quiser continuar, escreva atendimento humano para a equipe avaliar suas unidades."
+)
+_IRON_MULTI_COUNT = (
+    r"(?:2|[3-9]|[1-9]\d+|duas|dois|tres|quatro|cinco|seis|sete|oito|nove|dez|varias|varios)"
+)
+_IRON_LOCATIONS = r"(?:unidades|filiais|academias|enderecos(?: fisicos)?(?!\s+de\b))"
+_IRON_NETWORK = re.compile(
+    r"\b(?:rede de academias|multiplas unidades|mais de (?:uma|1) unidade|"
+    rf"mais de (?:um|1) endereco(?: fisico)?|{_IRON_MULTI_COUNT}\s+{_IRON_LOCATIONS})\b"
+)
+_IRON_SINGLE_BUDGET = re.compile(
+    rf"^(?:corrigindo(?: aqui)? )?(?:das {_IRON_MULTI_COUNT} {_IRON_LOCATIONS} )?"
+    r"(?:so|somente|apenas) (?:uma(?: unidade| filial| academia)?|1 unidade) "
+    r"(?:faz parte (?:deste|desse|do) orcamento|entra no orcamento|"
+    r"sera incluida (?:neste|nesse|no) orcamento)\b"
+)
+_IRON_BUDGET_STUDENTS = re.compile(
+    r"\b(?:essa|esta) (?:unidade|filial|academia) (?:tem|possui|atende) "
+    r"(\d[\d.,]*\s+(?:mil\s+)?alunos?)\b",
+    re.IGNORECASE,
+)
+
+
+def iron_budget_single_unit(text: str) -> bool:
+    return bool(_IRON_SINGLE_BUDGET.search(" ".join(normalize(text).split()))) and not iron_network(
+        text
+    )
+
+
+def iron_budget_student_count(text: str) -> int | None:
+    """A network total is not evidence of headcount at the budgeted location."""
+    matches = _IRON_BUDGET_STUDENTS.findall(" ".join(text.split()))
+    return student_count(matches[0]) if len(matches) == 1 else None
+
+
+def iron_single_unit(text: str) -> bool:
+    phrase = " ".join(normalize(text).split())
+    return (
+        bool(_IRON_SINGLE_BUDGET.search(phrase))
+        or bool(re.search(r"\b(?:uma|1|unica) unidade\b", phrase))
+    ) and not iron_network(text)
+
+
+def iron_subject(text: str) -> bool:
+    products = mentioned(text)
+    return products == {"Iron Fit Core"} or (
+        not products and bool(re.search(r"\bacademias?\b", normalize(text)))
+    )
+
+
+def iron_network(text: str) -> bool:
+    """Positive multi-location evidence; do not guess based on student count."""
+    phrase = " ".join(normalize(text).split())
+    phrase = _IRON_SINGLE_BUDGET.sub(" ", phrase)
+    for hit in _IRON_NETWORK.finditer(phrase):
+        prefix = phrase[: hit.start()]
+        if not re.search(r"\b(?:nao (?:tenho|temos|somos)(?: uma)?|sem) $", prefix):
+            return True
+    return False
+
+
+def iron_tier_for_students(count: int) -> tuple[str, int] | None:
+    """Smallest tier that covers the count; None above Enterprise (sob consulta)."""
+    return next(((tier, top) for tier, top in IRON_TIER_MAX_STUDENTS if count <= top), None)
+
+
+def iron_tier_prices(tier: str, offers: Sequence[Mapping[str, Any]]) -> tuple[int, int] | None:
+    """Monthly and annual cents of one tier, only from active checkout offers."""
+    prices: list[int] = []
+    for period in ("mensal", "anual"):
+        expected = f"iron fit {tier.lower()} {period}"
+        matches = [
+            o
+            for o in offers
+            if offer_product(o) == "Iron Fit Core"
+            and o.get("active") is not False
+            and " ".join(normalize(str(o.get("name") or "")).split()) == expected
+        ]
+        if len(matches) != 1:
+            return None
+        cents = matches[0].get("price_cents")
+        if (
+            not checkout_allowed(matches[0])
+            or not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or matches[0].get("currency") != "BRL"
+        ):
+            return None
+        prices.append(cents)
+    return prices[0], prices[1]
 
 
 def kordena_plan_selection(
