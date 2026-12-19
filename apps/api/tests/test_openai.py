@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -11,7 +12,7 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from fm_seller.ai.fm_cognition import FmModelContext, run_fm_cognition
-from fm_seller.ai.gemini import AiModelError
+from fm_seller.ai.gemini import AiModelError, GeminiModel
 from fm_seller.ai.model import (
     AiContext,
     InstitutionalFallbackAiModel,
@@ -299,3 +300,51 @@ def test_legacy_knowledge_titles_keep_registered_capability_ids() -> None:
     assert "iron.access" in safe and "kordena.orders" in safe
     assert "evil.example.com" not in safe and "x.y.example.com" not in safe
     assert "iron.unknown" not in _safe_knowledge_title("iron.unknown")
+
+
+def test_institutional_503_does_not_spend_three_retries_before_openai() -> None:
+    pauses: list[float] = []
+    primary = Server(*(httpx.Response(503) for _ in range(4)))
+    second = Server(response(GOOD))
+    gemini = GeminiModel(
+        KEY, transport=httpx.MockTransport(primary), retries=3, sleep=pauses.append
+    )
+    model = InstitutionalFallbackAiModel(gemini, reserve(second), gemini)
+
+    result = run_fm_cognition(model, turn())
+    assert result.governed.ok and not result.fallback
+    assert len(second.requests) == 1
+    assert len(primary.requests) == 1 and not pauses
+
+
+@pytest.mark.parametrize("reserve_elapsed,accepted", [(7.0, True), (10.1, False)])
+def test_institutional_reserve_uses_remaining_budget_and_skips_late_retry(
+    monkeypatch: pytest.MonkeyPatch,
+    reserve_elapsed: float,
+    accepted: bool,
+) -> None:
+    clock = 100.0
+    monkeypatch.setattr(time, "monotonic", lambda: clock)
+    attempts: list[tuple[str, float]] = []
+
+    def gemini_http(request: httpx.Request) -> httpx.Response:
+        nonlocal clock
+        attempts.append(("gemini", request.extensions["timeout"]["read"]))
+        clock += 4.0
+        return httpx.Response(503)
+
+    def openai_http(request: httpx.Request) -> httpx.Response:
+        nonlocal clock
+        attempts.append(("openai", request.extensions["timeout"]["read"]))
+        clock += reserve_elapsed
+        return response(GOOD if accepted else "invalid JSON")
+
+    primary = GeminiModel(KEY, transport=httpx.MockTransport(gemini_http), retries=3)
+    second = OpenAIModel(KEY, model="synthetic-gpt", transport=httpx.MockTransport(openai_http))
+    model = InstitutionalFallbackAiModel(primary, second, primary)
+
+    result = run_fm_cognition(model, turn())
+    assert attempts == [("gemini", 5.0), ("openai", 10.0)]
+    assert result.attempts == 1 and result.governed.ok and not result.governed.handoff
+    assert result.fallback is not accepted
+    assert ("turn_budget_exhausted" in result.violations) is not accepted
