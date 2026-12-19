@@ -98,6 +98,10 @@ _HUMAN_SHORT = re.compile(
 )
 MODEL_RETRY_MESSAGE = "Só um instante, já te respondo."
 KORDENA_PERIOD_QUESTION = "Qual periodicidade do Kordena você prefere: mensal ou anual?"
+KORDENA_PLAN_QUESTION = (
+    "Qual plano do Kordena você deseja (Essencial, Profissional, Avançado ou Rede) "
+    "e qual periodicidade (mensal ou anual)?"
+)
 _KORDENA_PERIOD_QUESTION_NORM = normalize(KORDENA_PERIOD_QUESTION).strip("?!., ")
 FM_TECHNICAL_FALLBACK = (
     "Não consegui consultar essa informação agora. "
@@ -837,6 +841,8 @@ def close_sale_reply(
     if strict_kordena:
         if not usable:
             return portfolio.sale_blocked("Kordena")
+        if portfolio.kordena_tiered(usable):
+            return KORDENA_PLAN_QUESTION
         return KORDENA_PERIOD_QUESTION
     names = [str(o["name"]) for o in usable]
     if len(names) >= 2:

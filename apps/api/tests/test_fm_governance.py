@@ -913,3 +913,83 @@ def test_r3_name_is_not_business_term(name: str) -> None:
 def test_r3_bare_ipv4_blocked() -> None:
     result = govern(replace(DEFAULT, reply_text="Acesse 185.199.108.153."))
     assert not result.ok and result.violation_code == "untrusted_link_or_pix"
+
+
+def _kordena_tiers(url: str = "https://kordena.example/planos") -> list[dict[str, Any]]:
+    # 14/12/2026: Kordena has four plans, monthly and yearly. Synthetic data.
+    return [
+        {
+            "id": f"kordena-{tier.lower()}-{period}",
+            "name": f"Kordena {tier} ({period})",
+            "category": "FMPORTFOLIO:Kordena",
+            "price_cents": 19900 + i * 10000 + (100 if period == "anual" else 0),
+            "payment_url": url + f"-{i}-{period}",
+            "active": True,
+            "currency": "BRL",
+        }
+        for i, tier in enumerate(("Essencial", "Profissional", "Avançado", "Rede"))
+        for period in ("mensal", "anual")
+    ]
+
+
+KORDENA_LIST = replace(
+    DEFAULT,
+    reply_text="Estes são os planos do Kordena.",
+    intent="plan_inquiry",
+    products_in_focus=("Kordena",),
+    capability_ids=(),
+    commercial_action="list_kordena_plans",
+)
+
+
+def test_kordena_four_plans_listed_without_link_until_checkout_released() -> None:
+    held = _kordena_tiers()
+    text = portfolio.kordena_catalog_text(held)
+    assert text and text.count("\n") == 7
+    assert "Kordena Avançado (anual)" in text and "Kordena Rede (mensal)" in text
+    assert "https://" not in text and "kordena.example" not in text
+    result = govern(KORDENA_LIST, ("Quais os planos do Kordena?",), offers=OFFERS + held)
+    assert result.ok and "Kordena Essencial (mensal)" in result.final_text
+    # Link held: an offer without an approved Cakto checkout is never sent.
+    checkout = replace(
+        KORDENA_LIST,
+        reply_text="Certo.",
+        intent="checkout_request",
+        commercial_action="send_checkout_link",
+        selected_offer_id="kordena-profissional-mensal",
+    )
+    blocked = govern(
+        checkout,
+        ("Quero o Kordena Profissional mensal, me manda o link",),
+        offers=OFFERS + held,
+    )
+    assert not blocked.ok
+    assert portfolio.kordena_plan_selection("profissional mensal", held) == []
+
+
+def test_kordena_four_plans_selection_and_fail_closed() -> None:
+    released = _kordena_tiers("https://pay.cakto.com.br/k")
+    chosen = portfolio.kordena_plan_selection("quero o avancado anual", released)
+    assert [o["id"] for o in chosen] == ["kordena-avançado-anual"]
+    assert portfolio.kordena_plan_selection("quero o anual", released) == []
+    assert portfolio.kordena_plan_selection("essencial e rede mensal", released) == []
+    assert portfolio.kordena_catalog_text(released[:-1]) is None
+    broken = [dict(o) for o in released]
+    broken[0]["price_cents"] = 0
+    assert portfolio.kordena_catalog_text(broken) is None
+
+
+def test_kordena_four_plans_legacy_close_asks_plan_and_period_or_holds_link() -> None:
+    from fm_seller.ai.seller import KORDENA_PLAN_QUESTION, close_sale_reply
+
+    released = _kordena_tiers("https://pay.cakto.com.br/k")
+    ask = close_sale_reply("me manda o link do kordena", "", released, strict_kordena=True)
+    assert ask == KORDENA_PLAN_QUESTION
+    sent = close_sale_reply(
+        "quero o kordena rede mensal, manda o link", "", released, strict_kordena=True
+    )
+    assert sent is not None and "pay.cakto.com.br/k-3-mensal" in sent
+    held = close_sale_reply(
+        "quero o kordena rede mensal, manda o link", "", _kordena_tiers(), strict_kordena=True
+    )
+    assert held is not None and "https://" not in held and "Ainda não tenho um link" in held

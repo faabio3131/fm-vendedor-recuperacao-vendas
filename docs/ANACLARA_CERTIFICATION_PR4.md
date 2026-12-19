@@ -1082,3 +1082,26 @@ exato e autorização. Não confundir simulação com entrega real.
 | Aceite operacional do WhatsApp | Pendente | Confirmar o SHA e a saúde na Contabo. Separar o destinatário interno do contato de teste e comprovar exatamente um aviso, sem dados do cliente. |
 
 A CI de uma revisão anterior não certifica o novo commit. Merge, instalação ou publicação não estão autorizados por este registro.
+
+### Kordena com 4 planos — 19/12/2026
+
+Base: `main` em `33f892f` (PR #191). Em 14/12 o Kordena passou a ter quatro planos
+(Essencial, Profissional, Avançado, Rede), cada um mensal e anual. A Ana Clara só
+reconhecia o cadastro antigo de um plano ("Kordena mensal/anual") e falhava fechada:
+não listava os planos nem enviava link.
+
+Nesta candidata:
+- Catálogo do Kordena aceita as 8 ofertas `Kordena <Plano> (<período>)`, com preço do
+  cadastro; o cadastro antigo de um plano continua aceito.
+- A lista mostra só preços, nunca link. O link sai apenas quando a oferta exata tem
+  checkout Cakto aprovado e há escolha atual de plano e período. Enquanto a compra não
+  libera o acesso ao Kordena, a oferta pode ficar cadastrada com outro endereço https
+  (página de planos): a Ana Clara mostra o preço e não envia link. Trocar pelo link da
+  Cakto no painel libera a venda, sem mudar código.
+- Caminho antigo pergunta plano e período quando há 4 planos.
+
+Evidência: Ruff, format, mypy e Pytest integral locais PASS (Postgres 16 local);
+testes **sintéticos** em `tests/test_fm_governance.py`. Limitações: unidade extra do
+Rede não é oferta de checkout; nada verificado no WhatsApp real. Pendências: CI,
+aprovação do Diretor, cadastro das 8 ofertas no painel da FM, merge e promoção.
+Gate 0 segue NO-GO.
