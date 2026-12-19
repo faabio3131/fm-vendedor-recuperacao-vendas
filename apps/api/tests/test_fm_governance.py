@@ -993,3 +993,15 @@ def test_kordena_four_plans_legacy_close_asks_plan_and_period_or_holds_link() ->
         "quero o kordena rede mensal, manda o link", "", _kordena_tiers(), strict_kordena=True
     )
     assert held is not None and "https://" not in held and "Ainda não tenho um link" in held
+
+
+def test_kordena_accepts_cakto_product_names() -> None:
+    # Names as registered on Cakto (19/12): "KORDENA ESSENCIAL — Plano Anual".
+    offers = [
+        {**o, "name": f"KORDENA {o['name'].split()[1].upper()} — Plano {o['name'][-7:-1].title()}"}
+        for o in _kordena_tiers("https://pay.cakto.com.br/k")
+    ]
+    text = portfolio.kordena_catalog_text(offers)
+    assert text and text.count("\n") == 7 and "Kordena Rede (anual)" in text
+    chosen = portfolio.kordena_plan_selection("quero o essencial anual", offers)
+    assert [o["id"] for o in chosen] == ["kordena-essencial-anual"]

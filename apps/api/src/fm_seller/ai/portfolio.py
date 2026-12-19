@@ -436,7 +436,9 @@ _KORDENA_TIER_KEYS = {normalize(tier): tier for tier in KORDENA_TIERS}
 
 
 def _kordena_name(offer: Mapping[str, Any]) -> str:
-    return " ".join(normalize(str(offer.get("name") or "")).split())
+    # Accept Cakto's naming too: "KORDENA ESSENCIAL — Plano Anual".
+    words = normalize(str(offer.get("name") or "")).split()
+    return " ".join(w for w in words if w != "plano")
 
 
 def kordena_tiered(offers: Sequence[Mapping[str, Any]]) -> bool:

@@ -1091,7 +1091,8 @@ reconhecia o cadastro antigo de um plano ("Kordena mensal/anual") e falhava fech
 não listava os planos nem enviava link.
 
 Nesta candidata:
-- Catálogo do Kordena aceita as 8 ofertas `Kordena <Plano> (<período>)`, com preço do
+- Catálogo do Kordena aceita as 8 ofertas `Kordena <Plano> (<período>)` ou com o nome da
+  Cakto (`KORDENA ESSENCIAL — Plano Anual`), com preço do
   cadastro; o cadastro antigo de um plano continua aceito.
 - A lista mostra só preços, nunca link. O link sai apenas quando a oferta exata tem
   checkout Cakto aprovado e há escolha atual de plano e período. Enquanto a compra não
