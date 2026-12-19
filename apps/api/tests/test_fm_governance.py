@@ -1005,3 +1005,16 @@ def test_kordena_accepts_cakto_product_names() -> None:
     assert text and text.count("\n") == 7 and "Kordena Rede (anual)" in text
     chosen = portfolio.kordena_plan_selection("quero o essencial anual", offers)
     assert [o["id"] for o in chosen] == ["kordena-essencial-anual"]
+
+
+def test_kordena_cakto_names_keep_yearly_period_in_price_reply() -> None:
+    from fm_seller.ai.portfolio import portfolio_reply
+
+    offers = [
+        {**o, "name": f"KORDENA {o['name'].split()[1].upper()} — Plano {o['name'][-7:-1].title()}"}
+        for o in _kordena_tiers("https://pay.cakto.com.br/k")
+    ]
+    answer = portfolio_reply("Quais os valores do Kordena?", "Kordena", offers) or ""
+    yearly = [line for line in answer.splitlines() if "Anual" in line]
+    assert len(yearly) == 4 and all(line.endswith("/ano") for line in yearly)
+    assert "https://" not in answer

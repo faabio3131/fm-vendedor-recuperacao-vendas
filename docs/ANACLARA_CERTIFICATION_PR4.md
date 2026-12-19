@@ -1086,23 +1086,37 @@ A CI de uma revisão anterior não certifica o novo commit. Merge, instalação 
 ### Kordena com 4 planos — 19/12/2026
 
 Base: `main` em `33f892f` (PR #191). Em 14/12 o Kordena passou a ter quatro planos
-(Essencial, Profissional, Avançado, Rede), cada um mensal e anual. A Ana Clara só
-reconhecia o cadastro antigo de um plano ("Kordena mensal/anual") e falhava fechada:
-não listava os planos nem enviava link.
+(Essencial, Profissional, Avançado, Rede), cada um mensal e anual, com 8 produtos
+ativos na Cakto. Em 19/12 o Diretor informou que a integração Cakto→Kordena está
+ligada em produção (a compra ativa a assinatura) e autorizou ativar os links na
+Ana Clara. A versão em `main` só reconhecia o cadastro antigo de um plano
+("Kordena mensal/anual") e falhava fechada: não listava os planos nem enviava link.
 
 Nesta candidata:
-- Catálogo do Kordena aceita as 8 ofertas `Kordena <Plano> (<período>)` ou com o nome da
-  Cakto (`KORDENA ESSENCIAL — Plano Anual`), com preço do
-  cadastro; o cadastro antigo de um plano continua aceito.
-- A lista mostra só preços, nunca link. O link sai apenas quando a oferta exata tem
-  checkout Cakto aprovado e há escolha atual de plano e período. Enquanto a compra não
-  libera o acesso ao Kordena, a oferta pode ficar cadastrada com outro endereço https
-  (página de planos): a Ana Clara mostra o preço e não envia link. Trocar pelo link da
-  Cakto no painel libera a venda, sem mudar código.
+- Catálogo do Kordena aceita as 8 ofertas `Kordena <Plano> (<período>)` ou com o nome
+  da Cakto (`KORDENA ESSENCIAL — Plano Anual`), com preço do cadastro; o cadastro
+  antigo de um plano continua aceito.
+- A lista mostra só preços. O link sai apenas quando a oferta exata tem checkout
+  Cakto e há escolha atual de plano e período. Uma oferta com outro endereço https
+  mostra o preço sem link (útil para suspender a venda sem mudar código).
+- Resposta de valores não mostra preço anual como mensal com o nome da Cakto.
 - Caminho antigo pergunta plano e período quando há 4 planos.
 
 Evidência: Ruff, format, mypy e Pytest integral locais PASS (Postgres 16 local);
 testes **sintéticos** em `tests/test_fm_governance.py`. Limitações: unidade extra do
-Rede não é oferta de checkout; nada verificado no WhatsApp real. Pendências: CI,
-aprovação do Diretor, cadastro das 8 ofertas no painel da FM, merge e promoção.
-Gate 0 segue NO-GO.
+Rede não é oferta de checkout; nada verificado no WhatsApp real. Gate 0 segue NO-GO.
+
+### Cronograma de liberação da Ana Clara — 19/12/2026
+
+Fonte única do estado da Ana Clara FM a partir desta data. Merge, promoção e
+mudança de cadastro em produção dependem de autorização do Diretor em cada etapa.
+
+| # | Etapa | Estado em 19/12 | Condição para avançar |
+| --- | --- | --- | --- |
+| 1 | PR #190 — reserva OpenAI sem esgotar retentativas do Gemini | Aberta, CI verde | Aprovação e merge |
+| 2 | PR #179 — troca de assunto e recusa de link com próximo passo | Rascunho, CI verde | Atualizar com `main` após a #190, CI, aprovação e merge |
+| 3 | PR #192 — Kordena com 4 planos | Rascunho, CI verde | Atualizar com `main` após a #179, CI, aprovação e merge |
+| 4 | PR #178 — preço anual e link no chat do site | Aberta, CI verde | Aprovação e merge (frente separada) |
+| 5 | Promoção única do SHA final para a Contabo | Pendente | Autorização; confirmar o SHA em execução |
+| 6 | Cadastro das 8 ofertas do Kordena no painel da FM | Pendente | Após a etapa 5: categoria do portfólio Kordena, nome e preço como na Cakto, link do checkout Cakto de cada uma |
+| 7 | Conversa de teste e golden eval de 16 cenários no WhatsApp real | Pendente | Contato de teste autorizado; um aviso real de atendimento humano |

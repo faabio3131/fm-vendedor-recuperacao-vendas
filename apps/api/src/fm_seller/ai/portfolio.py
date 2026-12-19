@@ -280,7 +280,9 @@ def portfolio_reply(
         if selected:
             lines = []
             for offer in selected:
-                period = "ano" if "(anual)" in str(offer["name"]) else "mês"
+                # "(anual)" or Cakto's "— Plano Anual": never show a yearly price as monthly.
+                yearly = "anual" in normalize(str(offer["name"])).split()
+                period = "ano" if yearly else "mês"
                 lines.append(f"{offer['name']}: {format_brl(offer['price_cents'])}/{period}")
             return "\n".join(lines)
     if product in INFORMATION_ONLY and buying:
