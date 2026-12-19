@@ -842,3 +842,21 @@ def test_v2_is_default_on_fm_whatsapp_only_with_server_kill_switch() -> None:
     off = cfg.model_copy(update={"institutional_cognition_v2_whatsapp": False})
     assert not institutional_scope(off, tenant, "whatsapp")
     assert not institutional_scope(base, tenant, "whatsapp")  # no canonical tenant
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Vocês fazem atendimento no WhatsApp e quanto custa pra começar?",
+        "Tenho uma clínica de estética. Qual solução vocês oferecem e quanto custa?",
+    ],
+)
+def test_mixed_commercial_question_reaches_governed_model(s: Setup, question: str) -> None:
+    server = Server(ok())
+    s.incoming(question)
+    assert s.process(server.model()) == "replied"
+    assert len(server.requests) == 1
+    assert s.env.sql(
+        "SELECT detail->>'source' FROM audit_log WHERE tenant_id=%s AND action='fm.cognition.turn'",
+        (s.tid,),
+    ) == [("cognition",)]

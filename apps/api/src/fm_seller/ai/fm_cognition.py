@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -143,7 +144,10 @@ FM_SYSTEM_RULES = (
     "use show_av_plan_detail e selected_plan_key; para valores informativos use "
     "show_info_only_pricing. Para uma escolha ambígua, esclareça; para oferecer envio "
     "de link, pergunte sem afirmar que o enviou. Só proponha send_checkout_link quando "
-    "houver escolha e pedido atual inequívoco. O backend valida tudo novamente.\n"
+    "houver escolha e pedido atual inequívoco. O backend valida tudo novamente. "
+    "Se pedirem link de um produto sem oferta liberada, não recuse seco: diga que "
+    "ainda não há link liberado, ofereça explicar o produto e os planos e diga que, "
+    "se quiser, pode escrever atendimento humano.\n"
     "Pedido humano atual, reclamação, pedido existente, nota fiscal própria ou "
     "reembolso podem justificar handoff_human com handoff_reason permitido. "
     "Dúvida sobre recurso, preço, ausência de conhecimento, objeção ou aviso antigo "
@@ -192,7 +196,10 @@ _RETRY_HINTS = {
     "readiness_boundary": "Declare os limites de liberação ou validação das capacidades.",
     "information_only_checkout": "Explique o SaaS sem convite de contratação pelo canal.",
     "unexecuted_action": "Não alegue ação executada; esclareça ou peça consentimento.",
-    "checkout_not_allowed": "Não proponha checkout de oferta não autorizada.",
+    "checkout_not_allowed": (
+        "Não proponha checkout de oferta não autorizada. Diga que ainda não há link "
+        "liberado, ofereça explicar o produto e os planos e cite atendimento humano."
+    ),
     "checkout_scope": "Confirme produto, plano e período sem enviar link.",
     "checkout_consent": "Peça escolha ou consentimento atual inequívoco; não envie link.",
     "av_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
@@ -251,6 +258,8 @@ class FmModelContext:
     data_json: str
     offer_ids: tuple[str, ...]
     correction: str | None = None
+    # Local monotonic deadline; never serialized into a provider prompt.
+    deadline: float | None = None
 
 
 @dataclass(frozen=True)
@@ -560,7 +569,9 @@ OUTAGE_SECOND = (
     "A instabilidade continua, desculpe. Se preferir, escreva atendimento humano "
     "que a equipe da FM continua com você."
 )
-_OUTAGE = frozenset(("provider_error", "model_failure", "model_unavailable"))
+_OUTAGE = frozenset(
+    ("provider_error", "model_failure", "model_unavailable", "turn_budget_exhausted")
+)
 
 
 def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) -> GovernedResult:
@@ -569,11 +580,15 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) 
     mentioned = portfolio.mentioned(" ".join(turn.inbound_texts))
     if len(turn.inbound_texts) == 1 and portfolio.av_price_plan(turn.inbound_texts[0]):
         mentioned = {"AtendeVendeIA"}
-    prior_focus = tuple(
+    remembered = tuple(
         _enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4)
     )
+    # A new business segment with no product named is a new subject: do not
+    # name or carry the previous product (10/12 incident, stuck on Kordena).
+    new_subject = not mentioned and authority.names_segment(" ".join(turn.inbound_texts))
+    prior_focus = () if new_subject else remembered
     focus = tuple(sorted(mentioned)) or prior_focus
-    switched = bool(mentioned and prior_focus and set(focus) != set(prior_focus))
+    switched = bool(remembered and set(focus) != set(remembered))
     # Keep known context through an outage, but clear pending commercial actions.
     active = tuple(
         key
@@ -885,7 +900,13 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
         return FmCognitionResult(
             _fallback(turn, memory, outage=True), 0, 0, 0, True, ("model_unavailable",)
         )
+    budget = getattr(model, "fm_turn_budget_seconds", None)
+    if isinstance(budget, (int, float)) and budget > 0:
+        ctx = replace(ctx, deadline=time.monotonic() + budget)
     for _ in range(MAX_MODEL_ATTEMPTS):
+        if ctx.deadline is not None and time.monotonic() >= ctx.deadline:
+            violations.append("turn_budget_exhausted")
+            break
         attempts += 1
         try:
             proposal = model.reply_fm(ctx)

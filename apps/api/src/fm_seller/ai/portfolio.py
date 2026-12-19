@@ -72,9 +72,15 @@ def sale_blocked(product: str | None) -> str:
     if product in INFORMATION_ONLY:
         return (
             f"O {product} ainda não está disponível para contratação. "
-            "Posso explicar suas funcionalidades, planos e valores cadastrados."
+            "Posso explicar suas funcionalidades, planos e valores cadastrados. "
+            "Se quiser falar com a equipe da FM, escreva atendimento humano."
         )
-    return "Ainda não tenho um link de pagamento Cakto validado para essa oferta."
+    # Never invent a link; answer with what exists and offer a way forward.
+    return (
+        "Ainda não tenho um link de pagamento Cakto validado para essa oferta. "
+        "Posso te explicar o produto e os planos agora. "
+        "Se quiser falar com a equipe da FM sobre a contratação, escreva atendimento humano."
+    )
 
 
 def has_link(text: str) -> bool:

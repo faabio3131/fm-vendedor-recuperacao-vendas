@@ -807,3 +807,61 @@ def test_registered_knowledge_reuses_legacy_av_and_respects_scope() -> None:
     run_fm_cognition(server.model(), turn("Explique o AtendeVendeIA", knowledge=knowledge))
     projected = json.dumps(server.projected(), ensure_ascii=False)
     assert knowledge[0][1] in projected and "other-tenant-secret" not in projected
+
+
+def test_rejected_new_subject_fallback_does_not_name_or_drag_previous_product() -> None:
+    # 10/12 incident: after a Kordena explanation, "Tenho um escritório de
+    # advocacia..." had both proposals rejected and the fallback answered
+    # "não consegui te responder isso direito sobre Kordena".
+    previous = "O Kordena organiza pedidos, estoque e entregas do seu negócio."
+    memory = {
+        "version": "fm-memory-v2",
+        "response_sha256": hashlib.sha256(previous.encode()).hexdigest(),
+        "updated_at": NOW,
+        "products_in_focus": ["Kordena"],
+        "active_capabilities": ["kordena.orders"],
+        "pending_action": None,
+    }
+    bad = {**GOOD, "reply_text": "Clique em https://bad.example."}
+    server = Server(ok(bad), ok(bad))
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "Tenho um escritório de advocacia o que vc tem para mim",
+            previous_bot=previous,
+            prior_bot_delivered=True,
+            memory=memory,
+        ),
+    )
+    assert result.fallback and result.governed.ok
+    assert "Kordena" not in result.governed.final_text
+    assert result.governed.updated_memory["products_in_focus"] == []
+    assert result.governed.updated_memory["active_capabilities"] == []
+
+
+def test_fallback_without_new_subject_still_keeps_previous_product() -> None:
+    previous = "O Kordena organiza pedidos, estoque e entregas do seu negócio."
+    memory = {
+        "version": "fm-memory-v2",
+        "response_sha256": hashlib.sha256(previous.encode()).hexdigest(),
+        "updated_at": NOW,
+        "products_in_focus": ["Kordena"],
+        "active_capabilities": ["kordena.orders"],
+        "pending_action": None,
+    }
+    bad = {**GOOD, "reply_text": "Clique em https://bad.example."}
+    server = Server(ok(bad), ok(bad))
+    result = run_fm_cognition(
+        server.model(),
+        turn("E isso?", previous_bot=previous, prior_bot_delivered=True, memory=memory),
+    )
+    assert result.fallback and result.governed.ok
+    assert result.governed.updated_memory["products_in_focus"] == ["Kordena"]
+
+
+def test_link_without_released_offer_guidance_reaches_model_and_retry() -> None:
+    from fm_seller.ai.fm_cognition import _RETRY_HINTS, FM_SYSTEM_RULES
+
+    assert "não recuse seco" in FM_SYSTEM_RULES
+    assert "atendimento humano" in _RETRY_HINTS["checkout_not_allowed"]
+    assert "Não proponha checkout" in _RETRY_HINTS["checkout_not_allowed"]
