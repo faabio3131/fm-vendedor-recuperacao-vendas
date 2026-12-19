@@ -1097,7 +1097,7 @@ conversa de teste de 10/12 (23h BRT) e no relato de 11/12:
    Propostas plausíveis para escritório de advocacia passam na governança (testadas).
 2. Pedido de link do Kordena e do NFCore recusado sem caminho. Causa: NFCore é só
    informativo e o Kordena ainda não tem ofertas mensal/anual com checkout Cakto
-   cadastradas (pendência da PR #173). Correção: a recusa continua sem inventar link,
+   cadastradas na época (resolvido em 14/12, ver PR #192). Correção: a recusa continua sem inventar link,
    mas oferece explicar produto e planos e cita "atendimento humano"; o mesmo vale
    para a instrução ao modelo e para a dica de nova tentativa `checkout_not_allowed`.
 3. Recusa de Pix: comportamento correto, já aponta o checkout oficial. Sem mudança.
@@ -1105,5 +1105,5 @@ conversa de teste de 10/12 (23h BRT) e no relato de 11/12:
 Evidência: Ruff, format, mypy e Pytest integral locais PASS (Postgres 16 local);
 testes **sintéticos** novos em `tests/test_fm_cognition.py` e `tests/test_fm_portfolio.py`.
 Limitações: nada verificado no WhatsApp real; o motivo exato da rejeição de 10/12
-depende do registro de produção. Pendências: cadastrar Kordena mensal/anual no Cakto
-(dado, não código); CI; aprovação do Diretor; merge e promoção. Gate 0 segue NO-GO.
+depende do registro de produção. Pendências e ordem de liberação: ver o cronograma
+de liberação da Ana Clara (19/12). Gate 0 segue NO-GO.
