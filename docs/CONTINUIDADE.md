@@ -5,6 +5,12 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Retomada da Ana Clara — 19/12/2026
+
+Estado, ordem de merges, promoção e cadastro do Kordena: ver o
+[cronograma de liberação](ANACLARA_CERTIFICATION_PR4.md#cronograma-de-liberação-da-ana-clara--19122026).
+Ele substitui as pendências de Ana Clara das retomadas anteriores.
+
 ## Retomada dos avisos ao suporte — 16/12/2026
 
 A PR #187 foi promovida no GitHub, mas a inspeção ainda mostrou a versão anterior na Contabo.

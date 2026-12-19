@@ -286,7 +286,9 @@ def portfolio_reply(
         if selected:
             lines = []
             for offer in selected:
-                period = "ano" if "(anual)" in str(offer["name"]) else "mês"
+                # "(anual)" or Cakto's "— Plano Anual": never show a yearly price as monthly.
+                yearly = "anual" in normalize(str(offer["name"])).split()
+                period = "ano" if yearly else "mês"
                 lines.append(f"{offer['name']}: {format_brl(offer['price_cents'])}/{period}")
             return "\n".join(lines)
     if product in INFORMATION_ONLY and buying:
@@ -435,20 +437,48 @@ def iron_tier_prices(tier: str, offers: Sequence[Mapping[str, Any]]) -> tuple[in
     return prices[0], prices[1]
 
 
+# Owner decision 14/12/2026: Kordena has four plans, each monthly or yearly.
+# Prices and links never come from here: only from the registered offers.
+KORDENA_TIERS = ("Essencial", "Profissional", "Avançado", "Rede")
+_KORDENA_TIER_KEYS = {normalize(tier): tier for tier in KORDENA_TIERS}
+
+
+def _kordena_name(offer: Mapping[str, Any]) -> str:
+    # Accept Cakto's naming too: "KORDENA ESSENCIAL — Plano Anual".
+    words = normalize(str(offer.get("name") or "")).split()
+    return " ".join(w for w in words if w != "plano")
+
+
+def kordena_tiered(offers: Sequence[Mapping[str, Any]]) -> bool:
+    return any(
+        offer_product(o) == "Kordena"
+        and any(_kordena_name(o).startswith(f"kordena {key} ") for key in _KORDENA_TIER_KEYS)
+        for o in offers
+    )
+
+
 def kordena_plan_selection(
     text: str, offers: Sequence[Mapping[str, Any]]
 ) -> list[Mapping[str, Any]]:
-    """Require one billing period; names come from the local catalogue."""
-    periods = set(normalize(text).split()) & {"mensal", "anual"}
+    """Require one billing period (and one plan when the catalogue has plans)."""
+    terms = set(normalize(text).split())
+    periods = terms & {"mensal", "anual"}
     if len(periods) != 1:
         return []
-    expected = f"kordena {next(iter(periods))}"
+    period = next(iter(periods))
+    if kordena_tiered(offers):
+        tiers = terms & set(_KORDENA_TIER_KEYS)
+        if len(tiers) != 1:
+            return []
+        expected = f"kordena {next(iter(tiers))} {period}"
+    else:
+        expected = f"kordena {period}"
     return [
         offer
         for offer in offers
         if offer_product(offer) == "Kordena"
         and checkout_allowed(offer)
-        and " ".join(normalize(str(offer["name"])).split()) == expected
+        and _kordena_name(offer) == expected
     ]
 
 
@@ -697,29 +727,52 @@ def iron_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
     return "\n".join(lines)
 
 
+def _kordena_price(offer: Mapping[str, Any]) -> int | None:
+    cents = offer.get("price_cents")
+    if (
+        not isinstance(cents, int)
+        or isinstance(cents, bool)
+        or cents <= 0
+        or offer.get("currency") != "BRL"
+    ):
+        return None
+    return cents
+
+
+def _kordena_tiered_text(kordena: Sequence[Mapping[str, Any]]) -> str | None:
+    """Eight offers, one per plan and period. Listing shows prices only; the
+    link stays held until the offer has an approved Cakto checkout."""
+    if len(kordena) != 8:
+        return None
+    lines: list[str] = []
+    for tier in KORDENA_TIERS:
+        for period in ("mensal", "anual"):
+            expected = f"kordena {normalize(tier)} {period}"
+            matches = [o for o in kordena if _kordena_name(o) == expected]
+            cents = _kordena_price(matches[0]) if len(matches) == 1 else None
+            if cents is None:
+                return None
+            suffix = "mês" if period == "mensal" else "ano"
+            lines.append(f"Kordena {tier} ({period}): {format_brl(cents)}/{suffix}.")
+    return "\n".join(lines)
+
+
 def kordena_catalog_text(offers: Sequence[Mapping[str, Any]]) -> str | None:
-    """Fail closed unless both registered Kordena offers have a Cakto checkout."""
+    """Fail closed unless the registered Kordena catalogue is complete."""
     kordena = [o for o in offers if offer_product(o) == "Kordena" and o.get("active") is not False]
+    if kordena_tiered(kordena):
+        return _kordena_tiered_text(kordena)
+    # Single-plan catalogue (before 14/12): both offers need a Cakto checkout.
     if len(kordena) != 2:
         return None
     lines: list[str] = []
     for period in ("mensal", "anual"):
-        matches = [
-            o
-            for o in kordena
-            if " ".join(normalize(str(o.get("name") or "")).split()) == f"kordena {period}"
-        ]
+        matches = [o for o in kordena if _kordena_name(o) == f"kordena {period}"]
         if len(matches) != 1:
             return None
         offer = matches[0]
-        cents = offer.get("price_cents")
-        if (
-            not checkout_allowed(offer)
-            or not isinstance(cents, int)
-            or isinstance(cents, bool)
-            or cents <= 0
-            or offer.get("currency") != "BRL"
-        ):
+        cents = _kordena_price(offer)
+        if not checkout_allowed(offer) or cents is None:
             return None
         suffix = "mês" if period == "mensal" else "ano"
         lines.append(f"Kordena ({period}): {format_brl(cents)}/{suffix}.")
