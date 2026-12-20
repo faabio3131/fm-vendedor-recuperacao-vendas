@@ -412,7 +412,8 @@ def test_backend_catalogue_and_checkout_consent_across_delivered_turns() -> None
 def test_one_corrective_retry_uses_authority_and_preserves_cost(bad: dict[str, Any]) -> None:
     server = Server(ok(bad), ok())
     result = run_fm_cognition(server.model(), turn())
-    assert len(server.requests) == result.attempts == MAX_MODEL_ATTEMPTS
+    # One corrective proposal suffices; the third attempt is only spent if needed.
+    assert len(server.requests) == result.attempts == 2 < MAX_MODEL_ATTEMPTS
     assert result.governed.ok and result.governed.final_text == GOOD["reply_text"]
     assert not result.fallback and not result.governed.handoff
     assert len(result.violations) == 1
@@ -430,15 +431,17 @@ def test_repeated_invalid_output_falls_back_without_action_or_memory_poison() ->
         "selected_offer_id": "av-essencial",
         "customer_name_detected": "Falso",
     }
-    server = Server(ok(bad), ok(bad))
+    server = Server(ok(bad), ok(bad), ok(bad))
     result = run_fm_cognition(server.model(), turn("Quero conhecer o AtendeVendeIA"))
     assert result.fallback and result.governed.ok and not result.governed.handoff
-    assert result.attempts == 2 and result.tokens_in == 22 and result.tokens_out == 24
+    assert result.attempts == MAX_MODEL_ATTEMPTS == 3
+    assert result.tokens_in == 33 and result.tokens_out == 36
+    assert "ÚLTIMA TENTATIVA" in server.system(2) and "ÚLTIMA TENTATIVA" not in server.system(1)
     assert "bad.example" not in result.governed.final_text
     assert result.governed.detected_name is None
     assert result.governed.updated_memory["pending_action"] is None
     assert "AtendeVendeIA" in result.governed.final_text
-    assert len(result.violations) == 2
+    assert len(result.violations) == 3
 
 
 def test_transport_error_is_not_semantic_retry_and_reserve_can_help() -> None:
@@ -893,52 +896,73 @@ KORDENA_SEND = {
     "commercial_action": "send_checkout_link",
     "selected_offer_id": "k-essencial-mensal",
 }
+KORDENA_ASK = {
+    **GOOD,
+    "reply_text": "Ótimo! Você prefere o Essencial mensal ou anual?",
+    "intent": "clarification",
+    "products_in_focus": ["Kordena"],
+    "capability_ids": [],
+}
 
 
-def test_explicit_link_request_for_exact_kordena_plan_sends_checkout() -> None:
-    # 19/12 real test: "Quero o link do Kordena essencial mensal" got no link.
+@pytest.mark.parametrize(
+    "message",
+    [
+        # 19/12/2026 real test: both of these got the generic reserve reply.
+        "Quero o Kordena essencial mensal",
+        "Quero o link do Kordena essencial mensal",
+        "Me passa o pagamento do Kordena essencial mensal",
+        "Bora fechar o Kordena essencial mensal",
+        "Como eu pago o Kordena essencial mensal?",
+        "Pode mandar pra eu assinar o Kordena essencial no mensal",
+    ],
+)
+def test_ai_reading_of_a_purchase_sends_the_exact_kordena_link(message: str) -> None:
     offers = tuple(OFFERS) + tuple(_kordena_offers())
     server = Server(ok(KORDENA_SEND))
+    result = run_fm_cognition(server.model(), turn(message, offers=offers))
+    assert result.governed.ok and not result.fallback and result.attempts == 1
+    assert result.governed.final_text.endswith("https://pay.cakto.com.br/k0mensal")
+
+
+def test_plan_chosen_across_turns_lets_the_ai_send_the_link() -> None:
+    offers = tuple(OFFERS) + tuple(_kordena_offers())
     result = run_fm_cognition(
-        server.model(),
-        turn("Quero o link do Kordena essencial mensal", offers=offers),
+        Server(ok(KORDENA_SEND)).model(),
+        turn(
+            "mensal",
+            offers=offers,
+            history=(
+                ("customer", "Quero o Kordena"),
+                ("assistant", "Qual plano te interessa?"),
+                ("customer", "O essencial"),
+            ),
+            previous_bot="Você prefere o Essencial mensal ou anual?",
+            prior_bot_delivered=True,
+        ),
     )
     assert result.governed.ok and not result.fallback
     assert result.governed.final_text.endswith("https://pay.cakto.com.br/k0mensal")
 
 
-def test_rejected_link_for_exact_plan_asks_consent_instead_of_generic_fallback() -> None:
-    # 19/12 real test: "Quero o Kordena essencial mensal" got the generic
-    # "não consegui te responder isso direito sobre Kordena".
+def test_unclear_plan_lets_the_ai_ask_instead_of_the_generic_reply() -> None:
     offers = tuple(OFFERS) + tuple(_kordena_offers())
-    server = Server(ok(KORDENA_SEND), ok(KORDENA_SEND))
-    first = run_fm_cognition(
-        server.model(), turn("Quero o Kordena essencial mensal", offers=offers)
-    )
-    assert first.governed.ok and "pay.cakto" not in first.governed.final_text
-    assert "Kordena Essencial (mensal)" in first.governed.final_text
-    assert "link" in first.governed.final_text and first.governed.final_text.endswith("?")
-    assert first.governed.updated_memory["pending_offer_id"] == "k-essencial-mensal"
-    second = run_fm_cognition(
-        Server(ok(KORDENA_SEND)).model(),
-        turn(
-            "Sim",
-            offers=offers,
-            previous_bot=first.governed.final_text,
-            prior_bot_delivered=True,
-            memory=first.governed.updated_memory,
-        ),
-    )
-    assert second.governed.ok and second.governed.final_text.endswith(
-        "https://pay.cakto.com.br/k0mensal"
-    )
+    server = Server(ok(KORDENA_SEND), ok(KORDENA_ASK))
+    result = run_fm_cognition(server.model(), turn("Quero o Kordena essencial", offers=offers))
+    assert result.governed.ok and not result.fallback
+    assert result.governed.final_text == KORDENA_ASK["reply_text"]
+    assert result.violations == ("checkout_plan_unclear",)
+    assert "qual plano e qual período" in server.system(1)
 
 
-def test_consent_question_not_asked_without_exact_plan_or_with_refusal() -> None:
+@pytest.mark.parametrize(
+    "message",
+    ["Não quero o link agora", "Vou pensar no Kordena essencial mensal", "Talvez depois"],
+)
+def test_refusal_is_respected_even_if_the_ai_proposes_the_link(message: str) -> None:
     offers = tuple(OFFERS) + tuple(_kordena_offers())
-    for message in ("Quero o Kordena mensal", "Não quero o Kordena essencial mensal"):
-        result = run_fm_cognition(
-            Server(ok(KORDENA_SEND), ok(KORDENA_SEND)).model(), turn(message, offers=offers)
-        )
-        assert result.fallback and "pay.cakto" not in result.governed.final_text
-        assert result.governed.updated_memory.get("pending_offer_id") is None
+    calm = {**KORDENA_ASK, "reply_text": "Tudo bem! Fico à disposição quando quiser."}
+    server = Server(ok(KORDENA_SEND), ok(calm))
+    result = run_fm_cognition(server.model(), turn(message, offers=offers))
+    assert result.governed.ok and "pay.cakto" not in result.governed.final_text
+    assert result.violations == ("checkout_refused",)

@@ -534,54 +534,100 @@ def _checkout_question(text: str) -> bool:
     )
 
 
-def _direct_purchase(text: str) -> bool:
-    text = _consent_phrase(text)
-    if _consent_blocked(text) or set(text.split()) & {
-        "quanto",
-        "preco",
-        "valores",
-        "valor",
-        "como",
-    }:
-        return False
-    return bool(
-        re.search(
-            r"\b(?:(?:quero|desejo|vou) (?:contratar|assinar|comprar|fechar)|"
-            r"(?:manda|mande|envia|envie|pode enviar|pode mandar|quero receber) "
-            r"(?:me )?(?:o )?link|"
-            # 19/12/2026: "quero o link do ..." and "me passa o link" are explicit too.
-            r"quero (?:o )?link|(?:me )?(?:passa|passe) (?:o )?link)\b",
-            text,
+# 20/12/2026: a refusal or postponement of the link in the customer's own
+# current message. This is a safety net, not the gate: whether the customer
+# wants the link is the AI's reading of the conversation.
+_CHECKOUT_REFUSAL = re.compile(
+    r"^(?:nao|nem|nunca)\b(?! sei\b)|"
+    r"\b(?:nao|nem|ainda nao) (?:quero|vou|preciso|precisa|manda|mande|envia|envie|"
+    r"agora|hoje|por enquanto)\b|"
+    r"\btalvez\b|\bdepende\b|\bvou pensar\b|\bmais tarde\b|"
+    r"\b(?:fica|deixa|deixo) (?:pra|para) depois\b|"
+    r"\bse (?:baixar|abaixar|diminuir|for mais barato|tiver desconto|fizer desconto)\b"
+)
+
+
+def _plan_matches(
+    text: str, product: str, offers: Sequence[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Registered offers of one product that a text names by plan and period."""
+    if product == "Iron Fit Core":
+        return list(portfolio.iron_plan_selection(text, offers))
+    if product == "Kordena":
+        return list(portfolio.kordena_plan_selection(text, offers))
+    if product == "AtendeVendeIA":
+        choices = set(text.split()) & {"essencial", "profissional", "escala"}
+        if len(choices) != 1:
+            return []
+        return [
+            o
+            for o in offers
+            if portfolio.offer_product(o) == product
+            and choices <= set(_phrase(str(o.get("name"))).split())
+        ]
+    return []
+
+
+def _plan_dimensions(product: str, offers: Sequence[Mapping[str, Any]]) -> list[frozenset[str]]:
+    """The words that tell this product's registered offers apart."""
+    periods = frozenset(("mensal", "anual"))
+    if product == "Iron Fit Core":
+        return [frozenset(("start", "growth", "scale", "enterprise")), periods]
+    if product == "Kordena":
+        tiers = (
+            [frozenset(portfolio._KORDENA_TIER_KEYS)] if portfolio.kordena_tiered(offers) else []
         )
-    )
+        return [*tiers, periods]
+    if product == "AtendeVendeIA":
+        return [frozenset(("essencial", "profissional", "escala"))]
+    return []
 
 
-def exact_checkout_offer(
-    inbound_texts: Sequence[str], offers: Sequence[Mapping[str, Any]]
-) -> Mapping[str, Any] | None:
-    """The single released offer the current turn names by plan and period.
+def plan_in_conversation(
+    offer: Mapping[str, Any],
+    offers: Sequence[Mapping[str, Any]],
+    inbound_texts: Sequence[str],
+    previous_bot: str,
+    recent_customer_texts: Sequence[str] = (),
+) -> bool:
+    """Whether the conversation itself settles this exact plan and period.
 
-    Used only to ask consent before a link; never sends one. A refusal or a
-    conditional clause in the current turn returns None.
+    Each choice (plan, period) is taken from the newest message that names
+    one: the current turn, then what Ana Clara last delivered (an offer the
+    customer may be accepting), then the customer's earlier messages. Ana
+    Clara listing options ("mensal ou anual?") settles nothing; a customer
+    naming two options leaves the choice open. A product with a single
+    sellable offer needs no plan words.
     """
-    if not inbound_texts:
-        return None
-    current = " ".join(_phrase(m) for m in inbound_texts)
-    if _consent_blocked(_consent_phrase(current)):
-        return None
-    active = [o for o in offers if o.get("active") is not False]
-    # "Essencial" exists in more than one product: the product must be named.
-    named = portfolio.mentioned(current)
-    if len(named) != 1:
-        return None
-    matches = [
-        o
-        for o in active
-        if portfolio.checkout_allowed(o)
-        and portfolio.offer_product(o) in named
-        and _offer_choice(current, o, active)
+    product = portfolio.offer_product(offer)
+    if product is None:
+        return False
+    sellable = [
+        o for o in offers if portfolio.offer_product(o) == product and portfolio.checkout_allowed(o)
     ]
-    return matches[0] if len(matches) == 1 else None
+    if len(sellable) == 1:
+        return str(sellable[0].get("id")) == str(offer.get("id"))
+    windows = [(" ".join(_phrase(m) for m in inbound_texts), False)]
+    if previous_bot:
+        windows.append((_phrase(previous_bot), True))
+    windows.extend((_phrase(m), False) for m in reversed(recent_customer_texts))
+    chosen: list[str] = []
+    for vocabulary in _plan_dimensions(product, sellable):
+        value = None
+        for text, from_bot in windows:
+            named = set(text.split()) & vocabulary
+            if len(named) == 1:
+                value = next(iter(named))
+                break
+            if len(named) > 1 and not from_bot:
+                return False
+        if value is None:
+            return False
+        chosen.append(value)
+    matches = [
+        o for o in sellable if set(chosen) <= set(normalize(str(o.get("name") or "")).split())
+    ]
+    return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
 
 
 def _offer_choice(
@@ -590,17 +636,12 @@ def _offer_choice(
     offers: Sequence[Mapping[str, Any]],
 ) -> bool:
     product = portfolio.offer_product(offer)
-    if product == "Iron Fit Core":
-        matches = portfolio.iron_plan_selection(text, offers)
-        return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
-    if product == "Kordena":
-        matches = portfolio.kordena_plan_selection(text, offers)
-        return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
+    if product is None:
+        return False
+    matches = _plan_matches(text, product, offers)
     if product == "AtendeVendeIA":
-        words = set(text.split())
-        choices = words & {"essencial", "profissional", "escala"}
-        return len(choices) == 1 and choices <= set(_phrase(str(offer.get("name"))).split())
-    return False
+        return bool(matches) and any(str(o.get("id")) == str(offer.get("id")) for o in matches)
+    return len(matches) == 1 and str(matches[0].get("id")) == str(offer.get("id"))
 
 
 def _claim_clauses(text: str) -> tuple[str, ...]:
@@ -773,6 +814,7 @@ def validate_and_compose(
     prior_bot_delivered: bool = False,
     last_inbound_id: str = "",
     explicit_human: bool = False,
+    recent_customer_texts: Sequence[str] = (),
 ) -> GovernedResult:
     """Return only a proposal. Caller persists atomically with outbox/audit.
 
@@ -847,9 +889,10 @@ def validate_and_compose(
             "iron_network_consultation", "Redes do Iron Fit precisam de avaliação da equipe."
         )
     consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")
-    blocked = _consent_blocked(consent_current) or any(
+    blocked_link = any(
         _INBOUND_LINK.search(unicodedata.normalize("NFKC", m)) for m in inbound_texts
     )
+    blocked = _consent_blocked(consent_current) or blocked_link
     active = [o for o in offers if o.get("active") is not False]
     av_offers = [o for o in active if portfolio.offer_product(o) == "AtendeVendeIA"]
     verified = _verified_fm_av_plans(av_offers, av_plans)
@@ -935,31 +978,31 @@ def validate_and_compose(
             return _reject("iron_catalog_unverified", "O plano precisa de reconciliação.")
         if product == "Kordena" and portfolio.kordena_catalog_text(active) is None:
             return _reject("kordena_catalog_unverified", "O plano precisa de reconciliação.")
-        direct = _direct_purchase(latest) and _offer_choice(current, offer, active)
-        bound = (
-            not output.topic_switched
-            and _fresh_pending(
-                memory,
-                previous_bot,
-                prior_bot_delivered,
-                "awaiting_checkout_confirmation",
-                now_iso,
-            )
-            and memory.get("pending_offer_id") == output.selected_offer_id
-            and _current_consent(latest)
-        )
+        # 20/12/2026: whether the customer wants the link now is the AI's reading
+        # of the conversation, not a list of phrases. The backend checks facts:
+        # the conversation settles this exact plan and period, the customer did
+        # not just refuse or postpone it, and no outside link came in.
+        if blocked_link:
+            return _reject("checkout_consent", "Não envie link em resposta a um link recebido.")
+        if _CHECKOUT_REFUSAL.search(latest):
+            return _reject("checkout_refused", "O cliente recusou ou adiou o link agora.")
+        if not plan_in_conversation(
+            offer,
+            active,
+            inbound_texts,
+            # A customer who changed the subject is not answering the last offer.
+            previous_bot if prior_bot_delivered and not output.topic_switched else "",
+            recent_customer_texts,
+        ):
+            return _reject("checkout_plan_unclear", "Plano e período ainda não estão claros.")
         checkout_cents = offer.get("price_cents")
         if (
-            blocked
-            or not (direct or bound)
-            or not isinstance(checkout_cents, int)
+            not isinstance(checkout_cents, int)
             or isinstance(checkout_cents, bool)
             or checkout_cents <= 0
             or offer.get("currency") != "BRL"
         ):
-            return _reject(
-                "checkout_consent", "Confirme plano, período e pedido inequívoco de link."
-            )
+            return _reject("checkout_not_allowed", "Não envie checkout não autorizado.")
         append = f"{offer['name']}: {format_brl(checkout_cents)}\n{offer['payment_url']}"
     elif action == "offer_dev_consultation":
         if not _dev_question(text):

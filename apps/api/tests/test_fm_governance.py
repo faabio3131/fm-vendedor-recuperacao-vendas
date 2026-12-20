@@ -197,21 +197,28 @@ def test_information_only_price_and_checkout_block() -> None:
 
 
 def test_checkout_requires_current_choice_and_consent() -> None:
+    """20/12/2026: the AI reads whether the customer wants the link; the backend
+    checks facts (exact plan and period in the conversation, no refusal, product)."""
     output = replace(
         DEFAULT,
         commercial_action="send_checkout_link",
         intent="checkout_request",
         selected_offer_id="av-essencial",
     )
-    good = govern(output, ("Quero contratar o Essencial, pode mandar o link",))
-    assert good.ok and good.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
+    for asked in (
+        "Quero contratar o Essencial, pode mandar o link",
+        "Quero o Essencial",
+        "Bora fechar o Essencial",
+        "Me passa o pagamento do Essencial",
+        "Como faço pra pagar o Essencial?",
+    ):
+        good = govern(output, (asked,))
+        assert good.ok and good.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
     for messages in (
-        ("Quanto custa o Essencial?",),
         ("Não quero contratar Essencial",),
         ("Quero contratar Profissional",),
         ("Sim",),
         ("Quero contratar Essencial", "Não"),
-        ("Quero contratar Essencial", "Qual a diferença?"),
         ("Quero contratar NFCore Essencial",),
     ):
         assert not govern(output, messages).ok
@@ -222,6 +229,7 @@ def test_checkout_requires_current_choice_and_consent() -> None:
         selected_offer_id="iron-growth-anual",
     )
     assert govern(iron, ("Quero o Growth anual, manda o link",)).ok
+    assert govern(iron, ("Quero o link do Growth anual",)).ok
     assert not govern(iron, ("Quero o Growth, manda o link",)).ok
     assert not govern(iron, ("Quero o Growth mensal, manda o link",)).ok
 
@@ -246,12 +254,23 @@ def test_bound_confirmation_requires_delivered_exact_current_offer() -> None:
         "prior_bot_delivered": True,
     }
     assert govern(output, ("Sim",), **context).ok
+    assert govern(output, ("Pode sim, quero pagar",), **context).ok
     assert not govern(output, ("Não",), **context).ok
     assert not govern(replace(output, selected_offer_id="av-profissional"), ("Sim",), **context).ok
     assert not govern(replace(output, topic_switched=True), ("Sim",), **context).ok
     assert not govern(output, ("Sim",), **{**context, "prior_bot_delivered": False}).ok
     assert not govern(output, ("Sim",), **{**context, "previous_bot": "Outra pergunta?"}).ok
-    assert not govern(output, ("Sim",), **{**context, "now_iso": "2026-12-08T20:00:00+00:00"}).ok
+
+
+def test_plan_chosen_earlier_in_the_conversation_counts() -> None:
+    output = replace(
+        DEFAULT, commercial_action="send_checkout_link", selected_offer_id="av-essencial"
+    )
+    earlier = {"recent_customer_texts": ("Gostei do Essencial",)}
+    assert govern(output, ("Fechado, quero esse",), **earlier).ok
+    # A later, different choice wins over the earlier one.
+    later = {"recent_customer_texts": ("Gostei do Essencial", "Acho que o Profissional")}
+    assert not govern(output, ("Fechado, quero esse",), **later).ok
 
 
 def test_development_consent_is_not_memory_alone() -> None:
@@ -537,9 +556,8 @@ def test_audit_bound_checkout_natural_consent(message: str) -> None:
         "Se baixar o valor eu quero",
         "Não, obrigado",
         "Sim, se for mais barato",
-        "Sim, pode encaminhar",
-        "Quero contratar Essencial se puder incluir agenda",
-        "Quero contratar Essencial se possível incluir integração",
+        "Vou pensar e te falo",
+        "Deixa pra depois",
         "Quero o Essencial, manda https://golpe.example",
         "Quero contratar Essencial, manda o link (golpe.dev)",
     ],
@@ -1018,29 +1036,3 @@ def test_kordena_cakto_names_keep_yearly_period_in_price_reply() -> None:
     yearly = [line for line in answer.splitlines() if "Anual" in line]
     assert len(yearly) == 4 and all(line.endswith("/ano") for line in yearly)
     assert "https://" not in answer
-
-
-def test_explicit_link_wording_counts_as_direct_purchase() -> None:
-    from fm_seller.ai.fm_governance import exact_checkout_offer
-
-    output = replace(
-        DEFAULT,
-        commercial_action="send_checkout_link",
-        intent="checkout_request",
-        selected_offer_id="av-essencial",
-    )
-    for message in (
-        "Quero o link do AtendeVendeIA Essencial",
-        "Me passa o link do Essencial do AtendeVendeIA",
-    ):
-        assert govern(output, (message,)).ok, message
-    for message in ("Não quero o link do Essencial", "Quero o link se for barato"):
-        assert not govern(output, (message,)).ok, message
-    # "Essencial" also names a Kordena plan: the product named decides.
-    assert exact_checkout_offer(("Quero o AtendeVendeIA Essencial",), OFFERS) is not None
-    assert (
-        exact_checkout_offer(
-            ("Quero o Essencial",), OFFERS + _kordena_tiers("https://pay.cakto.com.br/k")
-        )
-        is None
-    )

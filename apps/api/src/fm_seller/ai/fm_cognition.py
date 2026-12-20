@@ -29,7 +29,6 @@ from fm_seller.ai.fm_governance import (
     _fresh_pending,
     asks_customer_name,
     booking_claim_without_receipt,
-    exact_checkout_offer,
     parse_fm_output,
     sanitize_detected_name,
     validate_and_compose,
@@ -38,7 +37,9 @@ from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 FM_SCHEMA_VERSION = "fm-cognition-v2"
-MAX_MODEL_ATTEMPTS = 2
+# 20/12/2026: a third proposal lets the AI rewrite with the reason it was
+# refused, instead of the customer getting the generic reserve reply.
+MAX_MODEL_ATTEMPTS = 3
 MAX_HISTORY = 12
 MAX_INBOUND = 8
 MAX_MESSAGE_CHARS = 2000
@@ -134,9 +135,11 @@ FM_SYSTEM_RULES = (
     "reconciliada e checkout aprovado. O NFCore é um SaaS completo, mas "
     "a contratação por este canal não está liberada: explique normalmente os recursos "
     "e nunca convide a fechar, assinar ou enviar checkout do NFCore. "
-    "Identifique o produto, plano e período antes de propor checkout; use o histórico "
-    "apenas como contexto, nunca como autorização. Recusa ou mudança de assunto "
-    "não são consentimento. Não invente promoção, escassez ou desconto.\n"
+    "Entenda pela conversa quando o cliente quer comprar ou receber o link: ele pode "
+    "pedir de muitos jeitos ('quero o plano X', 'me passa o link', 'bora fechar', "
+    "'como pago?') ou aceitar um link que você ofereceu. Use o histórico para saber "
+    "qual plano e período ele escolheu. Recusa, adiamento ou mudança de assunto "
+    "não são pedido de compra. Não invente promoção, escassez ou desconto.\n"
     "Não escreva valores monetários, números de franquia, descontos, URLs, chaves Pix, "
     "marcadores de template, IDs internos ou jargão técnico em reply_text. "
     "O backend compõe catálogo, preços, franquias e links a partir da fonte autorizada. "
@@ -144,8 +147,10 @@ FM_SYSTEM_RULES = (
     "para detalhar um plano AV "
     "use show_av_plan_detail e selected_plan_key; para valores informativos use "
     "show_info_only_pricing. Para uma escolha ambígua, esclareça; para oferecer envio "
-    "de link, pergunte sem afirmar que o enviou. Só proponha send_checkout_link quando "
-    "houver escolha e pedido atual inequívoco. O backend valida tudo novamente. "
+    "de link, pergunte sem afirmar que o enviou. Proponha send_checkout_link, com o "
+    "selected_offer_id da oferta, quando o cliente quiser comprar agora e o plano e o "
+    "período estiverem claros na conversa; se faltar plano ou período, pergunte de "
+    "forma natural. O backend confere os fatos da oferta. "
     "Se pedirem link de um produto sem oferta liberada, não recuse seco: diga que "
     "ainda não há link liberado, ofereça explicar o produto e os planos e diga que, "
     "se quiser, pode escrever atendimento humano.\n"
@@ -202,7 +207,16 @@ _RETRY_HINTS = {
         "liberado, ofereça explicar o produto e os planos e cite atendimento humano."
     ),
     "checkout_scope": "Confirme produto, plano e período sem enviar link.",
-    "checkout_consent": "Peça escolha ou consentimento atual inequívoco; não envie link.",
+    "checkout_consent": "Não envie link agora; siga a conversa com naturalidade.",
+    "checkout_plan_unclear": (
+        "A conversa ainda não deixa claro qual plano e qual período (mensal ou anual) "
+        "o cliente quer. Não envie link: pergunte isso de forma natural, em uma frase, "
+        "com commercial_action=none."
+    ),
+    "checkout_refused": (
+        "O cliente recusou ou adiou o link agora. Respeite, não envie link e siga a "
+        "conversa com naturalidade."
+    ),
     "av_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "iron_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
     "kordena_catalog_unverified": "Não informe condições comerciais que precisam de reconciliação.",
@@ -259,6 +273,7 @@ class FmModelContext:
     data_json: str
     offer_ids: tuple[str, ...]
     correction: str | None = None
+    final_attempt: bool = False
     # Local monotonic deadline; never serialized into a provider prompt.
     deadline: float | None = None
 
@@ -370,6 +385,11 @@ def build_fm_system_prompt(ctx: FmModelContext) -> str:
             + " A proposta anterior não foi entregue nem executada. "
             "Não mencione a rejeição ao cliente. Reavalie o mesmo turno."
         )
+        if ctx.final_attempt:
+            parts.append(
+                "ÚLTIMA TENTATIVA: se não puder cumprir a ação comercial, responda ao "
+                "cliente de forma natural e útil com commercial_action=none."
+            )
     return "\n\n".join(parts)
 
 
@@ -506,6 +526,9 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
         prior_bot_delivered=turn.prior_bot_delivered,
         last_inbound_id=turn.last_inbound_id,
         explicit_human=turn.explicit_human,
+        recent_customer_texts=tuple(
+            body for who, body in turn.history[-MAX_HISTORY:] if who == "customer"
+        ),
     )
 
 
@@ -629,36 +652,6 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) 
         memory,
         FmModelOutput(text, "clarification", focus, active, "none", switched),
     )
-
-
-def _consent_question(
-    turn: FmTurn, memory: Mapping[str, Any], violations: Sequence[str]
-) -> GovernedResult | None:
-    """After a link refused only for missing consent, ask it for the exact offer.
-
-    19/12/2026: "Quero o Kordena essencial mensal" fell to the generic fallback.
-    The question sends nothing; the link still needs the customer's current yes.
-    """
-    if turn.explicit_human or "checkout_consent" not in violations:
-        return None
-    offer = exact_checkout_offer(turn.inbound_texts, turn.offers)
-    product = portfolio.offer_product(offer) if offer is not None else None
-    if offer is None or product is None:
-        return None
-    governed = _govern(
-        turn,
-        memory,
-        FmModelOutput(
-            f"Posso te enviar o link de pagamento do {offer['name']}?",
-            "checkout_request",
-            (product,),
-            (),
-            "none",
-            False,
-            selected_offer_id=str(offer.get("id")),
-        ),
-    )
-    return governed if governed.ok else None
 
 
 def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | None:
@@ -1004,14 +997,11 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     code = governed.violation_code or code
                     rejected_booking |= booking_claim_without_receipt(proposal.output.reply_text)
         violations.append(code)
-        ctx = replace(ctx, correction=code)
+        ctx = replace(ctx, correction=code, final_attempt=attempts == MAX_MODEL_ATTEMPTS - 1)
     # Do not turn rejected semantic proposals or malformed contexts into a
     # commercial answer. Only a pure provider failure may use exact pricing.
     price = _outage_price(turn, memory) if violations == ["provider_error"] else None
     outage = bool(violations) and violations[-1] in _OUTAGE
-    consent = _consent_question(turn, memory, violations)
-    if consent is not None:
-        return FmCognitionResult(consent, attempts, tokens_in, tokens_out, True, tuple(violations))
     if rejected_booking and not turn.explicit_human:
         safe = _govern(
             turn,
