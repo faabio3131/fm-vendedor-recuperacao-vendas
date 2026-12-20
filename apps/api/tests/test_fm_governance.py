@@ -1018,3 +1018,29 @@ def test_kordena_cakto_names_keep_yearly_period_in_price_reply() -> None:
     yearly = [line for line in answer.splitlines() if "Anual" in line]
     assert len(yearly) == 4 and all(line.endswith("/ano") for line in yearly)
     assert "https://" not in answer
+
+
+def test_explicit_link_wording_counts_as_direct_purchase() -> None:
+    from fm_seller.ai.fm_governance import exact_checkout_offer
+
+    output = replace(
+        DEFAULT,
+        commercial_action="send_checkout_link",
+        intent="checkout_request",
+        selected_offer_id="av-essencial",
+    )
+    for message in (
+        "Quero o link do AtendeVendeIA Essencial",
+        "Me passa o link do Essencial do AtendeVendeIA",
+    ):
+        assert govern(output, (message,)).ok, message
+    for message in ("Não quero o link do Essencial", "Quero o link se for barato"):
+        assert not govern(output, (message,)).ok, message
+    # "Essencial" also names a Kordena plan: the product named decides.
+    assert exact_checkout_offer(("Quero o AtendeVendeIA Essencial",), OFFERS) is not None
+    assert (
+        exact_checkout_offer(
+            ("Quero o Essencial",), OFFERS + _kordena_tiers("https://pay.cakto.com.br/k")
+        )
+        is None
+    )

@@ -548,10 +548,40 @@ def _direct_purchase(text: str) -> bool:
         re.search(
             r"\b(?:(?:quero|desejo|vou) (?:contratar|assinar|comprar|fechar)|"
             r"(?:manda|mande|envia|envie|pode enviar|pode mandar|quero receber) "
-            r"(?:me )?(?:o )?link)\b",
+            r"(?:me )?(?:o )?link|"
+            # 19/12/2026: "quero o link do ..." and "me passa o link" are explicit too.
+            r"quero (?:o )?link|(?:me )?(?:passa|passe) (?:o )?link)\b",
             text,
         )
     )
+
+
+def exact_checkout_offer(
+    inbound_texts: Sequence[str], offers: Sequence[Mapping[str, Any]]
+) -> Mapping[str, Any] | None:
+    """The single released offer the current turn names by plan and period.
+
+    Used only to ask consent before a link; never sends one. A refusal or a
+    conditional clause in the current turn returns None.
+    """
+    if not inbound_texts:
+        return None
+    current = " ".join(_phrase(m) for m in inbound_texts)
+    if _consent_blocked(_consent_phrase(current)):
+        return None
+    active = [o for o in offers if o.get("active") is not False]
+    # "Essencial" exists in more than one product: the product must be named.
+    named = portfolio.mentioned(current)
+    if len(named) != 1:
+        return None
+    matches = [
+        o
+        for o in active
+        if portfolio.checkout_allowed(o)
+        and portfolio.offer_product(o) in named
+        and _offer_choice(current, o, active)
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _offer_choice(

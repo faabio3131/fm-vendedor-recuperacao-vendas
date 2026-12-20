@@ -865,3 +865,80 @@ def test_link_without_released_offer_guidance_reaches_model_and_retry() -> None:
     assert "não recuse seco" in FM_SYSTEM_RULES
     assert "atendimento humano" in _RETRY_HINTS["checkout_not_allowed"]
     assert "Não proponha checkout" in _RETRY_HINTS["checkout_not_allowed"]
+
+
+def _kordena_offers() -> list[dict[str, Any]]:
+    # Synthetic copy of the 19/12/2026 catalogue shape: 4 plans x 2 periods.
+    return [
+        {
+            "id": f"k-{tier.lower()}-{period}",
+            "name": f"Kordena {tier} ({period})",
+            "category": "FMPORTFOLIO:Kordena",
+            "price_cents": 19900 + i * 10000 + (100 if period == "anual" else 0),
+            "payment_url": f"https://pay.cakto.com.br/k{i}{period}",
+            "active": True,
+            "currency": "BRL",
+        }
+        for i, tier in enumerate(("Essencial", "Profissional", "Avançado", "Rede"))
+        for period in ("mensal", "anual")
+    ]
+
+
+KORDENA_SEND = {
+    **GOOD,
+    "reply_text": "Perfeito, segue o link.",
+    "intent": "checkout_request",
+    "products_in_focus": ["Kordena"],
+    "capability_ids": [],
+    "commercial_action": "send_checkout_link",
+    "selected_offer_id": "k-essencial-mensal",
+}
+
+
+def test_explicit_link_request_for_exact_kordena_plan_sends_checkout() -> None:
+    # 19/12 real test: "Quero o link do Kordena essencial mensal" got no link.
+    offers = tuple(OFFERS) + tuple(_kordena_offers())
+    server = Server(ok(KORDENA_SEND))
+    result = run_fm_cognition(
+        server.model(),
+        turn("Quero o link do Kordena essencial mensal", offers=offers),
+    )
+    assert result.governed.ok and not result.fallback
+    assert result.governed.final_text.endswith("https://pay.cakto.com.br/k0mensal")
+
+
+def test_rejected_link_for_exact_plan_asks_consent_instead_of_generic_fallback() -> None:
+    # 19/12 real test: "Quero o Kordena essencial mensal" got the generic
+    # "não consegui te responder isso direito sobre Kordena".
+    offers = tuple(OFFERS) + tuple(_kordena_offers())
+    server = Server(ok(KORDENA_SEND), ok(KORDENA_SEND))
+    first = run_fm_cognition(
+        server.model(), turn("Quero o Kordena essencial mensal", offers=offers)
+    )
+    assert first.governed.ok and "pay.cakto" not in first.governed.final_text
+    assert "Kordena Essencial (mensal)" in first.governed.final_text
+    assert "link" in first.governed.final_text and first.governed.final_text.endswith("?")
+    assert first.governed.updated_memory["pending_offer_id"] == "k-essencial-mensal"
+    second = run_fm_cognition(
+        Server(ok(KORDENA_SEND)).model(),
+        turn(
+            "Sim",
+            offers=offers,
+            previous_bot=first.governed.final_text,
+            prior_bot_delivered=True,
+            memory=first.governed.updated_memory,
+        ),
+    )
+    assert second.governed.ok and second.governed.final_text.endswith(
+        "https://pay.cakto.com.br/k0mensal"
+    )
+
+
+def test_consent_question_not_asked_without_exact_plan_or_with_refusal() -> None:
+    offers = tuple(OFFERS) + tuple(_kordena_offers())
+    for message in ("Quero o Kordena mensal", "Não quero o Kordena essencial mensal"):
+        result = run_fm_cognition(
+            Server(ok(KORDENA_SEND), ok(KORDENA_SEND)).model(), turn(message, offers=offers)
+        )
+        assert result.fallback and "pay.cakto" not in result.governed.final_text
+        assert result.governed.updated_memory.get("pending_offer_id") is None

@@ -29,6 +29,7 @@ from fm_seller.ai.fm_governance import (
     _fresh_pending,
     asks_customer_name,
     booking_claim_without_receipt,
+    exact_checkout_offer,
     parse_fm_output,
     sanitize_detected_name,
     validate_and_compose,
@@ -630,6 +631,36 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) 
     )
 
 
+def _consent_question(
+    turn: FmTurn, memory: Mapping[str, Any], violations: Sequence[str]
+) -> GovernedResult | None:
+    """After a link refused only for missing consent, ask it for the exact offer.
+
+    19/12/2026: "Quero o Kordena essencial mensal" fell to the generic fallback.
+    The question sends nothing; the link still needs the customer's current yes.
+    """
+    if turn.explicit_human or "checkout_consent" not in violations:
+        return None
+    offer = exact_checkout_offer(turn.inbound_texts, turn.offers)
+    product = portfolio.offer_product(offer) if offer is not None else None
+    if offer is None or product is None:
+        return None
+    governed = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            f"Posso te enviar o link de pagamento do {offer['name']}?",
+            "checkout_request",
+            (product,),
+            (),
+            "none",
+            False,
+            selected_offer_id=str(offer.get("id")),
+        ),
+    )
+    return governed if governed.ok else None
+
+
 def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | None:
     """Read-only exact plan inquiry during a provider failure, never consent.
 
@@ -978,6 +1009,9 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     # commercial answer. Only a pure provider failure may use exact pricing.
     price = _outage_price(turn, memory) if violations == ["provider_error"] else None
     outage = bool(violations) and violations[-1] in _OUTAGE
+    consent = _consent_question(turn, memory, violations)
+    if consent is not None:
+        return FmCognitionResult(consent, attempts, tokens_in, tokens_out, True, tuple(violations))
     if rejected_booking and not turn.explicit_human:
         safe = _govern(
             turn,
