@@ -1145,3 +1145,23 @@ mudança de cadastro em produção dependem de autorização do Diretor em cada 
 | 5 | Promoção única do SHA final para a Contabo | `production` em `f41ac3a` em 19/12 (workflow de promoção com sucesso, CI verde) | Confirmar o SHA em execução: não há endpoint público com o SHA; a conversa de teste da etapa 7 confirma o comportamento novo |
 | 6 | Cadastro das 8 ofertas do Kordena no painel da FM | Feito em 19/12: `Kordena <Plano> (<período>)`, categoria `FMPORTFOLIO:Kordena`, preço e checkout Cakto de cada uma; 4 respostas de conhecimento que diziam "comercialização não liberada" ou só o plano antigo foram desativadas (reversível) | — |
 | 7 | Conversa de teste e golden eval de 16 cenários no WhatsApp real | Teste de 19/12 falhou: nenhum link do Kordena (ver seção do teste real de 19/12) | Correção em PR própria; depois repetir uma oferta mensal e uma anual, os 16 cenários e um aviso real de atendimento humano. O "Testar conversa" do painel usa o simulador genérico e não reproduz a Ana Clara |
+
+### Teste real do link do Kordena — 19/12/2026, 20h49 BRT
+
+Após a promoção de `f41ac3a` e o cadastro das 8 ofertas, o Diretor escreveu no WhatsApp
+da FM "Quero o Kordena essencial mensal" e depois "Quero o link do Kordena essencial
+mensal". Nenhum link saiu: as duas respostas foram a contingência genérica.
+
+Causa reproduzida com o catálogo sintético equivalente: o envio de link exige pedido
+explícito ("manda/envia o link", "quero contratar/assinar"). "Quero o link do ..." não
+contava, e "Quero o <produto> <plano> <período>" precisa de confirmação. Nos dois casos
+a proposta `send_checkout_link` do modelo foi recusada por `checkout_consent` duas vezes
+e a Ana Clara caiu na contingência, em vez de pedir a confirmação.
+
+Correção nesta candidata: "quero o link" e "me passa o link" contam como pedido
+explícito; se o link for recusado só por falta de confirmação e o cliente nomear produto,
+plano e período de uma única oferta liberada, ela pergunta "Posso te enviar o link de
+pagamento do <oferta>?" e o "sim" seguinte envia. Recusa ou condição na mensagem não
+gera a pergunta. Testes **sintéticos** em `tests/test_fm_cognition.py` e
+`tests/test_fm_governance.py`; Ruff, format, mypy e Pytest integral locais PASS.
+Pendências: CI, aprovação, merge, promoção e repetir o teste no WhatsApp.
