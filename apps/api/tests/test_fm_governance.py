@@ -467,7 +467,7 @@ def test_audit_gaps_do_not_require_fake_product_focus() -> None:
         "Libero desconto especial hoje.",
         "Faça um Pix para 11999998888",
         "Nosso Pix é 12345678000199",
-        "O Essencial tem 500 respostas",
+        "O Essencial tem 700 respostas",
         "Até 300 alunos ativos.",
         "Custa quinze reais",
         "Custa oitocentos reais",
@@ -1039,3 +1039,40 @@ def test_kordena_cakto_names_keep_yearly_period_in_price_reply() -> None:
     yearly = [line for line in answer.splitlines() if "Anual" in line]
     assert len(yearly) == 4 and all(line.endswith("/ano") for line in yearly)
     assert "https://" not in answer
+
+
+def test_recommended_plan_shows_only_its_prices() -> None:
+    """20/12/2026: recommending one plan shows that plan, not the whole table."""
+    iron = replace(
+        DEFAULT,
+        products_in_focus=("Iron Fit Core",),
+        capability_ids=(),
+        intent="plan_inquiry",
+        commercial_action="list_iron_plans",
+        reply_text="Para 280 alunos, o indicado é o Growth. Mensal ou anual?",
+    )
+    result = govern(iron, ("Tenho 280 alunos, qual plano?",))
+    assert result.ok and "Growth" in result.final_text
+    assert "Start" not in result.final_text and "Scale" not in result.final_text
+    assert result.final_text.endswith("Mensal ou anual?")
+    table = govern(replace(iron, reply_text="Estes são os planos do Iron Fit."), ("Quais planos?",))
+    assert table.ok and "Start" in table.final_text and "Enterprise" in table.final_text
+
+
+def test_registered_prices_can_be_quoted_and_added_but_not_invented() -> None:
+    """20/12/2026: the AI may quote catalogue amounts; the backend checks each one."""
+
+    def said(text: str) -> Any:
+        return govern(replace(DEFAULT, reply_text=text, capability_ids=()))
+
+    assert said("O Essencial custa R$ 129,90 por mês e tem 500 respostas de IA.").ok
+    # Two plans together: their sum is a registered total.
+    assert said("Com o Essencial e o Profissional, o total fica R$ 329,80 por mês.").ok
+    # Another plan's price, an invented price, or a quota with no plan are refused.
+    for text in (
+        "O Essencial custa R$ 199,90 por mês.",
+        "O Essencial custa R$ 99,90 por mês.",
+        "A franquia é de 1.000 respostas.",
+    ):
+        result = said(text)
+        assert not result.ok and result.violation_code == "untrusted_price_or_quota"

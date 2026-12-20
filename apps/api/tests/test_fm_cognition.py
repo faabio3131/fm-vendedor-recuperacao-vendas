@@ -245,7 +245,12 @@ def test_projected_context_redacts_and_isolates_dynamic_authority() -> None:
     assert outcome.governed.ok
     body = server.projected()
     encoded = json.dumps(body, ensure_ascii=False)
-    assert "https://" not in encoded and "R$ 129,90" not in encoded
+    assert "https://" not in encoded
+    # Past bot prices are redacted from the history; the catalogue carries the
+    # registered price itself (20/12/2026), which the backend checks on output.
+    history = json.dumps([body["history"], body["last_delivered_assistant"]], ensure_ascii=False)
+    assert "R$ 129,90" not in history
+    assert any(row.get("price") == "R$ 129,90" for row in body["catalogue"])
     assert "synthetic-secret" not in encoded and "never-send-this" not in encoded
     assert "other-tenant-secret" not in encoded and "R$ 100,00" not in encoded
     assert "response_sha256" not in body["memory"] and "updated_at" not in body["memory"]

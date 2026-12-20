@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import re
 import unicodedata
@@ -537,12 +538,12 @@ def _checkout_question(text: str) -> bool:
 # 20/12/2026: a refusal or postponement of the link in the customer's own
 # current message. This is a safety net, not the gate: whether the customer
 # wants the link is the AI's reading of the conversation.
-_CHECKOUT_REFUSAL = re.compile(
+_REFUSAL = re.compile(
     r"^(?:nao|nem|nunca)\b(?! sei\b)|"
     r"\b(?:nao|nem|ainda nao) (?:quero|vou|preciso|precisa|manda|mande|envia|envie|"
     r"agora|hoje|por enquanto)\b|"
     r"\btalvez\b|\bdepende\b|\bvou pensar\b|\bmais tarde\b|"
-    r"\b(?:fica|deixa|deixo) (?:pra|para) depois\b|"
+    r"\b(?:fica|deixa|deixo) (?:pra|para) depois\b|\b(?:mas|so) depois\b|\bdepois$|"
     r"\bse (?:baixar|abaixar|diminuir|for mais barato|tiver desconto|fizer desconto)\b"
 )
 
@@ -782,6 +783,98 @@ def _without_customer_counts(text: str, inbound_texts: Sequence[str]) -> str:
     return _CUSTOMER_COUNT.sub(lambda m: "" if m.group(1) in said else m.group(0), text)
 
 
+_BRL_AMOUNT = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{2}))?(?!\d)", re.I)
+_QUOTA_AMOUNT = re.compile(r"\b(\d{1,3}(?:\.\d{3})+|\d+)\s*respostas\b", re.I)
+
+
+_PLAN_WORDS = frozenset(
+    ("essencial", "profissional", "escala", "start", "growth", "scale", "enterprise")
+) | frozenset(portfolio._KORDENA_TIER_KEYS)
+
+
+@dataclass(frozen=True)
+class _Amount:
+    product: str
+    plan: str
+    cents: int
+    quota: int | None = None
+
+
+def registered_amounts(
+    offers: Sequence[Mapping[str, Any]], av_plans: Sequence[Mapping[str, Any]]
+) -> tuple[_Amount, ...]:
+    """Registered prices (and AV reply quotas), each with its product and plan."""
+    found: list[_Amount] = []
+    av = [
+        o
+        for o in offers
+        if portfolio.offer_product(o) == "AtendeVendeIA" and o.get("active") is not False
+    ]
+    for name, av_cents, quota in _verified_fm_av_plans(av, av_plans) or ():
+        plan = next(iter(set(_phrase(name).split()) & _PLAN_WORDS), "")
+        found.append(_Amount("AtendeVendeIA", plan, av_cents, quota))
+    for offer in offers:
+        product = portfolio.offer_product(offer)
+        cents = offer.get("price_cents")
+        if (
+            product in (None, "AtendeVendeIA")
+            or offer.get("active") is False
+            or not portfolio.checkout_allowed(offer)
+            or not isinstance(cents, int)
+            or isinstance(cents, bool)
+            or cents <= 0
+            or offer.get("currency") != "BRL"
+        ):
+            continue
+        assert product is not None
+        plan = next(iter(set(_phrase(str(offer.get("name") or "")).split()) & _PLAN_WORDS), "")
+        found.append(_Amount(product, plan, cents))
+    return tuple(found)
+
+
+def _without_registered_amounts(text: str, amounts: Sequence[_Amount]) -> str:
+    """Remove amounts that match the catalogue, sentence by sentence.
+
+    20/12/2026: the AI may quote registered prices and add them up for a
+    proposal. A sentence that names one plan may only carry that plan's
+    prices and reply quota; a sentence naming no plan or several may carry a
+    registered price or a sum of up to four (a total). Anything else is
+    still checked as an invented amount.
+    """
+    if not amounts:
+        return text
+    totals = {
+        sum(combo)
+        for size in range(1, 5)
+        for combo in itertools.combinations_with_replacement(
+            sorted({a.cents for a in amounts}), size
+        )
+    }
+    parts = re.split(r"(?<=[.!?\n])\s+", text)
+    kept: list[str] = []
+    for sentence in parts:
+        words = set(_phrase(sentence).split())
+        named = words & _PLAN_WORDS
+        products = portfolio.mentioned(_phrase(sentence))
+        pool = [a for a in amounts if not products or a.product in products]
+        if len(named) == 1:
+            pool = [a for a in pool if a.plan in named]
+            prices = {a.cents for a in pool}
+            quotas = {a.quota for a in pool if a.quota is not None}
+        else:
+            prices, quotas = totals, set()
+
+        def price(match: re.Match[str], prices: set[int] = prices) -> str:
+            cents = int(match.group(1).replace(".", "")) * 100 + int(match.group(2) or 0)
+            return "" if cents in prices else match.group(0)
+
+        def quota(match: re.Match[str], quotas: set[int] = quotas) -> str:
+            return "" if int(match.group(1).replace(".", "")) in quotas else match.group(0)
+
+        kept.append(_QUOTA_AMOUNT.sub(quota, _BRL_AMOUNT.sub(price, sentence)))
+    return " ".join(kept)
+
+
 def _prose_violation(text: str) -> str | None:
     if violation := commercial_content_violation(text):
         return violation
@@ -826,6 +919,19 @@ def _name_evidenced(
     )
 
 
+def _recommended_lines(catalogue: str, reply: str, tiers: Sequence[str]) -> str:
+    """Only the plan the AI recommended, when its reply names exactly one.
+
+    20/12/2026: a person recommending the Growth shows the Growth prices, not
+    the whole table. With no single plan named, the full catalogue is shown.
+    """
+    named = [t for t in tiers if re.search(rf"\b{t}\b", reply)]
+    if len(named) != 1:
+        return catalogue
+    lines = [line for line in catalogue.splitlines() if named[0] in _phrase(line).split()]
+    return "\n".join(lines) if lines else catalogue
+
+
 def validate_and_compose(
     output: FmModelOutput,
     *,
@@ -860,7 +966,10 @@ def validate_and_compose(
         or not inbound_texts
     ):
         return _reject("invalid_contract", "Retorne o contrato válido e uma resposta objetiva.")
-    if violation := _prose_violation(_without_customer_counts(text, inbound_texts)):
+    checked = _without_registered_amounts(
+        _without_customer_counts(text, inbound_texts), registered_amounts(offers, av_plans)
+    )
+    if violation := _prose_violation(checked):
         return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
     if any(
         authority.CAP_BY_KEY[k].product not in products
@@ -914,11 +1023,9 @@ def validate_and_compose(
         return _reject(
             "iron_network_consultation", "Redes do Iron Fit precisam de avaliação da equipe."
         )
-    consent_current = _consent_phrase(current, development=action == "confirm_dev_consultation")
     blocked_link = any(
         _INBOUND_LINK.search(unicodedata.normalize("NFKC", m)) for m in inbound_texts
     )
-    blocked = _consent_blocked(consent_current) or blocked_link
     active = [o for o in offers if o.get("active") is not False]
     av_offers = [o for o in active if portfolio.offer_product(o) == "AtendeVendeIA"]
     verified = _verified_fm_av_plans(av_offers, av_plans)
@@ -967,13 +1074,13 @@ def validate_and_compose(
         iron = portfolio.iron_catalog_text(active)
         if products != {"Iron Fit Core"} or iron is None:
             return _reject("iron_catalog_unverified", "Não informe condições não reconciliadas.")
-        append = iron
+        append = _recommended_lines(iron, norm, ("start", "growth", "scale", "enterprise"))
         pending_action = "awaiting_plan_choice"
     elif action == "list_kordena_plans":
         kordena = portfolio.kordena_catalog_text(active)
         if products != {"Kordena"} or kordena is None:
             return _reject("kordena_catalog_unverified", "Não informe condições não reconciliadas.")
-        append = kordena
+        append = _recommended_lines(kordena, norm, tuple(portfolio._KORDENA_TIER_KEYS))
         pending_action = "awaiting_plan_choice"
     elif action == "show_info_only_pricing":
         if len(products) != 1 or not products <= portfolio.INFORMATION_ONLY:
@@ -1010,7 +1117,7 @@ def validate_and_compose(
         # not just refuse or postpone it, and no outside link came in.
         if blocked_link:
             return _reject("checkout_consent", "Não envie link em resposta a um link recebido.")
-        if _CHECKOUT_REFUSAL.search(latest):
+        if _REFUSAL.search(latest):
             return _reject("checkout_refused", "O cliente recusou ou adiou o link agora.")
         if not plan_in_conversation(
             offer,
@@ -1047,6 +1154,9 @@ def validate_and_compose(
             )
             and _current_consent(latest, development=True)
         )
+        # A development evaluation hands the chat to people and silences the
+        # AI, so it keeps the explicit consent check.
+        blocked = _consent_blocked(_consent_phrase(current, development=True)) or blocked_link
         if blocked or not (direct or bound):
             return _reject("development_consent", "Obtenha consentimento atual inequívoco.")
         handoff, reason = True, authority.DEV_REASON
