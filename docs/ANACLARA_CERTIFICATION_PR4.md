@@ -1144,7 +1144,7 @@ mudança de cadastro em produção dependem de autorização do Diretor em cada 
 | 4 | PR #178 — preço anual e link no chat do site | Mesclada em 19/12 (aprovação do Diretor) | — |
 | 5 | Promoção única do SHA final para a Contabo | `production` em `f41ac3a` em 19/12 (workflow de promoção com sucesso, CI verde) | Confirmar o SHA em execução: não há endpoint público com o SHA; a conversa de teste da etapa 7 confirma o comportamento novo |
 | 6 | Cadastro das 8 ofertas do Kordena no painel da FM | Feito em 19/12: `Kordena <Plano> (<período>)`, categoria `FMPORTFOLIO:Kordena`, preço e checkout Cakto de cada uma; 4 respostas de conhecimento que diziam "comercialização não liberada" ou só o plano antigo foram desativadas (reversível) | — |
-| 7 | Conversa de teste e golden eval de 16 cenários no WhatsApp real | Teste de 19/12 falhou: nenhum link do Kordena (ver seção do teste real de 19/12) | Correção em PR própria; depois repetir uma oferta mensal e uma anual, os 16 cenários e um aviso real de atendimento humano. O "Testar conversa" do painel usa o simulador genérico e não reproduz a Ana Clara |
+| 7 | Conversa de teste e golden eval de 16 cenários no WhatsApp real | Teste de 19/12 falhou: nenhum link do Kordena. 20/12: PR 194 refeita com o núcleo cognitivo no comando (ver seção de 20/12) | Aprovação, merge e promoção da PR 194; depois as 10 conversas do Diretor, os 16 cenários e um aviso real de atendimento humano. O "Testar conversa" do painel usa o simulador genérico e não reproduz a Ana Clara |
 
 ### Teste real do link do Kordena — 19/12/2026, 20h49 BRT
 
@@ -1158,10 +1158,32 @@ contava, e "Quero o <produto> <plano> <período>" precisa de confirmação. Nos 
 a proposta `send_checkout_link` do modelo foi recusada por `checkout_consent` duas vezes
 e a Ana Clara caiu na contingência, em vez de pedir a confirmação.
 
-Correção nesta candidata: "quero o link" e "me passa o link" contam como pedido
-explícito; se o link for recusado só por falta de confirmação e o cliente nomear produto,
-plano e período de uma única oferta liberada, ela pergunta "Posso te enviar o link de
-pagamento do <oferta>?" e o "sim" seguinte envia. Recusa ou condição na mensagem não
-gera a pergunta. Testes **sintéticos** em `tests/test_fm_cognition.py` e
-`tests/test_fm_governance.py`; Ruff, format, mypy e Pytest integral locais PASS.
-Pendências: CI, aprovação, merge, promoção e repetir o teste no WhatsApp.
+Primeira correção (lista de frases e pergunta pronta) **não aprovada** pelo Diretor em
+20/12: a Ana Clara tem núcleo cognitivo e deve conversar de forma quase humana, sem
+gatilhos por frase nem respostas automáticas. Diagnóstico de 20/12: o núcleo está
+ligado (a contingência genérica só sai depois que o modelo responde e a governança
+recusa; com o modelo fora do ar o texto seria o de instabilidade).
+
+### Núcleo cognitivo no comando — 20/12/2026 (PR 194, rascunho)
+
+1. **Link pela conversa:** a intenção de compra é a leitura do modelo. O backend confere
+   só fatos: oferta ativa com checkout liberado, produto, plano e período ditos na
+   conversa (mensagem atual, oferta entregue pela Ana Clara ou mensagens anteriores do
+   cliente quando a atual completa a escolha; "sim" sozinho só aceita oferta recebida),
+   link externo recebido e recusa ou adiamento na mensagem atual.
+2. **Três propostas:** a recusada volta ao modelo com o motivo; a última pede resposta
+   natural sem ação comercial. A contingência genérica fica para falha do provedor.
+3. **Sem respostas prontas antes do modelo** (V2): saudação, identidade, preço do AV,
+   plano do Iron Fit por alunos, setor de beleza e FAQ copiada. Os fatos vão no contexto
+   (catálogo com preço e `max_students` do Iron Fit). Com o modelo fora do ar, saudação
+   simples e preço exato do AV continuam como reserva.
+4. **Travas reais:** valores escritos pelo modelo são conferidos frase a frase contra o
+   catálogo (preço e franquia do plano nomeado, ou soma de até 4 preços como total);
+   número dito pelo próprio cliente não conta como franquia; links sempre do backend;
+   NFCore sem convite de contratação; rede do Iron Fit sob consulta; avaliação da equipe
+   de desenvolvimento mantém consentimento explícito.
+5. **Plano recomendado:** ao recomendar um plano, só os preços dele são anexados.
+
+Testes **sintéticos** (modelo falso): Ruff, format, mypy e Pytest integral locais PASS.
+Pendências: CI, aprovação, merge, promoção e as 10 conversas reais do Diretor (5 médias,
+3 avançadas, 2 complexas) na versão publicada.
