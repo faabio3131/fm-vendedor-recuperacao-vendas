@@ -119,16 +119,17 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
     }
     reserve_server = Server()
     if scenario == "reserve_price":
-        server = Server(httpx.Response(503))
-        reserve_server = Server(response(nf_price))
+        # Two turns, both providers down on the second (20/12/2026: no price shortcut).
+        server = Server(httpx.Response(503), httpx.Response(503))
+        reserve_server = Server(response(nf_price), httpx.Response(503))
     elif scenario == "reserve_legal":
         server = Server(*(httpx.Response(503) for _ in range(3)))
         reserve_server = Server(
             response(legal_first), response(legal_first), response(legal_answer)
         )
     elif scenario == "reserve_outage":
-        server = Server(httpx.Response(429))
-        reserve_server = Server(httpx.Response(429))
+        server = Server(httpx.Response(429), httpx.Response(429))
+        reserve_server = Server(httpx.Response(429), httpx.Response(429))
     elif scenario in ("av_confirmed", "av_unconfirmed", "optout"):
         server = Server(ok(DETAIL), ok(s.checkout()), ok())
     elif scenario == "iron":
@@ -245,13 +246,15 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert "NFCore" not in body and "https://" not in body
             assert s.projection()["products_in_focus"] == ["AtendeVendeIA"]
             assert s.projection()["pending_action"] is None
-            assert s.used() == {"calls": 1, "failures": 0, "tokens_in": 13, "tokens_out": 9}
+            # 20/12/2026: the price question went to the AI first; with both
+            # providers down, the exact registered price is the reserve answer.
+            assert s.used() == {"calls": 1, "failures": 1, "tokens_in": 13, "tokens_out": 9}
             assert s.env.sql(
-                "SELECT detail->>'source',detail->>'attempts' FROM audit_log "
+                "SELECT detail->>'source',detail->>'fallback' FROM audit_log "
                 "WHERE tenant_id=%s AND action='fm.cognition.turn' "
                 "AND detail->>'response_id'=%s",
                 (s.tid, str(s.replies()[-1][0])),
-            ) == [("catalogue", "0")]
+            ) == [("cognition", "true")]
         elif scenario == "reserve_legal":
             inbound("Tenho um escritório de advocacia")
             process()
@@ -281,7 +284,7 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             body = send()
             assert "Essencial" in body and "R$" in body
             assert "https://" not in body and s.projection()["pending_action"] is None
-            assert s.used() == {"calls": 0, "failures": 1, "tokens_in": 0, "tokens_out": 0}
+            assert s.used() == {"calls": 0, "failures": 2, "tokens_in": 0, "tokens_out": 0}
         elif scenario in ("av_confirmed", "av_unconfirmed", "optout"):
             inbound("Quero conhecer os detalhes do plano Essencial")
             process()
@@ -339,7 +342,7 @@ def test_fm_whatsapp_pipeline(ops: tuple[Env, Database], scenario: str) -> None:
             assert detail.json()["status"] == "human"
         if scenario.startswith("reserve_"):
             assert detail.json()["status"] == "bot"
-            expected = 3 if scenario == "reserve_legal" else 1
+            expected = 3 if scenario == "reserve_legal" else 2
             assert len(server.requests) == len(reserve_server.requests) == expected
             assert all(s.phone not in req.content.decode() for req in reserve_server.requests)
         assert client.get(f"/v1/inbox/{other_conv}").status_code == 404

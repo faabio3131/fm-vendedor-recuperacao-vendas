@@ -17,12 +17,7 @@ from psycopg.types.json import Jsonb
 from fm_seller.ai import portfolio, usage
 from fm_seller.ai.fm_cognition import (
     FmTurn,
-    first_contact_greeting,
     introduce_first_contact,
-    resolve_beauty_discovery,
-    resolve_catalogue_price,
-    resolve_iron_tier,
-    resolve_registered_knowledge,
     run_fm_cognition,
 )
 from fm_seller.ai.fm_governance import FmModelOutput, GovernedResult, validate_and_compose
@@ -436,42 +431,8 @@ def handle_fm_turn(
         ).fetchone()
         is None
     )
-    greeting = portfolio.greeting_reply(texts)
-    identity = portfolio.identity_reply(texts)
-    opening = identity
-    if greeting is not None:
-        opening = (
-            first_contact_greeting(greeting)
-            if first_contact
-            else f"{greeting} Como posso te ajudar?"
-        )
-    if opening is not None:
-        hello = validate_and_compose(
-            FmModelOutput(opening, "greeting", (), (), "none", False),
-            inbound_texts=texts,
-            offers=(),
-            av_plans=(),
-            knowledge=(),
-            memory=memory,
-            customer_name="",
-            now_iso=now.isoformat(),
-            previous_bot=previous,
-            prior_bot_delivered=delivered,
-            last_inbound_id=str(ids[-1]),
-        )
-        if hello.ok:
-            return _persist(
-                conn,
-                tenant_id,
-                conv_id,
-                locked["contact_id"],
-                ids,
-                hello,
-                attempts=0,
-                fallback=False,
-                violations=(),
-                source="greeting",
-            )
+    # 20/12/2026: greetings and identity questions go to the AI too. The
+    # first-contact introduction is still added after a governed reply.
     turn = FmTurn(
         institutional_authorized=True,
         inbound_texts=texts,
@@ -488,21 +449,11 @@ def handle_fm_turn(
         explicit_human=explicit_human,
         first_contact=first_contact,
     )
-    local = resolve_catalogue_price(turn) if ready else None
-    source = "catalogue" if local is not None else "cognition"
-    if local is None and ready:
-        local = resolve_iron_tier(turn)
-        if local is not None:
-            source = "iron_tier"
-    if local is None and ready:
-        local = resolve_beauty_discovery(turn)
-        if local is not None:
-            source = "sector_fit"
-    if local is None and ready:
-        local = resolve_registered_knowledge(turn)
-        if local is not None:
-            source = "knowledge"
-    result = local if local is not None else run_fm_cognition(model if ready else None, turn)
+    # 20/12/2026: no scripted shortcut answers before the AI (AV price, Iron
+    # Fit tier, beauty sector, registered FAQ). Those facts reach the AI in its
+    # context; prices and links are still composed by the backend.
+    source = "cognition"
+    result = run_fm_cognition(model if ready else None, turn)
     if result.attempts:
         # One successful governed reply counts as one reply under the plan;
         # all provider-reported tokens (including rejected attempts) are counted.

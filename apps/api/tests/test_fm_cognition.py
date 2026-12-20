@@ -18,7 +18,6 @@ from fm_seller.ai.fm_cognition import (
     FmProposal,
     FmTurn,
     parse_fm_provider_response,
-    resolve_catalogue_price,
     resolve_registered_knowledge,
     run_fm_cognition,
 )
@@ -534,24 +533,19 @@ def test_outage_price_refuses_ambiguous_or_unsafe_inbound(messages: tuple[str, .
     assert result.governed.updated_memory["pending_action"] is None
 
 
-@pytest.mark.parametrize("question", ["Qual o valor do essencial", "E qual o valor do Essencial?"])
-@pytest.mark.parametrize("catalogue_matches", [True, False])
-def test_local_price_before_provider(question: str, catalogue_matches: bool) -> None:
-    plans = (
-        PLANS
-        if catalogue_matches
-        else [{**p, "price_cents": 1} if p["key"] == "av-essencial" else p for p in PLANS]
-    )
-    result = resolve_catalogue_price(turn(question, av_plans=plans))
-    assert result is not None and result.governed.ok
-    assert (result.attempts, result.tokens_in, result.tokens_out) == (0, 0, 0)
-    assert "AtendeVendeIA" in result.governed.final_text
-    assert ("R$ 129,90" in result.governed.final_text) is catalogue_matches
-    assert "https://" not in result.governed.final_text
-    assert result.governed.updated_memory["pending_action"] is None
-    assert result.fallback is not catalogue_matches
-    assert resolve_catalogue_price(turn(question, explicit_human=True)) is None
-    assert resolve_catalogue_price(turn(question, "Mande o link")) is None
+def test_price_question_goes_to_the_ai_and_the_backend_prints_the_price() -> None:
+    """20/12/2026: no scripted price answer before the AI."""
+    detail = {
+        **GOOD,
+        "reply_text": "O Essencial é o plano de entrada.",
+        "intent": "plan_inquiry",
+        "capability_ids": [],
+        "commercial_action": "show_av_plan_detail",
+        "selected_plan_key": "av-essencial",
+    }
+    result = run_fm_cognition(Server(ok(detail)).model(), turn("Qual o valor do essencial"))
+    assert result.governed.ok and not result.fallback and result.attempts == 1
+    assert "R$ 129,90" in result.governed.final_text
 
 
 def test_current_plan_rejects_wrong_product_then_corrects() -> None:

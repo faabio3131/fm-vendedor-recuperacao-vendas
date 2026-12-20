@@ -117,6 +117,20 @@ def format_catalog_summary(
                 "sellable": True,
                 "checkout_ready": True,
             }
+            if product == "Iron Fit Core":
+                # 20/12/2026: the AI recommends the tier from the student count
+                # itself; ceilings are the published plan facts.
+                words = set(normalize(name).split())
+                ceiling = next(
+                    (
+                        top
+                        for tier, top in portfolio.IRON_TIER_MAX_STUDENTS
+                        if normalize(tier) in words
+                    ),
+                    None,
+                )
+                if ceiling is not None:
+                    row["max_students"] = ceiling
             if product == "AtendeVendeIA":
                 match = next(
                     (

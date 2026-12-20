@@ -237,7 +237,16 @@ def test_legacy_current_plan_price_overrides_stale_nfcore(
 
 
 def test_whatsapp_iron_network_address_and_same_thread_budget_correction(s: Setup) -> None:
-    model = Server().model(retries=0)
+    # 20/12/2026: the AI answers both turns; the backend still prints prices.
+    iron = {**GOOD, "products_in_focus": ["Iron Fit Core"], "capability_ids": []}
+    network = {**iron, "reply_text": "Para três unidades, a equipe da FM faz uma avaliação."}
+    single = {
+        **iron,
+        "intent": "plan_inquiry",
+        "commercial_action": "list_iron_plans",
+        "reply_text": "Para 280 alunos numa unidade, o indicado é o Growth. Mensal ou anual?",
+    }
+    model = Server(ok(network), ok(single)).model(retries=0)
     s.incoming("Tenho uma academia com 280 alunos em três endereços físicos. Qual plano serve?")
     assert s.process(model) == "replied"
     first = s.replies()[-1]
@@ -252,7 +261,8 @@ def test_whatsapp_iron_network_address_and_same_thread_budget_correction(s: Setu
     second = s.replies()[-1]
     assert second[0] != first[0]
     assert "Growth" in second[1] and "R$" in second[1] and "https://" not in second[1]
-    assert s.projection()["pending_action"] is None
+    assert "280 alunos" in second[1]  # the customer's own number is not a quota
+    assert s.projection()["pending_action"] == "awaiting_plan_choice"
 
 
 def test_worker_routes_institutional_wa_before_legacy_and_persists_atomic_turn(s: Setup) -> None:
@@ -302,7 +312,7 @@ def test_wa_name_after_opening_requires_provider_delivery(
 ) -> None:
     answer = {**GOOD, "reply_text": "O AtendeVendeIA pode apoiar seu atendimento."}
     named = {**GOOD, "customer_name_detected": "Dani Silva"}
-    server = Server(ok(named)) if standalone else Server(ok(answer), ok(named))
+    server = Server(ok(answer), ok(named))
     s.incoming("Oi" if standalone else "Como funciona o AtendeVendeIA?")
     assert s.process(server.model()) == "replied"
     first = s.replies()[0]
@@ -402,8 +412,10 @@ def test_memory_binding_rejects_same_text_different_message(s: Setup) -> None:
     )
     s.incoming("Sim")
     assert s.process(server.model()) == "replied"
-    assert "https://" not in s.replies()[-1][1]
+    # The duplicate does not restore the stored memory. Since 20/12/2026 the
+    # customer accepting an offer they actually received is the AI's reading.
     assert server.projected(1)["memory"] == {}
+    assert server.projected(1)["last_delivered_assistant"] is not None
 
 
 def test_raw_nfcore_faq_is_backend_only(s: Setup) -> None:
@@ -733,7 +745,8 @@ def test_r2_late_web_receipt_does_not_restore_consent(s: Setup) -> None:
             (first["reply_id"],),
         )
         reply = ask(c, session, "Sim", ack=first["reply_id"])
-    assert "https://" not in reply["reply"]
+    # A late receipt restores no stored memory; the AI reads the batch itself.
+    assert reply["reply"]
     assert server.projected(1)["memory"] == {}
     assert s.env.sql(
         "SELECT status,provider_message_id FROM messages WHERE id=%s", (first["reply_id"],)

@@ -33,7 +33,6 @@ from fm_seller.ai.fm_governance import (
     sanitize_detected_name,
     validate_and_compose,
 )
-from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 FM_SCHEMA_VERSION = "fm-cognition-v2"
@@ -106,6 +105,10 @@ FM_SYSTEM_RULES = (
     "Se first_contact for verdadeiro, não se apresente nem pergunte o nome: o sistema "
     "cuida da abertura. Responda à dúvida com o que é relevante para o negócio; se faltar "
     "um dado para orientar o próximo passo, faça uma única pergunta concreta.\n"
+    "No Iron Fit Core, cada plano do catálogo traz max_students: indique o menor plano "
+    "que comporta o número de alunos informado. Acima do maior plano ou para rede e mais "
+    "de uma unidade, a condição é sob consulta e a equipe da FM avalia; não proponha "
+    "checkout nesses casos.\n"
     "Quando o cliente informar um dado (ramo, porte, número de alunos, clientes ou "
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
@@ -642,7 +645,16 @@ def _fallback(turn: FmTurn, memory: Mapping[str, Any], *, outage: bool = False) 
         if turn.prior_bot_delivered and turn.previous_bot in (first + limit, second + limit):
             text = second
         text += limit
-    if outage:
+    greeting = portfolio.greeting_reply(turn.inbound_texts)
+    if outage and greeting is not None:
+        # 20/12/2026: greetings go to the AI; only when it is down does the
+        # plain greeting answer, so a "boa tarde" never gets an outage notice.
+        text = (
+            first_contact_greeting(greeting)
+            if turn.first_contact
+            else f"{greeting} Como posso te ajudar?"
+        )
+    elif outage:
         # Be honest about a provider outage instead of asking an empty question.
         # Confirmed context stays in memory; the outage text claims no capability.
         repeated = turn.prior_bot_delivered and turn.previous_bot in (OUTAGE_FIRST, OUTAGE_SECOND)
@@ -683,37 +695,6 @@ def _outage_price(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | N
     return result if result.ok else None
 
 
-def resolve_catalogue_price(turn: FmTurn) -> FmCognitionResult | None:
-    """Answer an exact registered AV price request before any external inference."""
-    if turn.institutional_authorized is not True:
-        raise ValueError("institutional FM scope required")
-    if (
-        turn.explicit_human
-        or len(turn.inbound_texts) != 1
-        or portfolio.av_price_plan(turn.inbound_texts[0]) is None
-    ):
-        return None
-    memory = _bound_memory(turn)
-    governed = _outage_price(turn, memory)
-    if governed is not None:
-        return FmCognitionResult(governed, 0, 0, 0, False)
-    # A catalogue mismatch is not a reason to ask a model to invent a price.
-    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
-    clarification = _govern(
-        turn,
-        memory,
-        FmModelOutput(
-            "Preciso confirmar os dados desse plano do AtendeVendeIA antes de informar o valor.",
-            "clarification",
-            ("AtendeVendeIA",),
-            (),
-            "none",
-            bool(previous and previous != {"AtendeVendeIA"}),
-        ),
-    )
-    return FmCognitionResult(clarification, 0, 0, 0, True, ("av_catalog_unverified",))
-
-
 def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
     """Reuse the approved local FAQ, with the same commercial authority as AI proposals."""
     if turn.institutional_authorized is not True:
@@ -752,154 +733,6 @@ def resolve_registered_knowledge(turn: FmTurn) -> FmCognitionResult | None:
         ),
     )
     return FmCognitionResult(governed, 0, 0, 0, False) if governed.ok else None
-
-
-_GYM = re.compile(r"\bacademias?\b|\bstudio\b|\bbox\b|\bcrossfit\b")
-_SIZING = re.compile(
-    r"\bplanos?\b|\bqual\b|\bquanto\b|\bvalor|\bpreco|\bindica|\bideal\b|\bmelhor\b|"
-    r"\bserve\b|\batende\b"
-)
-# A request the tier shortcut cannot fully answer goes to the governed flow.
-_NOT_SIZING = re.compile(
-    r"\b(?:start|growth|scale|enterprise|link|mensal|anual|contratar|assinar|comprar|"
-    r"checkout|pagar|como funciona|funcionalidade|recurso)"
-)
-
-
-def resolve_beauty_discovery(turn: FmTurn) -> FmCognitionResult | None:
-    if not turn.institutional_authorized or turn.explicit_human or len(turn.inbound_texts) != 1:
-        return None
-    decision = authority.beauty_discovery(turn.inbound_texts[0])
-    if decision is None:
-        return None
-    memory = _bound_memory(turn)
-    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
-    result = _govern(
-        turn,
-        memory,
-        FmModelOutput(
-            decision.text,
-            "product_discovery",
-            ("AtendeVendeIA",),
-            ("av.attendance",),
-            "none",
-            bool(previous - {"AtendeVendeIA"}),
-            detected_segment="beauty",
-        ),
-    )
-    return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
-
-
-def resolve_iron_tier(turn: FmTurn) -> FmCognitionResult | None:
-    """Recommend the Iron Fit tier from the stated number of students.
-
-    The tier ceilings are the published plan facts and the prices are the
-    registered offers; the model never estimates either.
-    """
-    if turn.institutional_authorized is not True:
-        raise ValueError("institutional FM scope required")
-    if turn.explicit_human or len(turn.inbound_texts) != 1:
-        return None
-    question = turn.inbound_texts[0]
-    count = portfolio.student_count(question)
-    phrase = " ".join(normalize(question).split())
-    memory = _bound_memory(turn)
-    current = portfolio.mentioned(question)
-    previous = set(_enum_list(memory.get("products_in_focus"), frozenset(portfolio.PRODUCTS), 4))
-    gym = bool(_GYM.search(phrase))
-    if current - {"Iron Fit Core"} or not (
-        "Iron Fit Core" in current or gym or previous == {"Iron Fit Core"}
-    ):
-        return None
-    single_now = portfolio.iron_single_unit(question)
-    budget_single = portfolio.iron_budget_single_unit(question)
-    if budget_single:
-        count = portfolio.iron_budget_student_count(question)
-    earlier_network = (
-        previous == {"Iron Fit Core"}
-        and turn.prior_bot_delivered
-        and (not single_now or (budget_single and bool(_NOT_SIZING.search(phrase))))
-        and bool(_SIZING.search(phrase) or _NOT_SIZING.search(phrase))
-        and any(
-            portfolio.iron_network(text) for role, text in turn.history[-8:] if role == "customer"
-        )
-    )
-    if portfolio.iron_network(question) or earlier_network:
-        network_reply = portfolio.IRON_NETWORK_REPLY
-        if count is not None and portfolio.iron_tier_for_students(count) is None:
-            network_reply = "Para esse porte, a opção Enterprise é sob consulta. " + network_reply
-        result = _govern(
-            turn,
-            memory,
-            FmModelOutput(
-                network_reply,
-                "plan_inquiry",
-                ("Iron Fit Core",),
-                (),
-                "none",
-                bool(previous and previous != {"Iron Fit Core"}),
-            ),
-        )
-        return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
-    if budget_single and count is None and not _NOT_SIZING.search(phrase):
-        result = _govern(
-            turn,
-            memory,
-            FmModelOutput(
-                "Entendi que o orçamento é para uma unidade. Quantos alunos essa unidade tem?",
-                "clarification",
-                ("Iron Fit Core",),
-                (),
-                "none",
-                bool(previous and previous != {"Iron Fit Core"}),
-            ),
-        )
-        return FmCognitionResult(result, 0, 0, 0, False) if result.ok else None
-    if (
-        count is None
-        or _NOT_SIZING.search(phrase)
-        or ("?" in question and not _SIZING.search(phrase))
-    ):
-        return None
-    tier = portfolio.iron_tier_for_students(count)
-    if tier is None:
-        base = (
-            "Para uma operação desse tamanho, o indicado do Iron Fit é o plano Enterprise, "
-            "com condição sob consulta."
-        )
-        extra = "Se quiser, escreva atendimento humano que a equipe da FM monta a proposta."
-    else:
-        name, top = tier
-        prices = portfolio.iron_tier_prices(name, turn.offers)
-        if prices is None:
-            return None
-        base = f"Para o porte da sua academia, o plano indicado do Iron Fit é o {name}."
-        ceiling = f"{top:,}".replace(",", ".")
-        extra = (
-            f"Ele atende até {ceiling} alunos: {format_brl(prices[0])}/mês "
-            f"ou {format_brl(prices[1])}/ano. Prefere o mensal ou o anual?"
-        )
-    governed = _govern(
-        turn,
-        memory,
-        FmModelOutput(
-            base,
-            "plan_inquiry",
-            ("Iron Fit Core",),
-            (),
-            "none",
-            bool(previous and previous != {"Iron Fit Core"}),
-        ),
-    )
-    if not governed.ok:
-        return None
-    text = f"{governed.final_text.strip()} {extra}"
-    updated = dict(governed.updated_memory)
-    if "response_sha256" in updated:
-        updated["response_sha256"] = hashlib.sha256(text.encode()).hexdigest()
-    return FmCognitionResult(
-        replace(governed, final_text=text, updated_memory=updated), 0, 0, 0, False
-    )
 
 
 def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
@@ -999,9 +832,15 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
         violations.append(code)
         ctx = replace(ctx, correction=code, final_attempt=attempts == MAX_MODEL_ATTEMPTS - 1)
     # Do not turn rejected semantic proposals or malformed contexts into a
-    # commercial answer. Only a pure provider failure may use exact pricing.
-    price = _outage_price(turn, memory) if violations == ["provider_error"] else None
+    # commercial answer. Only provider failures may use exact pricing.
     outage = bool(violations) and violations[-1] in _OUTAGE
+    # 20/12/2026: the AI answers price questions; only when it is down does the
+    # exact registered AV price answer (no model text was rejected here).
+    price = (
+        _outage_price(turn, memory)
+        if violations and all(v in _OUTAGE for v in violations)
+        else None
+    )
     if rejected_booking and not turn.explicit_human:
         safe = _govern(
             turn,

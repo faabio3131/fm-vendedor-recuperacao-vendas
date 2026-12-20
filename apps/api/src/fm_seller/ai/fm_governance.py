@@ -594,7 +594,8 @@ def plan_in_conversation(
 
     Each choice (plan, period) is taken from the newest message that names
     one: the current turn, then what Ana Clara last delivered (an offer the
-    customer may be accepting), then the customer's earlier messages. Ana
+    customer may be accepting), then, when the current turn names part of the
+    choice, the customer's earlier messages. Ana
     Clara listing options ("mensal ou anual?") settles nothing; a customer
     naming two options leaves the choice open. A product with a single
     sellable offer needs no plan words.
@@ -607,12 +608,18 @@ def plan_in_conversation(
     ]
     if len(sellable) == 1:
         return str(sellable[0].get("id")) == str(offer.get("id"))
-    windows = [(" ".join(_phrase(m) for m in inbound_texts), False)]
+    dimensions = _plan_dimensions(product, sellable)
+    current = " ".join(_phrase(m) for m in inbound_texts)
+    windows = [(current, False)]
     if previous_bot:
         windows.append((_phrase(previous_bot), True))
-    windows.extend((_phrase(m), False) for m in reversed(recent_customer_texts))
+    # A bare "sim" can only accept an offer the customer actually received;
+    # earlier customer words count once the current turn adds a choice itself
+    # ("mensal" after "o essencial").
+    if any(set(current.split()) & vocabulary for vocabulary in dimensions):
+        windows.extend((_phrase(m), False) for m in reversed(recent_customer_texts))
     chosen: list[str] = []
-    for vocabulary in _plan_dimensions(product, sellable):
+    for vocabulary in dimensions:
         value = None
         for text, from_bot in windows:
             named = set(text.split()) & vocabulary
@@ -756,6 +763,25 @@ def commercial_content_violation(text: str, *, faq_question: bool = False) -> st
     return None
 
 
+_CUSTOMER_COUNT = re.compile(
+    r"\b(\d[\d.,]*)\s*(?:alunos|clientes|lojas|unidades|funcionarios|pedidos)\b", re.I
+)
+
+
+def _without_customer_counts(text: str, inbound_texts: Sequence[str]) -> str:
+    """Drop counts the customer stated ("280 alunos") from the price/quota check.
+
+    20/12/2026: repeating the customer's own number is natural conversation, not
+    an invented quota. Any other number still goes through the full check.
+    """
+    said = {
+        m.group(1) for m in _CUSTOMER_COUNT.finditer(" ".join(_phrase(t) for t in inbound_texts))
+    }
+    if not said:
+        return text
+    return _CUSTOMER_COUNT.sub(lambda m: "" if m.group(1) in said else m.group(0), text)
+
+
 def _prose_violation(text: str) -> str | None:
     if violation := commercial_content_violation(text):
         return violation
@@ -834,7 +860,7 @@ def validate_and_compose(
         or not inbound_texts
     ):
         return _reject("invalid_contract", "Retorne o contrato válido e uma resposta objetiva.")
-    if violation := _prose_violation(text):
+    if violation := _prose_violation(_without_customer_counts(text, inbound_texts)):
         return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
     if any(
         authority.CAP_BY_KEY[k].product not in products

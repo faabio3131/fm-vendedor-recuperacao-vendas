@@ -266,11 +266,14 @@ def test_plan_chosen_earlier_in_the_conversation_counts() -> None:
     output = replace(
         DEFAULT, commercial_action="send_checkout_link", selected_offer_id="av-essencial"
     )
+    offered = {"previous_bot": "O Essencial cobre o seu volume.", "prior_bot_delivered": True}
+    assert govern(output, ("Fechado, quero esse",), **offered).ok
+    # A bare yes cannot lean on older customer words alone: the offer must be seen.
     earlier = {"recent_customer_texts": ("Gostei do Essencial",)}
-    assert govern(output, ("Fechado, quero esse",), **earlier).ok
-    # A later, different choice wins over the earlier one.
-    later = {"recent_customer_texts": ("Gostei do Essencial", "Acho que o Profissional")}
-    assert not govern(output, ("Fechado, quero esse",), **later).ok
+    assert not govern(output, ("Sim",), **earlier).ok
+    # The bot's newest delivered offer wins over an older customer choice.
+    other = {**offered, "previous_bot": "O Profissional cobre o seu volume."}
+    assert not govern(output, ("Fechado, quero esse",), **other, **earlier).ok
 
 
 def test_development_consent_is_not_memory_alone() -> None:
