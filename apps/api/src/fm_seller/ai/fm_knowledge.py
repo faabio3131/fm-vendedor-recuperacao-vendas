@@ -10,6 +10,7 @@ from fm_seller.ai import portfolio
 from fm_seller.ai.abbreviations import expand_abbreviations
 from fm_seller.ai.commercial_authority import CAPABILITIES, Capability, State
 from fm_seller.ai.fm_governance import _verified_fm_av_plans, commercial_content_violation
+from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 FM_INSTITUTIONAL_DOSSIER = (
@@ -117,6 +118,31 @@ def format_catalog_summary(
                 "sellable": True,
                 "checkout_ready": True,
             }
+            cents = offer.get("price_cents")
+            if (
+                product != "AtendeVendeIA"
+                and isinstance(cents, int)
+                and not isinstance(cents, bool)
+                and cents > 0
+                and offer.get("currency") == "BRL"
+            ):
+                # 20/12/2026: the AI can quote and add registered prices; the
+                # backend checks every amount it writes against this catalogue.
+                row["price"] = format_brl(cents)
+            if product == "Iron Fit Core":
+                # 20/12/2026: the AI recommends the tier from the student count
+                # itself; ceilings are the published plan facts.
+                words = set(normalize(name).split())
+                ceiling = next(
+                    (
+                        top
+                        for tier, top in portfolio.IRON_TIER_MAX_STUDENTS
+                        if normalize(tier) in words
+                    ),
+                    None,
+                )
+                if ceiling is not None:
+                    row["max_students"] = ceiling
             if product == "AtendeVendeIA":
                 match = next(
                     (
@@ -129,6 +155,12 @@ def format_catalog_summary(
                 if match is None:
                     continue
                 row["plan_key"], row["monthly_ai_replies"] = match
+                av_cents = next(
+                    (c for label, c, _ in verified or () if normalize(label) == normalize(name)),
+                    None,
+                )
+                if av_cents is not None:
+                    row["price"] = format_brl(av_cents)
             rows.append(row)
     return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
 

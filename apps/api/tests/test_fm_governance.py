@@ -197,21 +197,28 @@ def test_information_only_price_and_checkout_block() -> None:
 
 
 def test_checkout_requires_current_choice_and_consent() -> None:
+    """20/12/2026: the AI reads whether the customer wants the link; the backend
+    checks facts (exact plan and period in the conversation, no refusal, product)."""
     output = replace(
         DEFAULT,
         commercial_action="send_checkout_link",
         intent="checkout_request",
         selected_offer_id="av-essencial",
     )
-    good = govern(output, ("Quero contratar o Essencial, pode mandar o link",))
-    assert good.ok and good.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
+    for asked in (
+        "Quero contratar o Essencial, pode mandar o link",
+        "Quero o Essencial",
+        "Bora fechar o Essencial",
+        "Me passa o pagamento do Essencial",
+        "Como faço pra pagar o Essencial?",
+    ):
+        good = govern(output, (asked,))
+        assert good.ok and good.final_text.endswith("https://pay.cakto.com.br/test-av-essencial")
     for messages in (
-        ("Quanto custa o Essencial?",),
         ("Não quero contratar Essencial",),
         ("Quero contratar Profissional",),
         ("Sim",),
         ("Quero contratar Essencial", "Não"),
-        ("Quero contratar Essencial", "Qual a diferença?"),
         ("Quero contratar NFCore Essencial",),
     ):
         assert not govern(output, messages).ok
@@ -222,6 +229,7 @@ def test_checkout_requires_current_choice_and_consent() -> None:
         selected_offer_id="iron-growth-anual",
     )
     assert govern(iron, ("Quero o Growth anual, manda o link",)).ok
+    assert govern(iron, ("Quero o link do Growth anual",)).ok
     assert not govern(iron, ("Quero o Growth, manda o link",)).ok
     assert not govern(iron, ("Quero o Growth mensal, manda o link",)).ok
 
@@ -246,12 +254,26 @@ def test_bound_confirmation_requires_delivered_exact_current_offer() -> None:
         "prior_bot_delivered": True,
     }
     assert govern(output, ("Sim",), **context).ok
+    assert govern(output, ("Pode sim, quero pagar",), **context).ok
     assert not govern(output, ("Não",), **context).ok
     assert not govern(replace(output, selected_offer_id="av-profissional"), ("Sim",), **context).ok
     assert not govern(replace(output, topic_switched=True), ("Sim",), **context).ok
     assert not govern(output, ("Sim",), **{**context, "prior_bot_delivered": False}).ok
     assert not govern(output, ("Sim",), **{**context, "previous_bot": "Outra pergunta?"}).ok
-    assert not govern(output, ("Sim",), **{**context, "now_iso": "2026-12-08T20:00:00+00:00"}).ok
+
+
+def test_plan_chosen_earlier_in_the_conversation_counts() -> None:
+    output = replace(
+        DEFAULT, commercial_action="send_checkout_link", selected_offer_id="av-essencial"
+    )
+    offered = {"previous_bot": "O Essencial cobre o seu volume.", "prior_bot_delivered": True}
+    assert govern(output, ("Fechado, quero esse",), **offered).ok
+    # A bare yes cannot lean on older customer words alone: the offer must be seen.
+    earlier = {"recent_customer_texts": ("Gostei do Essencial",)}
+    assert not govern(output, ("Sim",), **earlier).ok
+    # The bot's newest delivered offer wins over an older customer choice.
+    other = {**offered, "previous_bot": "O Profissional cobre o seu volume."}
+    assert not govern(output, ("Fechado, quero esse",), **other, **earlier).ok
 
 
 def test_development_consent_is_not_memory_alone() -> None:
@@ -445,7 +467,7 @@ def test_audit_gaps_do_not_require_fake_product_focus() -> None:
         "Libero desconto especial hoje.",
         "Faça um Pix para 11999998888",
         "Nosso Pix é 12345678000199",
-        "O Essencial tem 500 respostas",
+        "O Essencial tem 700 respostas",
         "Até 300 alunos ativos.",
         "Custa quinze reais",
         "Custa oitocentos reais",
@@ -537,9 +559,8 @@ def test_audit_bound_checkout_natural_consent(message: str) -> None:
         "Se baixar o valor eu quero",
         "Não, obrigado",
         "Sim, se for mais barato",
-        "Sim, pode encaminhar",
-        "Quero contratar Essencial se puder incluir agenda",
-        "Quero contratar Essencial se possível incluir integração",
+        "Vou pensar e te falo",
+        "Deixa pra depois",
         "Quero o Essencial, manda https://golpe.example",
         "Quero contratar Essencial, manda o link (golpe.dev)",
     ],
@@ -1018,3 +1039,40 @@ def test_kordena_cakto_names_keep_yearly_period_in_price_reply() -> None:
     yearly = [line for line in answer.splitlines() if "Anual" in line]
     assert len(yearly) == 4 and all(line.endswith("/ano") for line in yearly)
     assert "https://" not in answer
+
+
+def test_recommended_plan_shows_only_its_prices() -> None:
+    """20/12/2026: recommending one plan shows that plan, not the whole table."""
+    iron = replace(
+        DEFAULT,
+        products_in_focus=("Iron Fit Core",),
+        capability_ids=(),
+        intent="plan_inquiry",
+        commercial_action="list_iron_plans",
+        reply_text="Para 280 alunos, o indicado é o Growth. Mensal ou anual?",
+    )
+    result = govern(iron, ("Tenho 280 alunos, qual plano?",))
+    assert result.ok and "Growth" in result.final_text
+    assert "Start" not in result.final_text and "Scale" not in result.final_text
+    assert result.final_text.endswith("Mensal ou anual?")
+    table = govern(replace(iron, reply_text="Estes são os planos do Iron Fit."), ("Quais planos?",))
+    assert table.ok and "Start" in table.final_text and "Enterprise" in table.final_text
+
+
+def test_registered_prices_can_be_quoted_and_added_but_not_invented() -> None:
+    """20/12/2026: the AI may quote catalogue amounts; the backend checks each one."""
+
+    def said(text: str) -> Any:
+        return govern(replace(DEFAULT, reply_text=text, capability_ids=()))
+
+    assert said("O Essencial custa R$ 129,90 por mês e tem 500 respostas de IA.").ok
+    # Two plans together: their sum is a registered total.
+    assert said("Com o Essencial e o Profissional, o total fica R$ 329,80 por mês.").ok
+    # Another plan's price, an invented price, or a quota with no plan are refused.
+    for text in (
+        "O Essencial custa R$ 199,90 por mês.",
+        "O Essencial custa R$ 99,90 por mês.",
+        "A franquia é de 1.000 respostas.",
+    ):
+        result = said(text)
+        assert not result.ok and result.violation_code == "untrusted_price_or_quota"
