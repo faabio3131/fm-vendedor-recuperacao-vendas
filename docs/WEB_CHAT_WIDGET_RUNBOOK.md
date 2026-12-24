@@ -38,7 +38,7 @@ chat** nos 4 sites — o WhatsApp continua existindo como fallback dentro do pr�
 
 | Peça | Repositório / local | Observação |
 |---|---|---|
-| Widget JS (balão + painel) | `assets/fm-chat-widget.js` em cada site (`site-ironfit-core`, `nfcore-site`, `kordena-site`, `fm-site-novo`) | Arquivo **idêntico** nos 4 repos. Lê config de `window.FM_CHAT_CONFIG`. |
+| Widget JS (balão + painel) | `assets/fm-chat-widget.js` em cada site (`site-ironfit-core`, `nfcore-site`, `kordena-site`, `fm-site-novo`) | Arquivo **idêntico** nos 4 repos. Lê config de `window.FM_CHAT_CONFIG`. Desde 24/12/2026 (Go-Live Bloco 2 do Iron Fit) o texto exibido fica em escapes `\uXXXX`, o botão de fechar é SVG e as mensagens entram como texto puro; copiar essa versão do `site-ironfit-core` para os outros 3 sites. |
 | Config por site | Inline `<script>` antes do widget, em cada página HTML (ou no `page()` de `src/build.mjs` no caso do fm-site-novo) | Define `site`, `accentColor`, `greeting`, `apiBase`, `whatsappNumber`, `whatsappPrefill`. |
 | Backend da IA | `fm-vendedor-recuperacao-vendas` (este repo), `apps/api/src/fm_seller/` | `channels/web.py` (ingestão), `ai/seller.py` (`_handle_conversation`, decide responder ou fazer handoff), `api/routes/web_chat.py` (rota HTTP). |
 | Mapeamento site→tenant | Variável de ambiente `FM_WEB_CHAT_TENANTS` no container `fm-atendevendeia-api-1` | Formato `slug1:uuid1,slug2:uuid2,...`. Ver seção 5. |

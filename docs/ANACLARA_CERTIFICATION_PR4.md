@@ -1187,3 +1187,32 @@ recusa; com o modelo fora do ar o texto seria o de instabilidade).
 Testes **sintéticos** (modelo falso): Ruff, format, mypy e Pytest integral locais PASS.
 Pendências: CI, aprovação, merge, promoção e as 10 conversas reais do Diretor (5 médias,
 3 avançadas, 2 complexas) na versão publicada.
+
+### Iron Fit Core: planos oficiais e teste de 30 dias — 24/12/2026 (Go-Live Bloco 2, rascunho)
+
+Política comercial travada pelo Diretor, alinhada aos Termos de Uso do Iron Fit Core
+(versão 2026-11-28) e ao Go-Live Bloco 1 do backend do Iron Fit: teste grátis de 30 dias,
+sem cartão, até 15 alunos ativos, 10 treinos gerados por IA e 20 assistências de IA por mês;
+planos Start (R$ 147/mês, R$ 1.428/ano, 100 alunos, 50 treinos IA), Growth (R$ 297, R$ 2.964,
+300, 200), Scale (R$ 497, R$ 5.004, 700, 500) e Enterprise (R$ 897, R$ 8.964, 1.500, 750).
+
+1. **Fatos publicados no código, nunca escritos pelo modelo:** `portfolio.IRON_TIER_AI_WORKOUTS`
+   e os números do teste. `list_iron_plans` anexa, depois dos preços cadastrados, uma linha de
+   limites por plano e a linha do teste; ao recomendar um plano, só a linha dele aparece.
+2. **Contexto do núcleo cognitivo:** o catálogo leva `ai_workouts_monthly` ao lado de
+   `max_students`; dossiê e instrução dizem "teste grátis de 30 dias, sem cartão de crédito" e
+   mandam os números de alunos e treinos pela ação de catálogo. A trava de quantidades
+   inventadas continua: "até 15 alunos" escrito pelo modelo segue recusado.
+3. **Preços continuam vindo só das ofertas cadastradas** (tabela `offers` do tenant). O código
+   não fixa preço.
+4. **Base de conhecimento em produção:** as respostas cadastradas em `knowledge_items` do tenant
+   Iron Fit não foram lidas nem alteradas (VPS em manutenção, sem acesso). Antes da publicação,
+   conferir se alguma resposta ainda cita prazo de teste diferente de 30 dias.
+5. **Widget:** acentos quebrados e o botão de fechar ilegível vinham do arquivo
+   `assets/fm-chat-widget.js` lido com charset diferente de UTF-8. Correção na PR do
+   `site-ironfit-core` (textos em escapes `\uXXXX`, fechar em SVG, mensagens como texto puro).
+   O mesmo arquivo dos sites da FM, NFCore e Kordena precisa receber a mesma versão.
+
+Testes **sintéticos**: `tests/test_iron_go_live_bloco2.py`; Ruff, format, mypy e Pytest
+integral locais com PostgreSQL 16. Pendências: CI, aprovação, merge, promoção e conversa
+real no site do Iron Fit depois da publicação.
