@@ -325,6 +325,33 @@ def iron_plan_selection(text: str, offers: Sequence[Mapping[str, Any]]) -> list[
 # plans page (ironfitcore.com.br/#planos, confirmed by Fábio on 10/12/2026).
 # Prices never come from here: only from the registered Cakto offers.
 IRON_TIER_MAX_STUDENTS = (("Start", 100), ("Growth", 300), ("Scale", 700), ("Enterprise", 1500))
+# Monthly AI workout generations of each tier and the free trial, as locked by
+# Fábio for the Go-Live (24/12/2026), aligned with the Terms of Use 2026-11-28
+# (ironfitcore.com.br/termos) and the iron-fit-backend Go-Live Block 1.
+IRON_TIER_AI_WORKOUTS = (("Start", 50), ("Growth", 200), ("Scale", 500), ("Enterprise", 750))
+IRON_TRIAL_DAYS = 30
+IRON_TRIAL_MAX_ACTIVE_STUDENTS = 15
+IRON_TRIAL_AI_WORKOUTS = 10
+IRON_TRIAL_AI_ADVISORY = 20
+
+
+def iron_plan_facts_text() -> str:
+    """Published per-tier ceilings and the trial, rendered by the backend only."""
+    lines = [
+        f"Iron Fit {tier}: até {f'{students:,}'.replace(',', '.')} alunos e "
+        f"{workouts} treinos gerados por IA por mês."
+        for (tier, students), (_, workouts) in zip(
+            IRON_TIER_MAX_STUDENTS, IRON_TIER_AI_WORKOUTS, strict=True
+        )
+    ]
+    lines.append(
+        f"Teste grátis: {IRON_TRIAL_DAYS} dias, sem cartão de crédito, com até "
+        f"{IRON_TRIAL_MAX_ACTIVE_STUDENTS} alunos ativos, {IRON_TRIAL_AI_WORKOUTS} treinos "
+        f"gerados por IA e {IRON_TRIAL_AI_ADVISORY} assistências de IA por mês."
+    )
+    return "\n".join(lines)
+
+
 _STUDENTS = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)\s*(mil\s+)?alunos?\b")
 
 

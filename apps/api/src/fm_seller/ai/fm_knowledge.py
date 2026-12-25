@@ -20,7 +20,9 @@ FM_INSTITUTIONAL_DOSSIER = (
     "vendas e recuperação de oportunidades conforme configuração; apresentação de "
     "serviços/procedimentos cadastrados é reativa durante atendimento e retomada "
     "consentida de conversas, não disparo de campanhas em massa. Iron Fit Core — "
-    "gestão de academias e negócios fitness. NFCore — plataforma fiscal independente "
+    "gestão de academias e negócios fitness, com planos Start, Growth, Scale e "
+    "Enterprise e teste grátis de 30 dias, sem cartão de crédito. NFCore — "
+    "plataforma fiscal independente "
     "com Motor Fiscal Próprio, Reforma Tributária, Core Cognitivo Fiscal e Sentinela; "
     "não garante economia, elegibilidade nem cobertura universal. Kordena — gestão "
     "inteligente de restaurantes e estabelecimentos de alimentação, concebida como "
@@ -143,6 +145,16 @@ def format_catalog_summary(
                 )
                 if ceiling is not None:
                     row["max_students"] = ceiling
+                workouts = next(
+                    (
+                        top
+                        for tier, top in portfolio.IRON_TIER_AI_WORKOUTS
+                        if normalize(tier) in words
+                    ),
+                    None,
+                )
+                if workouts is not None:
+                    row["ai_workouts_monthly"] = workouts
             if product == "AtendeVendeIA":
                 match = next(
                     (

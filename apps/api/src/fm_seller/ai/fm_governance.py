@@ -1074,7 +1074,13 @@ def validate_and_compose(
         iron = portfolio.iron_catalog_text(active)
         if products != {"Iron Fit Core"} or iron is None:
             return _reject("iron_catalog_unverified", "Não informe condições não reconciliadas.")
-        append = _recommended_lines(iron, norm, ("start", "growth", "scale", "enterprise"))
+        # 24/12/2026: student and AI ceilings and the 30-day trial are published
+        # facts rendered here, never written by the model.
+        append = _recommended_lines(
+            iron + "\n" + portfolio.iron_plan_facts_text(),
+            norm,
+            ("start", "growth", "scale", "enterprise"),
+        )
         pending_action = "awaiting_plan_choice"
     elif action == "list_kordena_plans":
         kordena = portfolio.kordena_catalog_text(active)
