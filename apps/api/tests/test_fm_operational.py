@@ -16,7 +16,7 @@ from fm_seller.ai import fm_operational, usage
 from fm_seller.ai.fm_cognition import FIRST_CONTACT_INTRO
 from fm_seller.ai.fm_operational import institutional_scope, institutional_tenant
 from fm_seller.ai.model import AiModel, AiReply, SimulatedAiModel
-from fm_seller.ai.seller import _handle_conversation, run_ai_replies
+from fm_seller.ai.seller import _farewell_only, _handle_conversation, run_ai_replies
 from fm_seller.api.app import create_app
 from fm_seller.channels.inbound import OPT_OUT_REPLY, record_inbound
 from fm_seller.channels.manual_attendance import discard_automation
@@ -873,3 +873,50 @@ def test_mixed_commercial_question_reaches_governed_model(s: Setup, question: st
         "SELECT detail->>'source' FROM audit_log WHERE tenant_id=%s AND action='fm.cognition.turn'",
         (s.tid,),
     ) == [("cognition",)]
+
+
+def test_whatsapp_farewell_loop_and_reopening(s: Setup) -> None:
+    server = Server(ok(GOOD))
+    for text in ("Até mais, Camila!", "Até mais, Camila!", "Até mais! 👋", "Tchau!"):
+        s.incoming(text)
+        assert s.process(server.model()) == "ignored"
+    assert not server.requests
+    assert not s.replies()
+    assert s.env.sql(
+        "SELECT count(*) FROM messages WHERE conversation_id=%s AND direction='in' AND handled",
+        (s.conv,),
+    ) == [(4,)]
+    s.incoming("Quero conhecer o AtendeVendeIA")
+    s.incoming("Até mais!")
+    s.process(server.model())
+    assert len(server.requests) == len(s.replies()) == 1
+    assert server.projected()["current_inbound"] == ["Quero conhecer o AtendeVendeIA"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Até mais, quanto custa?",
+        "Até mais! Quero falar com um atendente",
+        "Até mais, Preço",
+        "Até mais? 👋",
+        "Obrigado",
+        "Até mais!\nPreciso da segunda via",
+        "Quero cancelar, tchau",
+        "Até mais, Camila! Me chama amanhã",
+    ],
+)
+def test_farewell_does_not_swallow_other_intents(text: str) -> None:
+    assert not _farewell_only(text)
+
+
+def test_farewell_legacy_institutional_whatsapp(s: Setup) -> None:
+    server = Server()
+    s.incoming("Obrigado, até logo! 👋")
+    cfg = s.cfg(
+        institutional_cognition_v2_enabled=False,
+        institutional_cognition_v2_whatsapp=False,
+    )
+    assert s.process(server.model(), cfg) == "ignored"
+    assert not server.requests
+    assert not s.replies()

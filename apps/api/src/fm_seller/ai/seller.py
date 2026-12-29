@@ -1163,6 +1163,41 @@ def handle_institutional_web_now(
     )
 
 
+def _farewell_only(text: str) -> bool:
+    """Short closing turns only. Keep questions and requests for the seller."""
+    if len(text) > 100 or "?" in text or "\uff1f" in text or asks_for_human(text):
+        return False
+    phrase, comma, tail = text.partition(",")
+    if comma and normalize(tail):
+        # A single vocative, never a follow-up sentence or a commercial request.
+        name = tail.strip(" \t.!👋😊🙂🙏")
+        if not (name.isalpha() and name.istitle()) or normalize(name) in {
+            "preco",
+            "valor",
+            "pix",
+            "link",
+            "plano",
+            "planos",
+            "ajuda",
+            "suporte",
+            "orcamento",
+            "contato",
+            "sim",
+            "nao",
+            "quero",
+            "horario",
+            "desconto",
+        }:
+            phrase = text
+    return bool(
+        re.fullmatch(
+            r"(?:(?:obrigad[oa]|valeu) )?(?:ate mais(?: tarde)?|ate logo|ate breve|"
+            r"ate a proxima|tchau(?: tchau)?|adeus)(?: (?:obrigad[oa]|valeu))?",
+            " ".join(normalize(phrase).split()),
+        )
+    )
+
+
 def _handle_conversation(
     conn: Conn,
     model: AiModel,
@@ -1212,15 +1247,29 @@ def _handle_conversation(
     inbound.sort(key=lambda row: (row["created_at"], str(row["id"])))
     if not inbound:
         return "ignored"
+    pilot = locked["channel"] == "whatsapp" and pilot_contact(
+        pilot_settings, tenant_id, locked["phone"]
+    )
+    demo = bool(pilot and pilot_settings and pilot_settings.pilot_demo_enabled)
+    v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
+    fm_identity = bool(
+        not demo
+        and not pilot
+        and locked["channel"] == "whatsapp"
+        and pilot_settings is not None
+        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+    )
+    # The rows are already claimed under the conversation lock. Drop only closing
+    # messages from this turn, without pausing the contact or losing a pending request.
+    if fm_identity or (v2_scope and locked["channel"] == "whatsapp"):
+        inbound = [row for row in inbound if not _farewell_only(row["body"])]
+        if not inbound:
+            return "ignored"
     raw_inbound = tuple(dict(message) for message in inbound)
     # "vc", "msg", "q"...: as camadas sem modelo casam palavras exatas, então leem o texto com
     # as abreviações expandidas. A mensagem original segue guardada e é a que o modelo lê.
     for message in inbound:
         message["body"] = expand_abbreviations(message["body"])
-    pilot = locked["channel"] == "whatsapp" and pilot_contact(
-        pilot_settings, tenant_id, locked["phone"]
-    )
-    demo = bool(pilot and pilot_settings and pilot_settings.pilot_demo_enabled)
     if pilot and not demo and (len(inbound) != 1 or not greeting_only(inbound[0]["body"])):
         _handoff(conn, tenant_id, conv_id, "piloto_somente_saudacao", notify=False)
         return "handoffs"
@@ -1254,14 +1303,6 @@ def _handle_conversation(
     if settings is None or (not settings["ai_enabled"] and not pilot):
         _handoff(conn, tenant_id, conv_id, "ia_desligada", notify=False)
         return "handoffs"
-    v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
-    fm_identity = bool(
-        not demo
-        and not pilot
-        and locked["channel"] == "whatsapp"
-        and pilot_settings is not None
-        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
-    )
     portfolio_items = (
         tuple(
             (k["question"], k["answer"])

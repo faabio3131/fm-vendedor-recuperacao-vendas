@@ -1216,3 +1216,23 @@ planos Start (R$ 147/mês, R$ 1.428/ano, 100 alunos, 50 treinos IA), Growth (R$ 
 Testes **sintéticos**: `tests/test_iron_go_live_bloco2.py`; Ruff, format, mypy e Pytest
 integral locais com PostgreSQL 16. Pendências: CI, aprovação, merge, promoção e conversa
 real no site do Iron Fit depois da publicação.
+
+## Despedidas no WhatsApp — 28/12/2026
+
+Base `dbf48d4abaee5b2df9c394b6cc4ce08558625188`, branch `fix/anaclara-whatsapp-despedidas`. O worker respondia a
+cada despedida com ID novo. O teste de regressão reproduziu `replied` em vez de `ignored`.
+A Ana Clara institucional agora consome despedidas curtas reconhecidas sem gerar uma
+resposta. A mensagem fica no histórico. Uma solicitação no mesmo lote continua elegível.
+
+| Prova | Resultado local |
+| --- | --- |
+| Quatro despedidas, IDs diferentes | Zero chamadas ao modelo e zero respostas |
+| Retomada, lote misto, perguntas, fluxo legado | 10 casos de regressão aprovados no total |
+| PostgreSQL 16.2 isolado e provedores simulados | 231 testes aprovados em sete suítes |
+| Ruff e mypy estrito | Ambos os arquivos Python alterados aprovados |
+
+Suítes em apps/api/tests — test_fm_operational, test_fm_whatsapp_journeys, test_ai_seller,
+test_evolution_human_reply, test_optout_phrases, test_whatsapp_inbound e test_pilot_greeting.
+Um aviso de depreciação do TestClient. Não há identificação genérica de bots.
+Mensagens fora dos padrões podem receber resposta. Aguardar workflow CI do novo SHA,
+revisão e autorização. Homologação real e produção pendentes. Nenhum envio externo.
