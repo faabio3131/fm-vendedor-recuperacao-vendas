@@ -5,6 +5,17 @@ Para quem abrir uma conversa nova (por exemplo no PC) e precisar retomar de onde
 e-mail ou telefone reais, nome de cliente e endereço de ambiente real **nunca** entram no git, nem em
 documento, fixture, commit ou PR. O link da conversa abaixo só abre com a conta do Fábio.
 
+## Ciclos entre atendentes no WhatsApp — 28/12/2026
+
+A PR #196 permanece em Draft. A [matriz de oito cenários](ANACLARA_CERTIFICATION_PR4.md#ciclos-entre-atendentes-no-whatsapp--28122026)
+amplia a regressão de despedidas. Conferir a CI do novo HEAD antes de pedir
+revisão e autorização de integração. A mudança ainda não está em produção.
+
+## Despedidas no WhatsApp — 28/12/2026
+
+Consultar a [regressão de despedidas](ANACLARA_CERTIFICATION_PR4.md#despedidas-no-whatsapp--28122026).
+Correção em candidata isolada. Aguardar CI e aprovação antes de integrar ou promover.
+
 ## Retomada da Ana Clara — 19/12/2026
 
 Estado, ordem de merges, promoção e cadastro do Kordena: ver o

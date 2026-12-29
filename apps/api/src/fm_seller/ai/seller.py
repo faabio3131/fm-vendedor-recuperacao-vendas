@@ -1163,6 +1163,112 @@ def handle_institutional_web_now(
     )
 
 
+# Match complete turns only. Provider IDs change on every bot-to-bot exchange,
+# and a repeated price question is still a valid customer request.
+_FAREWELL = re.compile(
+    r"(?:(?:muito )?obrigad[oa] |valeu )?"
+    r"(?:ate mais(?: tarde)?|ate logo|ate breve|ate a proxima|tchau(?: tchau)?|adeus)"
+    r"(?: (?:obrigad[oa]|valeu))?"
+)
+_AVAILABILITY = (
+    r"(?:(?:quando|se) precisar(?: de ajuda)?(?: com o iron fit core)? )?"
+    r"(?:estou|estamos|estarei|estaremos) (?:a disposicao|por aqui)"
+    r"(?: para ajudar)?(?: com o iron fit core)?"
+)
+_SERVICE_GREETING = re.compile(
+    r"(?:(?:oi|ola|bom dia|boa tarde|boa noite) )?"
+    r"(?:como|em que) (?:posso|podemos) (?:te |lhe |o |a )?ajudar(?: hoje)?"
+)
+_COURTESY = re.compile(
+    r"(?:muito )?obrigad[oa](?: pelo contato)?|agradecemos (?:o|seu|o seu) contato"
+    r"|de nada|por nada|igualmente|valeu|" + _AVAILABILITY
+)
+_AWAY = re.compile(
+    r"(?:no momento )?estamos (?:ausentes|fora do (?:nosso )?horario (?:de atendimento|comercial))"
+    r"(?: (?:em breve retornaremos|retornaremos em breve|retornaremos assim que possivel))?"
+)
+_MENU = re.compile(
+    r"(?:digite|tecle|pressione) \d{1,2} para (?:vendas|suporte|financeiro|atendimento)"
+    r"(?: (?:ou )?(?:(?:digite|tecle|pressione) )?\d{1,2} para "
+    r"(?:vendas|suporte|financeiro|atendimento)){1,8}"
+)
+_REACTIONS = re.compile(r"(?:[👍👋🙏😊🙂👏🤝❤✅][🏻-🏿]?\ufe0f?\s*){1,6}")
+_NOT_NAMES = frozenset(
+    [
+        "preco",
+        "valor",
+        "pix",
+        "link",
+        "plano",
+        "planos",
+        "ajuda",
+        "suporte",
+        "orcamento",
+        "contato",
+        "sim",
+        "nao",
+        "quero",
+        "horario",
+        "desconto",
+        "atendente",
+        "humano",
+        "cancelar",
+        "vendas",
+        "atendimento",
+        "telefone",
+        "mensalidade",
+        "pagamento",
+        "boleto",
+        "compra",
+        "comprar",
+        "agendar",
+        "teste",
+        "demo",
+        "duvida",
+        "valores",
+        "quanto",
+        "quando",
+        "como",
+        "onde",
+        "qual",
+    ]
+)
+
+
+def _farewell_only(text: str) -> bool:
+    """A closing, optionally addressed to one person, never a question."""
+    if len(text) > 200 or "?" in text or "\uff1f" in text or asks_for_human(text):
+        return False
+    phrase = " ".join(normalize(text).split())
+    if _FAREWELL.fullmatch(phrase):
+        return True
+    closing, comma, tail = text.partition(",")
+    if comma and _FAREWELL.fullmatch(" ".join(normalize(closing).split())):
+        name = tail.strip(" \t.!👋😊🙂🙏")
+        if name.isalpha() and normalize(name) not in _NOT_NAMES:
+            return True
+    return bool(re.fullmatch(_FAREWELL.pattern + " " + _AVAILABILITY, phrase))
+
+
+def _silent_whatsapp_turn(text: str) -> bool:
+    if len(text) > 240 or asks_for_human(text):
+        return False
+    if _REACTIONS.fullmatch(text.strip()):
+        return True
+    phrase = " ".join(normalize(text).split())
+    # Normalization strips symbols. Never mistake a price, a link or an extra
+    # question for punctuation on an otherwise automatic message.
+    if any(mark in text for mark in ("$", "@", "://", "¿")):
+        return False
+    if _SERVICE_GREETING.fullmatch(phrase):
+        return True
+    if "?" in text or "\uff1f" in text:
+        return False
+    return _farewell_only(text) or any(
+        pattern.fullmatch(phrase) for pattern in (_COURTESY, _AWAY, _MENU)
+    )
+
+
 def _handle_conversation(
     conn: Conn,
     model: AiModel,
@@ -1212,15 +1318,29 @@ def _handle_conversation(
     inbound.sort(key=lambda row: (row["created_at"], str(row["id"])))
     if not inbound:
         return "ignored"
+    pilot = locked["channel"] == "whatsapp" and pilot_contact(
+        pilot_settings, tenant_id, locked["phone"]
+    )
+    demo = bool(pilot and pilot_settings and pilot_settings.pilot_demo_enabled)
+    v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
+    fm_identity = bool(
+        not demo
+        and not pilot
+        and locked["channel"] == "whatsapp"
+        and pilot_settings is not None
+        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+    )
+    # The rows are already claimed under the conversation lock. Filter per message
+    # so an automatic reply never hides another request or pauses the contact.
+    if fm_identity or (v2_scope and locked["channel"] == "whatsapp"):
+        inbound = [row for row in inbound if not _silent_whatsapp_turn(row["body"])]
+        if not inbound:
+            return "ignored"
     raw_inbound = tuple(dict(message) for message in inbound)
     # "vc", "msg", "q"...: as camadas sem modelo casam palavras exatas, então leem o texto com
     # as abreviações expandidas. A mensagem original segue guardada e é a que o modelo lê.
     for message in inbound:
         message["body"] = expand_abbreviations(message["body"])
-    pilot = locked["channel"] == "whatsapp" and pilot_contact(
-        pilot_settings, tenant_id, locked["phone"]
-    )
-    demo = bool(pilot and pilot_settings and pilot_settings.pilot_demo_enabled)
     if pilot and not demo and (len(inbound) != 1 or not greeting_only(inbound[0]["body"])):
         _handoff(conn, tenant_id, conv_id, "piloto_somente_saudacao", notify=False)
         return "handoffs"
@@ -1254,14 +1374,6 @@ def _handle_conversation(
     if settings is None or (not settings["ai_enabled"] and not pilot):
         _handoff(conn, tenant_id, conv_id, "ia_desligada", notify=False)
         return "handoffs"
-    v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
-    fm_identity = bool(
-        not demo
-        and not pilot
-        and locked["channel"] == "whatsapp"
-        and pilot_settings is not None
-        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
-    )
     portfolio_items = (
         tuple(
             (k["question"], k["answer"])
