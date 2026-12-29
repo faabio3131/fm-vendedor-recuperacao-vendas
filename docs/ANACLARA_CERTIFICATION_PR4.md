@@ -1236,3 +1236,39 @@ test_evolution_human_reply, test_optout_phrases, test_whatsapp_inbound e test_pi
 Um aviso de depreciação do TestClient. Não há identificação genérica de bots.
 Mensagens fora dos padrões podem receber resposta. Aguardar workflow CI do novo SHA,
 revisão e autorização. Homologação real e produção pendentes. Nenhum envio externo.
+
+## Ciclos entre atendentes no WhatsApp — 28/12/2026
+
+PR #196 em Draft, branch `fix/anaclara-whatsapp-despedidas`.
+Base da revisão `af44f13873d0e2b1f14e9dce6abe3c91bab4eacf`.
+O protocolo de atendimento e a autoridade comercial permanecem os mesmos.
+O worker filtra a mensagem inteira no WhatsApp institucional antes de chamar o
+modelo. A decisão vale só para a mensagem recebida, sem pausa permanente, novo
+estado de conversa, resposta pronta ou autorização de compra.
+
+| Prova sintética | Resultado |
+| --- | --- |
+| Despedida com nome em minúsculas, agradecimento, saudação de serviço e ausência | 4 mensagens com IDs diferentes por cenário, sem chamadas à IA ou respostas |
+| Menu numérico, cortesias alternadas, despedida longa e reação isolada | 4 mensagens com IDs diferentes por cenário, sem chamadas à IA ou respostas |
+| Retomada em cada cenário | Uma solicitação válida no meio do lote gera uma única resposta |
+| Perguntas, pedidos, transferência e descadastro | Regressão com 15 entradas que devem passar pelo filtro e um cenário de transferência e opt-out |
+| Web | Typecheck, lint, build e 102 testes Playwright em Chromium, desktop, tablet e celular |
+
+Os oito casos falhavam antes da correção. As provas usam PostgreSQL 16.2 local,
+dados sintéticos e provedores simulados. O filtro pode silenciar uma cortesia
+humana isolada. Não identifica remetentes como robôs. Mensagens fora dos
+padrões reconhecidos seguem o fluxo normal, incluindo perguntas repetidas.
+
+### Verificação local e próxima etapa
+
+- API em PostgreSQL 16.2 com ferramentas de restauração obrigatórias. Na primeira
+  execução houve quatro falhas por falta de socksio no ambiente com proxy e
+  um erro no encerramento de conexão do banco descartável. Após instalar socksio
+  apenas no executor, os cinco casos passaram isoladamente. Repetição completa
+  em banco novo com os mesmos papéis, 1.680 testes aprovados, nenhum pulado.
+- Ruff e formatação aprovados, mypy estrito em 231 arquivos, ensaio de backup
+  sintético aprovado. Playwright executado com Chromium 158 isolado após
+  detectar que o binário do sistema estava ausente.
+- Próxima etapa. Confirmar os jobs API, Web e E2E do workflow CI no novo HEAD
+  da #196, incluindo a verificação Docker indisponível localmente. Manter Draft.
+  Sem homologação no canal real, integração ou promoção de produção.
