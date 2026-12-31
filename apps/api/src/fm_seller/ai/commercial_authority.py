@@ -109,7 +109,8 @@ CAPABILITIES = (
             "secretaria virtual",
             "atendente virtual",
         ),
-        "atendimento configurável para vários setores desde o primeiro contato, com respostas a dúvidas e qualificação de contatos pelo WhatsApp",
+        "atendimento configurável para vários setores desde o primeiro contato, "
+        "com respostas a dúvidas e qualificação de contatos pelo WhatsApp",
         "com canal conectado e conhecimento configurado; não presta aconselhamento profissional",
         "av_live",
     ),
@@ -133,9 +134,19 @@ CAPABILITIES = (
         "av.selling",
         AV,
         State.AVAILABLE_CONDITIONAL,
-        ("venda", "vendas", "vender", "ofertas", "link de compra", "conversao", "cobranca", "cobrar"),
+        (
+            "venda",
+            "vendas",
+            "vender",
+            "ofertas",
+            "link de compra",
+            "conversao",
+            "cobranca",
+            "cobrar",
+        ),
         "apresentação de ofertas, cobrança e envio de links de compra ou checkout já cadastrados",
-        "recebimento só é confirmado pela fonte autorizada, com a integração correspondente configurada; nunca pela afirmação do cliente",
+        "recebimento só é confirmado pela fonte autorizada, com a integração "
+        "correspondente configurada; nunca pela afirmação do cliente",
         "av_live",
     ),
     Capability(
@@ -225,8 +236,10 @@ CAPABILITIES = (
             "controle financeiro",
             "registro da venda",
         ),
-        "gestão comercial e financeira horizontal com vendas, cobranças, pagamentos e recebimentos confirmados pela fonte autorizada",
-        "fechamento de caixa específico e integração financeira real exigem validação; sem integração, não há confirmação automática de recebimento",
+        "gestão comercial e financeira horizontal com vendas, cobranças, "
+        "pagamentos e recebimentos confirmados pela fonte autorizada",
+        "fechamento de caixa específico e integração financeira real exigem "
+        "validação; sem integração, não há confirmação automática de recebimento",
         "av_core",
     ),
     Capability(
@@ -503,7 +516,17 @@ SEGMENTS = (
     Segment(
         "retail",
         "comércio",
-        ("loja", "varejo", "comercio", "ecommerce", "e commerce", "boutique", "otica", "oticas", "loja de oculos"),
+        (
+            "loja",
+            "varejo",
+            "comercio",
+            "ecommerce",
+            "e commerce",
+            "boutique",
+            "otica",
+            "oticas",
+            "loja de oculos",
+        ),
         "Você quer atender clientes, vender pelo WhatsApp ou organizar a operação da loja?",
     ),
     Segment(
@@ -1187,7 +1210,21 @@ def decide(
             key,
         )
 
-    if _has(text, ("muito caro", "achei caro", "esta caro", "ficou caro", "caro demais", "preco alto", "valor alto", "fora do orcamento", "nao cabe no orcamento", "nao tenho certeza")):
+    if _has(
+        text,
+        (
+            "muito caro",
+            "achei caro",
+            "esta caro",
+            "ficou caro",
+            "caro demais",
+            "preco alto",
+            "valor alto",
+            "fora do orcamento",
+            "nao cabe no orcamento",
+            "nao tenho certeza",
+        ),
+    ):
         return Decision(
             "Entendo. Antes de decidir só pelo preço, vale comparar com o custo de "
             "perder atendimento ou venda por demora: o AtendeVendeIA conduz do "
@@ -1537,8 +1574,9 @@ def _render_fit(
         elif key == "vehicle":
             parts.append(
                 "No lava-rápido, o limite é este: entrada, placa, vistoria, ordem de "
-                "serviço e fechamento de caixa específico não estão confirmados; a "
-                "parte coberta é atendimento, agendamento e cobrança configurada."
+                "serviço e fechamento de caixa específico ainda não têm aderência "
+                "confirmada; a parte coberta é atendimento, agendamento e cobrança "
+                "configurada."
             )
         else:
             parts.append(f"Já {facts} ainda não têm aderência confirmada.")

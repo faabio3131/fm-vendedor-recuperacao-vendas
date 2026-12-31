@@ -171,10 +171,13 @@ def test_model_handoff_requires_evidence_in_current_message() -> None:
 def test_institutional_portfolio_does_not_confuse_checkout_with_product_identity() -> None:
     answer = portfolio_reply("Quais são os produtos?", None, [])
     assert answer is not None
-    for product in ("AtendeVendeIA", "Iron Fit Core", "Kordena", "NFCore"):
+    for product in ("AtendeVendeIA", "Iron Fit Core", "Kordena", "NFCore", "NutriSnapIA"):
         assert product in answer
-    assert "plataformas SaaS" in answer
-    assert "informativos" not in answer and "contratação" not in answer
+    assert "cinco plataformas SaaS" in answer
+    # Identity list is not a checkout: no link, and the information-only
+    # product carries its honest caveat instead of implying it is sellable.
+    assert "https://" not in answer and "checkout" not in answer
+    assert "NutriSnapIA, ainda sem contratação liberada" in answer
     blocked = portfolio_reply("Quero contratar", "NFCore", [])
     assert blocked is not None and "não está disponível para contratação" in blocked
     # Kordena is for sale; without a registered Cakto checkout no link is invented.

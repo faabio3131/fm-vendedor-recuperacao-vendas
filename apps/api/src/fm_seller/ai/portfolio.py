@@ -73,7 +73,8 @@ def sale_blocked(product: str | None) -> str:
     if product in INFORMATION_ONLY:
         return (
             f"O {product} ainda não está disponível para contratação por este canal. "
-            "Não vou inventar recursos, preço ou link sem cadastro aprovado. "
+            "Posso explicar o que já está cadastrado, sem inventar recursos, "
+            "preço ou link sem cadastro aprovado. "
             "Se quiser falar com a equipe da FM, escreva atendimento humano."
         )
     # Never invent a link; answer with what exists and offer a way forward.

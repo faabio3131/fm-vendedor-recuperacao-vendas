@@ -69,7 +69,8 @@ FM_INSTITUTIONAL_REPLIES_PER_HOUR = 40
 MAX_PILOT_DEMO_REPLIES_PER_HOUR = 40
 HISTORY = 16  # preserve plan/link and recovery context across follow-up turns
 _HUMAN_TARGET = (
-    r"(?:(?:um|uma|o|a) )?(?:atendente(?: humano)?(?! virtual| de ia| automatico| automatizada)|humano|humana|"
+    r"(?:(?:um|uma|o|a) )?(?:atendente(?: humano)?"
+    r"(?! virtual| de ia| automatico| automatizada)|humano|humana|"
     r"pessoa(?: real)?|alguem(?: da equipe)?|gerente|responsavel)"
 )
 _HUMAN_REQUEST = re.compile(
@@ -1408,8 +1409,7 @@ def _handle_conversation(
         )
     fm_portfolio = fm_identity and portfolio.enabled(portfolio_items)
     if any(
-        asks_for_human(r["body"])
-        and not commercial.product_staffing_request(r["body"])
+        asks_for_human(r["body"]) and not commercial.product_staffing_request(r["body"])
         for r in inbound
     ):
         _handoff(conn, tenant_id, conv_id, "pediu_atendente", notify=True)

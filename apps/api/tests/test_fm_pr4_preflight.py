@@ -33,6 +33,7 @@ def test_catalogue_requires_exact_projection_and_no_informational_checkout() -> 
         ("FMPORTFOLIO:Iron Fit Core | O que faz?", "Exemplo"),
         ("FMPORTFOLIO:NFCore | Planos e valores cadastrados", "R$ 10,00"),
         ("FMPORTFOLIO:Kordena | Planos e valores cadastrados", "R$ 10,00"),
+        ("FMPORTFOLIO:NutriSnapIA | Planos e valores cadastrados", "Sem contratação liberada"),
     ]
     plan = {
         "existing_av": [av],

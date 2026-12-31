@@ -9,14 +9,19 @@ import pytest
 
 from fm_seller.ai import commercial_authority as authority
 from fm_seller.ai import portfolio
-from fm_seller.ai.fm_governance import FmModelOutput, out_of_context_claim, validate_and_compose
+from fm_seller.ai.fm_governance import (
+    FmModelOutput,
+    GovernedResult,
+    out_of_context_claim,
+    validate_and_compose,
+)
 from fm_seller.ai.seller import asks_for_human
 from tests.test_fm_governance import DEFAULT, NOW, OFFERS, PLANS
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def govern(output: FmModelOutput, messages: tuple[str, ...]) -> object:
+def govern(output: FmModelOutput, messages: tuple[str, ...]) -> GovernedResult:
     return validate_and_compose(
         output,
         inbound_texts=messages,
