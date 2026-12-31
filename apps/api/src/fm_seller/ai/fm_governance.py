@@ -221,7 +221,7 @@ _HANDOFF_REFUSAL = re.compile(
 _HUMAN_REAFFIRMATION = re.compile(
     r"\b(?:quero|preciso|desejo|prefiro|gostaria de) "
     r"(?:(?:falar|conversar) com )?(?:(?:um|uma|o|a) )?"
-    r"(?:atendente|human[oa]|pessoa(?: real)?)\b"
+    r"(?:atendente(?! virtual| de ia| automatico| automatizada)|human[oa]|pessoa(?: real)?)\b"
 )
 _LINK_OBJECT = r"(?:[ ,:]+(?:agora|ja|logo|em seguida))*[ ,:]+(?:o |um )?link\b"
 _UNEXECUTED_LINK = re.compile(
@@ -280,7 +280,7 @@ def parse_fm_output(payload: Mapping[str, Any]) -> FmModelOutput | None:
     if not isinstance(payload["topic_switched"], bool):
         return None
     for key, allowed, maximum in (
-        ("products_in_focus", portfolio.PRODUCTS, 4),
+        ("products_in_focus", portfolio.PRODUCTS, 5),
         ("capability_ids", authority.CAP_BY_KEY, 27),
     ):
         values = payload[key]
@@ -932,6 +932,42 @@ def _recommended_lines(catalogue: str, reply: str, tiers: Sequence[str]) -> str:
     return "\n".join(lines) if lines else catalogue
 
 
+_OUT_OF_CONTEXT_TERMS = re.compile(
+    r"\b(?:oculos|otica|oticas|lentes|armacoes|grau dos oculos)\b"
+)
+_OUT_OF_CONTEXT_CLAIM = re.compile(
+    r"\b(?:temos|oferecemos|vendemos|fabricamos|controla|controlamos|gerencia|"
+    r"gerenciamos|estoque de|modelos de|marcas de|sua|seu|suas|seus)\b[^.!?]{0,40}"
+    r"\b(?:oculos|otica|oticas|lentes|armacoes)\b"
+)
+_OUT_OF_CONTEXT_NEGATION = re.compile(
+    r"\bnao (?:fabricamos|vendemos|temos|oferecemos|controlamos|gerenciamos)\b"
+)
+
+
+def out_of_context_claim(
+    text: str,
+    inbound_texts: Sequence[str],
+    knowledge: Sequence[tuple[str, str]] = (),
+) -> bool:
+    """Block invented out-of-portfolio verticals (e.g. eyewear) in model prose.
+
+    A term the customer brought, or that approved knowledge carries, is a
+    legitimate segment (an optical shop can buy attendance); only an
+    unprompted claim that FM offers/controls it is invention. Negated
+    disclaimers ("não fabricamos óculos") are the desired answer.
+    """
+    norm = _phrase(text)
+    if not _OUT_OF_CONTEXT_TERMS.search(norm):
+        return False
+    if _OUT_OF_CONTEXT_NEGATION.search(norm):
+        return False
+    context = _phrase(" ".join([*inbound_texts, *(q + " " + a for q, a in knowledge)]))
+    if _OUT_OF_CONTEXT_TERMS.search(context):
+        return False
+    return bool(_OUT_OF_CONTEXT_CLAIM.search(norm))
+
+
 def validate_and_compose(
     output: FmModelOutput,
     *,
@@ -971,6 +1007,12 @@ def validate_and_compose(
     )
     if violation := _prose_violation(checked):
         return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
+    if out_of_context_claim(text, inbound_texts, knowledge):
+        return _reject(
+            "out_of_context",
+            "A FM não fabrica nem vende óculos. Responda só sobre as soluções FM "
+            "e o negócio que o cliente trouxe, sem inventar segmento ou produto.",
+        )
     if any(
         authority.CAP_BY_KEY[k].product not in products
         and not (
@@ -1090,7 +1132,7 @@ def validate_and_compose(
         pending_action = "awaiting_plan_choice"
     elif action == "show_info_only_pricing":
         if len(products) != 1 or not products <= portfolio.INFORMATION_ONLY:
-            return _reject("pricing_scope", "Identifique o NFCore.")
+            return _reject("pricing_scope", "Identifique o produto informativo.")
         info_product = next(iter(products))
         expected = f"{portfolio.PREFIX}{info_product} | {portfolio.PRICE_QUESTION}"
         rows = [
