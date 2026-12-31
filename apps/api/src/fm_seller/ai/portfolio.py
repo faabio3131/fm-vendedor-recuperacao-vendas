@@ -11,16 +11,17 @@ from fm_seller.money import format_brl
 from fm_seller.recovery.optout import normalize
 
 PREFIX = "FMPORTFOLIO:"
-PRODUCTS = ("AtendeVendeIA", "Iron Fit Core", "NFCore", "Kordena")
+PRODUCTS = ("AtendeVendeIA", "Iron Fit Core", "NFCore", "Kordena", "NutriSnapIA")
 SELLABLE = frozenset(("AtendeVendeIA", "Iron Fit Core", "Kordena"))
 # Owner decision 10/12/2026: Kordena released for sale; NFCore remains informative.
-INFORMATION_ONLY = frozenset(("NFCore",))
+INFORMATION_ONLY = frozenset(("NFCore", "NutriSnapIA"))
 PRICE_QUESTION = "Planos e valores cadastrados"
 _ALIASES = {
     "AtendeVendeIA": ("atendevendeia", "atende vende ia"),
     "Iron Fit Core": ("iron fit", "ironfit"),
     "NFCore": ("nfcore", "nf core"),
     "Kordena": ("kordena",),
+    "NutriSnapIA": ("nutrisnapia", "nutri snap ia", "nutrisnap"),
 }
 
 
@@ -71,8 +72,8 @@ def enabled(items: Sequence[tuple[str, str]]) -> bool:
 def sale_blocked(product: str | None) -> str:
     if product in INFORMATION_ONLY:
         return (
-            f"O {product} ainda não está disponível para contratação. "
-            "Posso explicar suas funcionalidades, planos e valores cadastrados. "
+            f"O {product} ainda não está disponível para contratação por este canal. "
+            "Não vou inventar recursos, preço ou link sem cadastro aprovado. "
             "Se quiser falar com a equipe da FM, escreva atendimento humano."
         )
     # Never invent a link; answer with what exists and offer a way forward.
@@ -253,9 +254,12 @@ def portfolio_reply(
 ) -> str | None:
     if portfolio_question(question):
         return (
-            "A FM Tecnologia IA oferece quatro plataformas SaaS: "
-            "AtendeVendeIA para atendimento e vendas, Iron Fit Core para gestão de academias, "
-            "Kordena para gestão do setor alimentício e NFCore para inteligência fiscal. "
+            "A FM Tecnologia IA oferece cinco plataformas SaaS: "
+            "AtendeVendeIA, software de atendimento configurável para vários setores, "
+            "do primeiro contato até a cobrança e o recebimento confirmado pela fonte "
+            "autorizada; Iron Fit Core para gestão de academias; Kordena para gestão "
+            "do setor alimentício; NFCore para inteligência fiscal; e NutriSnapIA, "
+            "ainda sem contratação liberada por este canal. "
             "Qual dessas soluções você gostaria de conhecer?"
         )
     if product == "NFCore":
