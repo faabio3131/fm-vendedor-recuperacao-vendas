@@ -84,7 +84,7 @@ def test_human_request_still_hands_off(text: str) -> None:
     assert asks_for_human(text) is True
 
 
-def test_out_of_context_eyewear_invention_is_rejected() -> None:
+def test_regression_eyewear_invention_is_rejected() -> None:
     output = replace(
         DEFAULT,
         reply_text="Temos óculos e controlamos o estoque de armações da sua ótica.",
@@ -94,7 +94,7 @@ def test_out_of_context_eyewear_invention_is_rejected() -> None:
     assert result.violation_code == "out_of_context"
 
 
-def test_eyewear_disclaimer_and_optical_shop_segment_are_allowed() -> None:
+def test_regression_eyewear_disclaimer_and_optical_shop_allowed() -> None:
     assert not out_of_context_claim(
         "A FM não fabrica óculos; ela oferece soluções de atendimento para negócios.",
         ("Vocês fabricam óculos aí?",),
@@ -120,3 +120,58 @@ def test_compose_wires_whatsapp_kill_switch_preserving_default_on() -> None:
         "FM_INSTITUTIONAL_COGNITION_V2_WHATSAPP: "
         "${FM_INSTITUTIONAL_COGNITION_V2_WHATSAPP:-true}" in compose
     )
+
+
+def test_law_office_gets_pertinent_offer_not_generic_reply() -> None:
+    decision = authority.decide(
+        "Tenho um escritório de advocacia e perco clientes porque demoro a responder no WhatsApp",
+        [],
+    )
+    assert decision is not None
+    assert decision.segment == "legal"
+    assert "advocacia" in decision.text.lower() or "escritório" in decision.text.lower()
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Fabricamos blocos e vendemos o milheiro para você.",
+        "Temos pneus e controlamos o estoque da sua borracharia.",
+        "Oferecemos ração e entregamos para o seu pet shop.",
+    ],
+)
+def test_any_physical_product_claim_is_rejected_generically(claim: str) -> None:
+    assert out_of_context_claim(claim, ("Vocês fabricam isso aí? Quero comprar.",))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "A FM Tecnologia não fabrica blocos; fabrica software. Para sua loja, o "
+        "AtendeVendeIA conduz atendimento, venda e cobrança configurada.",
+        "Não vendemos pneus. Oferecemos soluções de atendimento para o seu negócio.",
+        "Temos o AtendeVendeIA, software de atendimento configurável para vários setores.",
+    ],
+)
+def test_out_of_scope_disclaimer_and_portfolio_claim_are_allowed(reply: str) -> None:
+    assert not out_of_context_claim(reply, ("Quero comprar um milheiro de bloco",))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Tenho uma floricultura e quero atender pedidos pelo WhatsApp",
+        "Trabalho com instalação de energia solar e perco orçamentos no WhatsApp",
+    ],
+)
+def test_never_cited_sector_is_mapped_to_attendance_journey(text: str) -> None:
+    # Principle: any sector maps to the configurable attendance journey;
+    # the model prompt carries this, deterministic layer must not handoff
+    # or refuse just because the sector was never listed.
+    from fm_seller.ai.fm_cognition import FM_SYSTEM_RULES
+
+    assert "qualquer setor" in FM_SYSTEM_RULES
+    assert "mesmo que nunca tenha sido citado" in FM_SYSTEM_RULES
+    decision = authority.decide(text, [])
+    if decision is not None:
+        assert not decision.handoff

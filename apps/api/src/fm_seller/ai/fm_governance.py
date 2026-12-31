@@ -932,16 +932,23 @@ def _recommended_lines(catalogue: str, reply: str, tiers: Sequence[str]) -> str:
     return "\n".join(lines) if lines else catalogue
 
 
-_OUT_OF_CONTEXT_TERMS = re.compile(
-    r"\b(?:oculos|otica|oticas|lentes|armacoes|grau dos oculos)\b"
+_OFFER_CLAIM = re.compile(
+    r"\b(?:fabricamos|vendemos|temos|oferecemos|produzimos|entregamos|"
+    r"controlamos|gerenciamos)\s+(?:o |a |os |as |um |uma |uns |umas )?(.{2,60})"
 )
-_OUT_OF_CONTEXT_CLAIM = re.compile(
-    r"\b(?:temos|oferecemos|vendemos|fabricamos|controla|controlamos|gerencia|"
-    r"gerenciamos|estoque de|modelos de|marcas de|sua|seu|suas|seus)\b[^.!?]{0,40}"
-    r"\b(?:oculos|otica|oticas|lentes|armacoes)\b"
+_CLAIM_NEGATION = re.compile(
+    r"\bnao (?:fabricamos|vendemos|temos|oferecemos|produzimos|entregamos|"
+    r"controlamos|gerenciamos)\b"
 )
-_OUT_OF_CONTEXT_NEGATION = re.compile(
-    r"\bnao (?:fabricamos|vendemos|temos|oferecemos|controlamos|gerenciamos)\b"
+# What FM actually offers, from the approved portfolio/knowledge vocabulary.
+# Anything claimed as an FM offer outside this vocabulary is invention,
+# whatever the item is; no list of forbidden example items.
+_ALLOWED_OFFER_TERMS = (
+    "software", "solucao", "solucoes", "automacao", "atendimento",
+    "atendevendeia", "iron fit", "kordena", "nfcore", "nutrisnapia",
+    "plataforma", "sistema", "chat", "whatsapp", "cobranca", "agendamento",
+    "venda", "vendas", "gestao", "checkout", "plano", "planos", "link",
+    "avaliacao", "consulta", "suporte", "equipe", "desenvolvimento",
 )
 
 
@@ -950,22 +957,26 @@ def out_of_context_claim(
     inbound_texts: Sequence[str],
     knowledge: Sequence[tuple[str, str]] = (),
 ) -> bool:
-    """Block invented out-of-portfolio verticals (e.g. eyewear) in model prose.
+    """Block claims that FM offers something outside its approved portfolio.
 
-    A term the customer brought, or that approved knowledge carries, is a
-    legitimate segment (an optical shop can buy attendance); only an
-    unprompted claim that FM offers/controls it is invention. Negated
-    disclaimers ("não fabricamos óculos") are the desired answer.
+    Generic principle, not an example list: a first-person offer claim
+    ("fabricamos/vendemos/temos/oferecemos X") is invention when X carries
+    none of the approved portfolio vocabulary and is not in approved
+    knowledge. Negated disclaimers ("não fabricamos blocos") are the desired
+    answer. The customer naming an item does not make it an FM offer.
     """
     norm = _phrase(text)
-    if not _OUT_OF_CONTEXT_TERMS.search(norm):
+    if _CLAIM_NEGATION.search(norm):
+        # Disclaimer present; still check any separate positive claim after it.
+        norm = _CLAIM_NEGATION.sub(" ", norm, count=1)
+    match = _OFFER_CLAIM.search(norm)
+    if not match:
         return False
-    if _OUT_OF_CONTEXT_NEGATION.search(norm):
+    claimed = match.group(1)
+    if any(term in claimed for term in _ALLOWED_OFFER_TERMS):
         return False
-    context = _phrase(" ".join([*inbound_texts, *(q + " " + a for q, a in knowledge)]))
-    if _OUT_OF_CONTEXT_TERMS.search(context):
-        return False
-    return bool(_OUT_OF_CONTEXT_CLAIM.search(norm))
+    knowledge_text = _phrase(" ".join(q + " " + a for q, a in knowledge))
+    return not any(word in knowledge_text for word in claimed.split() if len(word) > 3)
 
 
 def validate_and_compose(
@@ -1010,8 +1021,9 @@ def validate_and_compose(
     if out_of_context_claim(text, inbound_texts, knowledge):
         return _reject(
             "out_of_context",
-            "A FM não fabrica nem vende óculos. Responda só sobre as soluções FM "
-            "e o negócio que o cliente trouxe, sem inventar segmento ou produto.",
+            "A FM fabrica software e soluções de automação, não esse item. Recuse o "
+            "item em uma frase e apresente as soluções FM relevantes ao negócio "
+            "do cliente, sem inventar oferta fora do portfólio.",
         )
     if any(
         authority.CAP_BY_KEY[k].product not in products
