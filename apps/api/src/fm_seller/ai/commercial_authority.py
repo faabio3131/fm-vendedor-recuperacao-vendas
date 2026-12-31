@@ -16,11 +16,20 @@ from typing import Any
 from fm_seller.ai import portfolio
 from fm_seller.recovery.optout import normalize
 
-VERSION = "fm-commercial-2026-12-09.1"
+VERSION = "fm-commercial-2026-12-31.1"
 AV = "AtendeVendeIA"
 IRON = "Iron Fit Core"
 NF = "NFCore"
 KORDENA = "Kordena"
+NUTRI = "NutriSnapIA"
+# Owner definition 31/12/2026. Confirmed receipt still requires the authorized
+# payment source; the customer saying "paid" never confirms it.
+AV_IDENTITY = (
+    "O AtendeVendeIA é o software de atendimento da FM, configurável para vários "
+    "setores: ele faz o atendimento desde o início até a cobrança e, com o "
+    "pagamento integrado e configurado, até o recebimento confirmado pela fonte "
+    "autorizada."
+)
 
 # Pinned, reviewed evidence. No runtime access to another product or tenant.
 SOURCES = {
@@ -100,7 +109,7 @@ CAPABILITIES = (
             "secretaria virtual",
             "atendente virtual",
         ),
-        "atendimento inicial, respostas a dúvidas e qualificação de contatos pelo WhatsApp",
+        "atendimento configurável para vários setores desde o primeiro contato, com respostas a dúvidas e qualificação de contatos pelo WhatsApp",
         "com canal conectado e conhecimento configurado; não presta aconselhamento profissional",
         "av_live",
     ),
@@ -124,9 +133,9 @@ CAPABILITIES = (
         "av.selling",
         AV,
         State.AVAILABLE_CONDITIONAL,
-        ("venda", "vendas", "vender", "ofertas", "link de compra", "conversao"),
-        "apresentação de ofertas e envio de links de compra já cadastrados",
-        "não confirma pagamento nem cria checkout sem a integração correspondente",
+        ("venda", "vendas", "vender", "ofertas", "link de compra", "conversao", "cobranca", "cobrar"),
+        "apresentação de ofertas, cobrança e envio de links de compra ou checkout já cadastrados",
+        "recebimento só é confirmado pela fonte autorizada, com a integração correspondente configurada; nunca pela afirmação do cliente",
         "av_live",
     ),
     Capability(
@@ -216,8 +225,8 @@ CAPABILITIES = (
             "controle financeiro",
             "registro da venda",
         ),
-        "gestão comercial e financeira horizontal com vendas e pagamentos",
-        "fechamento de caixa específico e integração financeira real exigem validação",
+        "gestão comercial e financeira horizontal com vendas, cobranças, pagamentos e recebimentos confirmados pela fonte autorizada",
+        "fechamento de caixa específico e integração financeira real exigem validação; sem integração, não há confirmação automática de recebimento",
         "av_core",
     ),
     Capability(
@@ -494,7 +503,7 @@ SEGMENTS = (
     Segment(
         "retail",
         "comércio",
-        ("loja", "varejo", "comercio", "ecommerce", "e commerce", "boutique"),
+        ("loja", "varejo", "comercio", "ecommerce", "e commerce", "boutique", "otica", "oticas", "loja de oculos"),
         "Você quer atender clientes, vender pelo WhatsApp ou organizar a operação da loja?",
     ),
     Segment(
@@ -1169,19 +1178,22 @@ def decide(
             else "Qual necessidade do seu negócio você quer resolver primeiro?"
         )
         return Decision(
-            "A FM oferece AtendeVendeIA para atendimento e vendas em diferentes setores; "
-            "Iron Fit Core para academias; Kordena para alimentação; e NFCore para a área "
-            "fiscal. A aderência depende da necessidade e da versão liberada. "
+            AV_IDENTITY + " A FM também oferece Iron Fit Core para academias; "
+            "Kordena para alimentação; NFCore para a área fiscal; e NutriSnapIA, ainda "
+            "sem contratação liberada por este canal. A aderência depende da "
+            "necessidade e da versão liberada. "
             "Também avaliamos projetos personalizados com nossa equipe. " + follow_up,
             "portfolio",
             key,
         )
 
-    if _has(text, ("muito caro", "achei caro", "esta caro", "ficou caro", "nao tenho certeza")):
+    if _has(text, ("muito caro", "achei caro", "esta caro", "ficou caro", "caro demais", "preco alto", "valor alto", "fora do orcamento", "nao cabe no orcamento", "nao tenho certeza")):
         return Decision(
-            "Entendo. Vale avaliar se a solução resolve uma necessidade real do seu negócio "
-            "antes de contratar. Qual ponto mais pesa para você: o investimento ou a "
-            "aderência ao seu atendimento?",
+            "Entendo. Antes de decidir só pelo preço, vale comparar com o custo de "
+            "perder atendimento ou venda por demora: o AtendeVendeIA conduz do "
+            "primeiro contato até a cobrança configurada. Posso mostrar um plano "
+            "menor cadastrado, sem desconto inventado. O que pesa mais para você: "
+            "o investimento ou a dúvida se ele encaixa na sua rotina?",
             "objection",
             key,
         )
@@ -1256,6 +1268,23 @@ def decide(
             key,
         )
     explicit = next(iter(products)) if products else None
+    if explicit == NUTRI:
+        return Decision(
+            "O NutriSnapIA faz parte do portfólio da FM, mas a contratação por este "
+            "canal ainda não está liberada, então não vou inventar recursos, preço "
+            "ou link dele. Se quiser, explico o AtendeVendeIA ou você pode escrever "
+            "atendimento humano.",
+            "portfolio",
+            key,
+        )
+    if explicit == AV and _has(text, ("o que e", "o que faz", "para que serve")):
+        return Decision(
+            AV_IDENTITY + " Qual parte do seu atendimento você quer melhorar?",
+            "product_overview",
+            key,
+            ("av.attendance", "av.selling", "av.finance"),
+            active=("av.attendance", "av.selling", "av.finance"),
+        )
     if explicit == NF and _has(text, ("o que e", "o que faz", "fale sobre", "quero conhecer")):
         return None  # Preserve the previously approved NFCore institutional introduction.
     if explicit == AV and _has(
@@ -1457,8 +1486,9 @@ def _render_fit(
                         "Na oficina, ela pode explicar serviços cadastrados e receber "
                         "pedidos de revisão, sem substituir a ordem de serviço."
                         if _has(_phrase(customer_text), ("oficina", "revisao", "revisoes"))
-                        else "No lava-rápido, ela pode explicar serviços e receber pedidos "
-                        "de atendimento; isso não equivale ao controle de veículos ou caixa."
+                        else "No lava-rápido, ela conduz atendimento, agendamento e "
+                        "cobrança configurada; não controla entrada, placa, vistoria, "
+                        "ordem de serviço nem fechamento de caixa específico sem validação."
                     ),
                     "beauty": (
                         "Na barbearia, ela pode explicar os cortes cadastrados e receber "
@@ -1503,6 +1533,12 @@ def _render_fit(
         if key == "legal" and any(c.key == "av.attendance" for c in matches):
             parts.append(
                 "Não temos aderência confirmada para controlar prazos de processos jurídicos."
+            )
+        elif key == "vehicle":
+            parts.append(
+                "No lava-rápido, o limite é este: entrada, placa, vistoria, ordem de "
+                "serviço e fechamento de caixa específico não estão confirmados; a "
+                "parte coberta é atendimento, agendamento e cobrança configurada."
             )
         else:
             parts.append(f"Já {facts} ainda não têm aderência confirmada.")
