@@ -175,3 +175,17 @@ def test_never_cited_sector_is_mapped_to_attendance_journey(text: str) -> None:
     decision = authority.decide(text, [])
     if decision is not None:
         assert not decision.handoff
+
+
+def test_natural_conversation_mechanics_are_principles_not_script() -> None:
+    from fm_seller.ai.fm_cognition import FM_SYSTEM_RULES
+
+    for principle in (
+        "entenda a intenção e o contexto",
+        "mapeie isso para o conhecimento",
+        "boa atendente humana",
+        "próximo passo concreto",
+        "fora do escopo da FM, reconheça sem travar",
+        "sem menu nem formulário",
+    ):
+        assert principle in FM_SYSTEM_RULES
