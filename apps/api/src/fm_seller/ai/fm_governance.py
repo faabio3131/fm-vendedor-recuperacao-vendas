@@ -221,7 +221,7 @@ _HANDOFF_REFUSAL = re.compile(
 _HUMAN_REAFFIRMATION = re.compile(
     r"\b(?:quero|preciso|desejo|prefiro|gostaria de) "
     r"(?:(?:falar|conversar) com )?(?:(?:um|uma|o|a) )?"
-    r"(?:atendente|human[oa]|pessoa(?: real)?)\b"
+    r"(?:atendente(?! virtual| de ia| automatico| automatizada)|human[oa]|pessoa(?: real)?)\b"
 )
 _LINK_OBJECT = r"(?:[ ,:]+(?:agora|ja|logo|em seguida))*[ ,:]+(?:o |um )?link\b"
 _UNEXECUTED_LINK = re.compile(
@@ -280,7 +280,7 @@ def parse_fm_output(payload: Mapping[str, Any]) -> FmModelOutput | None:
     if not isinstance(payload["topic_switched"], bool):
         return None
     for key, allowed, maximum in (
-        ("products_in_focus", portfolio.PRODUCTS, 4),
+        ("products_in_focus", portfolio.PRODUCTS, 5),
         ("capability_ids", authority.CAP_BY_KEY, 27),
     ):
         values = payload[key]
@@ -932,6 +932,76 @@ def _recommended_lines(catalogue: str, reply: str, tiers: Sequence[str]) -> str:
     return "\n".join(lines) if lines else catalogue
 
 
+_OFFER_CLAIM = re.compile(
+    r"\b(?:fabricamos|vendemos|temos|oferecemos|produzimos|entregamos|"
+    r"controlamos|gerenciamos)\s+(?:o |a |os |as |um |uma |uns |umas )?(.{2,60})"
+)
+_CLAIM_NEGATION = re.compile(
+    r"\bnao (?:fabricamos|vendemos|temos|oferecemos|produzimos|entregamos|"
+    r"controlamos|gerenciamos)\b"
+)
+# What FM actually offers, from the approved portfolio/knowledge vocabulary.
+# Anything claimed as an FM offer outside this vocabulary is invention,
+# whatever the item is; no list of forbidden example items.
+_ALLOWED_OFFER_TERMS = (
+    "software",
+    "solucao",
+    "solucoes",
+    "automacao",
+    "atendimento",
+    "atendevendeia",
+    "iron fit",
+    "kordena",
+    "nfcore",
+    "nutrisnapia",
+    "plataforma",
+    "sistema",
+    "chat",
+    "whatsapp",
+    "cobranca",
+    "agendamento",
+    "venda",
+    "vendas",
+    "gestao",
+    "checkout",
+    "plano",
+    "planos",
+    "link",
+    "avaliacao",
+    "consulta",
+    "suporte",
+    "equipe",
+    "desenvolvimento",
+)
+
+
+def out_of_context_claim(
+    text: str,
+    inbound_texts: Sequence[str],
+    knowledge: Sequence[tuple[str, str]] = (),
+) -> bool:
+    """Block claims that FM offers something outside its approved portfolio.
+
+    Generic principle, not an example list: a first-person offer claim
+    ("fabricamos/vendemos/temos/oferecemos X") is invention when X carries
+    none of the approved portfolio vocabulary and is not in approved
+    knowledge. Negated disclaimers ("não fabricamos blocos") are the desired
+    answer. The customer naming an item does not make it an FM offer.
+    """
+    norm = _phrase(text)
+    if _CLAIM_NEGATION.search(norm):
+        # Disclaimer present; still check any separate positive claim after it.
+        norm = _CLAIM_NEGATION.sub(" ", norm, count=1)
+    match = _OFFER_CLAIM.search(norm)
+    if not match:
+        return False
+    claimed = match.group(1)
+    if any(term in claimed for term in _ALLOWED_OFFER_TERMS):
+        return False
+    knowledge_text = _phrase(" ".join(q + " " + a for q, a in knowledge))
+    return not any(word in knowledge_text for word in claimed.split() if len(word) > 3)
+
+
 def validate_and_compose(
     output: FmModelOutput,
     *,
@@ -971,6 +1041,13 @@ def validate_and_compose(
     )
     if violation := _prose_violation(checked):
         return _reject(violation, "Use apenas fatos autorizados; valores e links vêm do backend.")
+    if out_of_context_claim(text, inbound_texts, knowledge):
+        return _reject(
+            "out_of_context",
+            "A FM fabrica software e soluções de automação, não esse item. Recuse o "
+            "item em uma frase e apresente as soluções FM relevantes ao negócio "
+            "do cliente, sem inventar oferta fora do portfólio.",
+        )
     if any(
         authority.CAP_BY_KEY[k].product not in products
         and not (
@@ -1090,7 +1167,7 @@ def validate_and_compose(
         pending_action = "awaiting_plan_choice"
     elif action == "show_info_only_pricing":
         if len(products) != 1 or not products <= portfolio.INFORMATION_ONLY:
-            return _reject("pricing_scope", "Identifique o NFCore.")
+            return _reject("pricing_scope", "Identifique o produto informativo.")
         info_product = next(iter(products))
         expected = f"{portfolio.PREFIX}{info_product} | {portfolio.PRICE_QUESTION}"
         rows = [
