@@ -1797,7 +1797,11 @@ def out_of_scope_request(question: str) -> bool:
             obj
             and not obj.startswith(("o que", "que ", "algum", "alguma"))
             and not _has(obj, _SOLUTION_VOCAB)
-            and not re.search(r"\bpara (?:meu|minha|o|a) \w+", obj)
+            and not re.search(
+                r"\bpara (?:meu|minha) (?:negocio|empresa|loja|escritorio|clinica|"
+                r"oficina|salao|escola|restaurante|academia)\b",
+                obj,
+            )
         ):
             return True
         if verb in ("consertam", "reparam", "arrumam") and obj:
