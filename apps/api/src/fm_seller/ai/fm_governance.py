@@ -1147,7 +1147,15 @@ def validate_and_compose(
     reason: str | None = None
     audit_event: str | None = None
     if action in ("list_av_plans", "show_av_plan_detail"):
-        if products != {"AtendeVendeIA"} or verified is None:
+        # An information-only product (e.g. NFCore cited for the fiscal side
+        # of a B2B business) may share the focus with the AV catalogue; the
+        # information-only checkout guard above still applies to the whole
+        # reply. Any other sellable product in focus keeps failing closed.
+        if (
+            "AtendeVendeIA" not in products
+            or not products - {"AtendeVendeIA"} <= portfolio.INFORMATION_ONLY
+            or verified is None
+        ):
             return _reject("av_catalog_unverified", "Não informe condições não reconciliadas.")
         if action == "list_av_plans":
             append = "\n".join(

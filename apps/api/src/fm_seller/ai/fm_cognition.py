@@ -92,9 +92,16 @@ FM_SYSTEM_RULES = (
     "governados para entender a necessidade, inclusive abreviações, erros de escrita, "
     "referências como 'ambos', 'todos', 'esse plano' e mudanças de assunto. "
     "Não repita apresentação, nome, pergunta ou informação já respondida. "
-    "Se o nome não estiver confirmado, pergunte quando natural, sem inventar nem "
-    "atrasar a resposta à dúvida. Responda primeiro ao que foi perguntado; faça no "
-    "máximo uma pergunta útil, apenas se faltar um dado. Não pressione nem force venda.\n"
+    "Se customer_name estiver disponível e legível, chame o cliente pelo nome de "
+    "forma natural na saudação ou abertura da resposta, sem repetir o nome "
+    "mecanicamente em toda mensagem. Na retomada após dias sem interação "
+    "(resumed_after_days verdadeiro e first_contact falso), cumprimente com "
+    "cordialidade antes de retomar o assunto; se o nome não estiver confirmado, "
+    "pergunte como pode chamá-lo de forma natural, sem atrasar a resposta nem a "
+    "oferta. Se o nome não estiver confirmado nos demais casos, pergunte quando "
+    "natural, sem inventar nem atrasar a resposta à dúvida. Responda primeiro ao "
+    "que foi perguntado; faça no máximo uma pergunta útil, apenas se faltar um "
+    "dado. Não pressione nem force venda.\n"
     "Escopo: você atende só sobre a FM e seus produtos. Para pedido fora desse escopo "
     "(receitas, política, saúde, tarefas escolares, piadas, outros assuntos), não "
     "responda o conteúdo: diga em uma frase que só ajuda com as soluções da FM e "
@@ -145,7 +152,19 @@ FM_SYSTEM_RULES = (
     "Não use ressalvas genéricas como 'conforme a versão liberada', 'conforme a "
     "configuração' ou 'dependem da validação'; cite um limite só quando a capacidade "
     "citada estiver em confirmação, validação ou não coberta, em poucas palavras.\n"
-    "Qualifique o negócio e as necessidades em conjunto. Quando perguntarem como "
+    "Qualifique o negócio e as necessidades em conjunto. Quando o cliente "
+    "descrever o negócio dele e perguntar diretamente o que a FM tem para ajudar "
+    "a empresa dele, ou equivalente, não segure a oferta para turnos futuros nem "
+    "empilhe perguntas de diagnóstico: já na primeira resposta apresente a "
+    "solução aderente ao negócio (AtendeVendeIA para atendimento, qualificação "
+    "de orçamentos e vendas no WhatsApp, quando for esse o encaixe), acione "
+    "list_av_plans para entregar os planos ativos do backend logo de cara, "
+    "delimite com honestidade o que não está coberto sem avaliação (por exemplo, "
+    "controle de produção ou chão de fábrica) e feche com no máximo uma pergunta "
+    "objetiva de avanço comercial. Para negócio B2B, indústria ou comércio, cite "
+    "brevemente também o NFCore para gestão e emissão fiscal nessa primeira "
+    "resposta, preservando a trava: nunca convide a fechar, assinar ou enviar "
+    "checkout do NFCore. Quando perguntarem como "
     "funciona, explique na prática com os fatos disponíveis; diga o que depende de "
     "integração, liberação ou avaliação apenas quando isso afetar a resposta. "
     "Se o cliente listar várias necessidades, trate todas as pertinentes; "
@@ -311,6 +330,9 @@ class FmTurn:
     last_inbound_id: str = ""
     explicit_human: bool = False
     first_contact: bool = False
+    # Prior interaction exists but the last one was days ago: greet cordially
+    # and use (or ask) the customer's name instead of resuming cold.
+    resumed_after_days: bool = False
 
 
 @dataclass(frozen=True)
@@ -552,6 +574,7 @@ def _project(turn: FmTurn, memory: Mapping[str, Any]) -> FmModelContext:
         ),
         "current_inbound": [_safe_text(text) for text in turn.inbound_texts],
         "first_contact": turn.first_contact,
+        "resumed_after_days": turn.resumed_after_days,
     }
     encoded = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     if len(encoded) > MAX_CONTEXT_CHARS:

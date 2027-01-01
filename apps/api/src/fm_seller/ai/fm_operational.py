@@ -431,6 +431,20 @@ def handle_fm_turn(
         ).fetchone()
         is None
     )
+    # Resuming after days of silence is not a cold continuation: the cognition
+    # greets cordially and uses (or asks) the customer's name. Two days keeps
+    # same-day/next-day follow-ups from re-greeting mechanically.
+    last_prior = conn.execute(
+        "SELECT max(created_at) AS last_at FROM messages "
+        "WHERE tenant_id=%s AND conversation_id=%s AND NOT(id=ANY(%s))",
+        (tenant_id, conv_id, ids),
+    ).fetchone()
+    resumed_after_days = bool(
+        not first_contact
+        and last_prior is not None
+        and last_prior["last_at"] is not None
+        and last_prior["last_at"] <= now - timedelta(days=2)
+    )
     # 20/12/2026: greetings and identity questions go to the AI too. The
     # first-contact introduction is still added after a governed reply.
     turn = FmTurn(
@@ -448,6 +462,7 @@ def handle_fm_turn(
         last_inbound_id=str(ids[-1]),
         explicit_human=explicit_human,
         first_contact=first_contact,
+        resumed_after_days=resumed_after_days,
     )
     # 20/12/2026: no scripted shortcut answers before the AI (AV price, Iron
     # Fit tier, beauty sector, registered FAQ). Those facts reach the AI in its
