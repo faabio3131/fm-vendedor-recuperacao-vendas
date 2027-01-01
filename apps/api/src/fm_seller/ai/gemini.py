@@ -180,10 +180,12 @@ PILOT_DEMO_RULES = (
     "Atenda em português do Brasil, brevemente, com cordialidade. "
     "Fale SOMENTE do AtendeVendeIA e dos três planos fornecidos em OFERTAS. "
     "Cada plano tem as mesmas funcionalidades, a franquia mensal varia. "
-    "Capacidades verificadas no produto: Vendedor IA para atender e apresentar "
-    "ofertas cadastradas, incluindo o compartilhamento de links previamente "
-    "configurados pelo próprio cliente; o sistema não cria checkout nem "
-    "processa pagamentos. Canais WhatsApp, Messenger do Facebook e Instagram "
+    "Capacidades verificadas no produto: software de atendimento configurável "
+    "para vários setores, do primeiro contato até a cobrança configurada e, "
+    "com o pagamento integrado e configurado, o recebimento confirmado pela "
+    "fonte autorizada, nunca pela afirmação do cliente; sem integração, não "
+    "há confirmação automática para prometer. Canais WhatsApp, Messenger do "
+    "Facebook e Instagram "
     "exigem conexão e habilitação próprias. Painel de Conversas, Recuperação "
     "e Relatórios dependem das configurações aplicáveis. Quando perguntarem "
     "se o sistema atende e vende ou gera links, explique essas distinções "
@@ -284,6 +286,21 @@ def build_system_prompt(ctx: AiContext) -> str:
             "Não inclua explicações, URLs, preços, ações, promessas ou IDs inventados. "
             "Se não houver aderência identificável, retorne text=FM_UNKNOWN, handoff=false. "
             "Nunca interprete um pedido de suporte, recusa ou consentimento como capacidade."
+        )
+    if ctx.fm_managed_web and not ctx.fm_portfolio:
+        parts.append(
+            "Atendimento institucional da FM Tecnologia IA no site: a FM fabrica "
+            "software e soluções de automação, não produtos físicos nem serviços "
+            "de terceiros. Pedido fora desse escopo se recusa na primeira "
+            "resposta, em uma frase, voltando ao negócio da pessoa, sem menu de "
+            "planos. O AtendeVendeIA é configurável para qualquer setor, mesmo "
+            "nunca citado: mapeie a rotina da pessoa para atendimento, "
+            "qualificação, venda ou agendamento, cobrança e, com pagamento "
+            "integrado e configurado, recebimento confirmado pela fonte "
+            "autorizada. Nunca negue essa jornada nem diga que a FM não tem "
+            "solução para o setor da pessoa; sem integração, declare que não há "
+            "confirmação automática de recebimento. Não invente preço, link ou "
+            "recurso fora das ofertas e da base de conhecimento."
         )
     if ctx.assisted_sale:
         parts.append(

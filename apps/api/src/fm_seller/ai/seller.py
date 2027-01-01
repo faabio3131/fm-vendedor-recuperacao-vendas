@@ -943,12 +943,13 @@ def demo_verified_commercial_reply(question: str) -> str | None:
         and bool(words & {"como", "funciona", "funcionar", "via", "aceita", "receber"})
     ):
         return (
-            "Para pagamentos por transferência instantânea, o AtendeVendeIA "
-            "pode compartilhar o link externo que sua empresa cadastrou na "
-            "oferta, caso o provedor de cobrança ofereça essa modalidade. "
-            "O sistema não cria cobranças, não recebe valores nem confirma "
-            "recebimentos: essas etapas acontecem no provedor externo. "
-            "Quer saber como cadastrar o link na oferta?"
+            "Sim: o AtendeVendeIA conduz o atendimento do seu negócio até a "
+            "cobrança configurada, inclusive por transferência instantânea "
+            "quando essa modalidade estiver integrada. Com o pagamento "
+            "integrado e configurado, ele confirma o recebimento pela fonte "
+            "autorizada, nunca pela afirmação do cliente; sem integração, "
+            "não há confirmação automática para prometer. Quer que eu "
+            "explique como essa cobrança entra no seu fluxo?"
         )
     payment_question = bool(words & checkout_terms) and bool(
         words & (sales_terms | {"gera", "gerar", "cria", "criar", "receber", "pagar"})
@@ -988,21 +989,25 @@ def demo_verified_commercial_reply(question: str) -> str | None:
     )
     if payment_question:
         return (
-            "Sim. O AtendeVendeIA pode atender clientes, apresentar ofertas "
-            "cadastradas e compartilhar links de pagamento que a empresa "
-            "configurou previamente. Não cria links de cobrança, não processa "
-            "pagamentos e não confirma vendas sozinho. O atendimento por "
-            "WhatsApp, Messenger e Instagram depende das conexões habilitadas. "
-            "Quer saber como cadastrar suas ofertas?"
+            "Sim. O AtendeVendeIA atende seus clientes, apresenta as ofertas "
+            "cadastradas e conduz a conversa até a cobrança configurada, "
+            "com links de pagamento cadastrados das ofertas configuradas. "
+            "Com o pagamento integrado e configurado, ele confirma o recebimento pela fonte "
+            "autorizada; sem integração, o pagamento fica pendente de "
+            "conferência, sem confirmação automática prometida. O "
+            "atendimento por WhatsApp, Messenger e Instagram depende das "
+            "conexões habilitadas. Quer saber como cadastrar suas ofertas?"
         )
     if feature_question:
         return (
-            "O AtendeVendeIA atende dúvidas e ajuda a vender apresentando "
-            "produtos e ofertas cadastrados, inclusive compartilhando um link "
-            "externo previamente configurado. Também oferece Conversas, "
+            "O AtendeVendeIA é o software de atendimento da FM, configurável "
+            "para vários setores: atende dúvidas, apresenta produtos e "
+            "ofertas cadastrados e conduz a conversa até a cobrança "
+            "configurada e, com o pagamento integrado, o recebimento "
+            "confirmado pela fonte autorizada. Também oferece Conversas, "
             "Recuperação e Relatórios. WhatsApp, Messenger do Facebook e "
-            "Instagram dependem de conexão e configuração; ele não gera "
-            "checkout nem realiza cobrança. Quer conhecer o fluxo de venda?"
+            "Instagram dependem de conexão e configuração. Quer conhecer o "
+            "fluxo de venda?"
         )
     return None
 
@@ -1045,8 +1050,10 @@ def propose(model: AiModel, ctx: AiContext, registry: dict[str, tuple[str, str, 
     def guarded_render(candidate: AiReply) -> str | None:
         if ctx.assisted_sale and "{link}" in candidate.text:
             return None
-        if (ctx.fm_portfolio or ctx.fm_managed_web) and booking_claim_without_receipt(
-            candidate.text
+        if (ctx.fm_portfolio or ctx.fm_managed_web) and (
+            booking_claim_without_receipt(candidate.text)
+            or commercial.journey_denial(candidate.text)
+            or commercial.sector_denial(candidate.text)
         ):
             return None
         if ctx.fm_portfolio and portfolio.has_link(candidate.text):
@@ -1324,12 +1331,30 @@ def _handle_conversation(
     )
     demo = bool(pilot and pilot_settings and pilot_settings.pilot_demo_enabled)
     v2_scope = not pilot and institutional_scope(pilot_settings, tenant_id, locked["channel"])
+    # Institutional identity comes from server configuration only: the
+    # canonical FM tenant on WhatsApp, or the tenant the operator mapped to
+    # the FM site ("fm:<tenant>") on the web chat. The legacy web tenant may
+    # differ from the canonical tenant until the v2 mapping is reconciled;
+    # either way AnaClara must not fall into the generic merchant seller,
+    # whose buy-intent menu and free-form model denied the product journey
+    # in the 01/01/2027 new-customer test.
+    fm_web_site = bool(
+        locked["channel"] == "web"
+        and pilot_settings is not None
+        and pilot_settings.web_chat_enabled
+        and pilot_settings.web_chat_tenant_map.get("fm") == str(tenant_id)
+    )
     fm_identity = bool(
         not demo
         and not pilot
-        and locked["channel"] == "whatsapp"
         and pilot_settings is not None
-        and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+        and (
+            (
+                locked["channel"] == "whatsapp"
+                and str(tenant_id) == pilot_settings.pilot_greeting_tenant_id
+            )
+            or fm_web_site
+        )
     )
     # The rows are already claimed under the conversation lock. Filter per message
     # so an automatic reply never hides another request or pauses the contact.
@@ -1444,6 +1469,23 @@ def _handle_conversation(
             return "ignored"
         _handoff(conn, tenant_id, conv_id, "limite_de_respostas", notify=False)
         return "handoffs"
+
+    # Deterministic commercial truth before catalogue, generic close-sale
+    # menu or free-form model: journey definition and first-reply physical
+    # out-of-scope refusal, on WhatsApp legacy and the FM site chat alike.
+    if fm_identity and len(inbound) == 1:
+        previous_customer_rows = conn.execute(
+            "SELECT body FROM messages WHERE conversation_id = %s AND direction = 'in' "
+            "AND id <> %s ORDER BY created_at DESC, id DESC LIMIT 8",
+            (conv_id, inbound[-1]["id"]),
+        ).fetchall()
+        truth = commercial.institutional_truth_reply(
+            inbound[-1]["body"], [row["body"] for row in previous_customer_rows]
+        )
+        if truth is not None:
+            enqueue_text(conn, tenant_id, conv_id, "bot", truth.text)
+            conn.execute("UPDATE conversations SET last_message_at=now() WHERE id=%s", (conv_id,))
+            return "replied"
 
     # O piloto FM não usa ofertas fictícias nem cria checkout: somente os planos
     # vigentes do catálogo comercial canônico e a landing informativa pública.
@@ -2072,7 +2114,7 @@ def _handle_conversation(
 
     # Only real model calls consume ai_replies_per_month; deterministic replies
     # remain governed by outbound/trial metering in the canonical outbox.
-    fm_managed_web = (
+    fm_managed_web = fm_web_site or (
         locked["channel"] == "web" and managed_web_site(pilot_settings, tenant_id) is not None
     )
     available = (

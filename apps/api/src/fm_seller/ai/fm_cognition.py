@@ -271,6 +271,19 @@ _RETRY_HINTS = {
         "ou esclareça apenas a opção que ainda está ambígua."
     ),
     "name_unverified": "Não atribua nome ao cliente sem evidência confirmada.",
+    "journey_denial": (
+        "Não negue cobrança nem confirmação: conduza até a cobrança e, com "
+        "pagamento integrado e configurado, o recebimento confirmado pela "
+        "fonte autorizada; sem integração, declare esse limite."
+    ),
+    "sector_denial": (
+        "Mapeie o negócio da pessoa para o AtendeVendeIA configurável ou a "
+        "vertical FM pertinente; não diga que a FM não tem solução para ele."
+    ),
+    "out_of_scope_refusal": (
+        "Recuse o item em uma frase, diga que a FM fabrica software e volte "
+        "ao negócio da pessoa, sem menu de planos."
+    ),
 }
 _DEFAULT_RETRY = "Reformule com fatos governados, ação permitida e uma resposta natural."
 
@@ -777,6 +790,28 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     if not turn.inbound_texts or not any(text.strip() for text in turn.inbound_texts):
         raise ValueError("current inbound required")
     memory = _bound_memory(turn)
+    # Narrow commercial truth is deterministic on both tracks: the journey
+    # definition and the first-reply out-of-scope refusal never depend on a
+    # model proposal. The same governance still validates the composed text.
+    if not turn.explicit_human and len(turn.inbound_texts) == 1:
+        history = tuple(body for who, body in turn.history if who == "customer")
+        truth = authority.institutional_truth_reply(turn.inbound_texts[0], history)
+        if truth is not None:
+            governed = _govern(
+                turn,
+                memory,
+                FmModelOutput(
+                    truth.text,
+                    "institutional_fm" if truth.kind == "out_of_scope" else "product_explanation",
+                    ("AtendeVendeIA",),
+                    truth.capabilities,
+                    "none",
+                    False,
+                    detected_segment=truth.segment,
+                ),
+            )
+            if governed.ok:
+                return FmCognitionResult(governed, 0, 0, 0, False)
     attempts = tokens_in = tokens_out = 0
     violations: list[str] = []
     rejected_booking = False

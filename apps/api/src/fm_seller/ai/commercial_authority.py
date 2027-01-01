@@ -666,7 +666,35 @@ def _qualify(segment: Segment, question_text: str = "") -> Decision:
     )
     if segment.key == "beauty":
         question = beauty_opening(question_text)
-    return Decision(question, "qualify_segment", segment.key, options=SEGMENT_OPTIONS[segment.key])
+        return Decision(
+            question, "qualify_segment", segment.key, options=SEGMENT_OPTIONS[segment.key]
+        )
+    # Name the FM solution for the person's business before qualifying: a
+    # sector without a dedicated vertical still maps to the configurable
+    # attendance journey, never to "we have nothing for you".
+    if segment.vertical == AV:
+        intro = (
+            "Para esse tipo de negócio, a solução da FM é o AtendeVendeIA: "
+            "atendimento configurável do primeiro contato até a cobrança e, "
+            "com o pagamento integrado e configurado, o recebimento confirmado "
+            "pela fonte autorizada. "
+        )
+    elif segment.vertical == IRON:
+        intro = (
+            "Para esse tipo de negócio, a solução da FM é o Iron Fit Core, "
+            "de gestão para academias e negócios fitness. "
+        )
+    else:
+        intro = (
+            "Para esse tipo de negócio, a solução da FM é o Kordena, "
+            "de gestão para o setor alimentício. "
+        )
+    return Decision(
+        intro + question,
+        "qualify_segment",
+        segment.key,
+        options=SEGMENT_OPTIONS[segment.key],
+    )
 
 
 def beauty_opening(text: str) -> str:
@@ -1062,7 +1090,7 @@ def decide(
     if prior_bot_delivered and not options and segment:
         if segment.key == "legal" and previous_bot == LEGACY_LEGAL_QUESTION:
             options = LEGACY_LEGAL_OPTIONS
-        elif previous_bot == segment.question:
+        elif previous_bot.endswith(segment.question):
             options = SEGMENT_OPTIONS[segment.key] if segment.key != "education" else ()
         elif any(previous_bot.endswith(tail) for tail in LEGACY_PRIORITY) or (
             previous_bot == "Estou aqui para ajudar. Pode me dizer um pouco mais sobre sua dúvida?"
@@ -1682,6 +1710,367 @@ def semantic_decision(
     if any(c.product not in allowed for c in matches):
         return None
     return _render_fit(matches, segment, product)
+
+
+@dataclass(frozen=True)
+class TruthReply:
+    """Deterministic commercial truth for narrow, high-risk intents.
+
+    Used by both institutional tracks (WhatsApp v2 and the FM site chat) so a
+    model proposal can never deny the product definition or answer a physical
+    out-of-scope request with a plan menu. It carries no price, link or
+    checkout consent.
+    """
+
+    text: str
+    kind: str
+    segment: str | None = None
+    capabilities: tuple[str, ...] = ()
+
+
+# Vocabulary that makes a request about FM software/solutions, not about a
+# physical item or a third-party service. Generic principle: the object of
+# the request is checked against what FM makes, never against a list of
+# forbidden example items.
+_SOLUTION_VOCAB = (
+    "software",
+    "sistema",
+    "solucao",
+    "solucoes",
+    "automacao",
+    "atendimento",
+    "atendente",
+    "plataforma",
+    "site",
+    "aplicativo",
+    "app",
+    "whatsapp",
+    "chat",
+    "plano",
+    "planos",
+    "licenca",
+    "assinatura",
+    "atendevendeia",
+    "iron fit",
+    "kordena",
+    "nfcore",
+    "nutrisnapia",
+    "alguma coisa",
+    "algo para",
+    "produto da fm",
+    "produtos da fm",
+    "servico de atendimento",
+    "para meu negocio",
+    "para minha empresa",
+    "para minha loja",
+    "pro meu negocio",
+    "pra minha empresa",
+    "pra minha loja",
+    "para mim",
+    "pra mim",
+)
+_OUT_OF_SCOPE_VERB = re.compile(
+    r"\bvoces (fabricam|vendem|produzem|consertam|reparam|arrumam|entregam|fazem|tem)\b"
+    r"(.{0,80})"
+)
+_BUY_PHYSICAL = re.compile(r"\bquero comprar\b(.{0,80})")
+_PHYSICAL_CUE = re.compile(
+    r"\b(milheiro|com entrega|entrega|frete|quilo|kg|litros?|metros?|pecas?|"
+    r"unidades?|caixas?|sacos?|fardos?)\b"
+)
+
+
+def out_of_scope_request(question: str) -> bool:
+    """True when the person asks FM for a physical item or third-party service.
+
+    The verb plus an object outside the FM solution vocabulary decides; the
+    customer naming their own business ("para minha oficina") is a sector to
+    map, not an out-of-scope item.
+    """
+    text = _phrase(question)
+    if not text or portfolio.mentioned(question):
+        return False
+    match = _OUT_OF_SCOPE_VERB.search(text)
+    if match:
+        verb, obj = match.group(1), match.group(2).strip(" ?!.,")
+        # Only the immediate object decides: a later business mention
+        # ("consertam carro? tenho uma oficina e perco cliente no WhatsApp")
+        # is the sector to map, not evidence FM sells the item.
+        head = " ".join(obj.split()[:5])
+        if (
+            obj
+            and not obj.startswith(("o que", "que ", "algum", "alguma"))
+            and not _has(head, _SOLUTION_VOCAB)
+            and not re.search(
+                r"\bpara (?:meu|minha) (?:negocio|empresa|loja|escritorio|clinica|"
+                r"oficina|salao|escola|restaurante|academia)\b",
+                head,
+            )
+        ):
+            return True
+        if verb in ("consertam", "reparam", "arrumam") and obj:
+            return not _has(head, _SOLUTION_VOCAB)
+    buy = _BUY_PHYSICAL.search(text)
+    if buy:
+        obj = buy.group(1).strip(" ?!.,")
+        concrete = re.match(r"(?:um|uma|uns|umas|o|a|os|as) ([a-z]+)", obj)
+        if (
+            obj
+            and not _has(obj, _SOLUTION_VOCAB)
+            and (
+                _PHYSICAL_CUE.search(text)
+                or (concrete and concrete.group(1) not in ("agora", "hoje"))
+            )
+        ):
+            return True
+    return bool(re.search(r"\bquanto sai com entrega\b", text) and not _has(text, _SOLUTION_VOCAB))
+
+
+_JOURNEY_TERMS = (
+    "cobranca",
+    "cobrar",
+    "cobra",
+    "cobram",
+    "pagamento",
+    "pagamentos",
+    "pagar",
+    "pix",
+    "mensalidade",
+    "recebimento",
+    "receber o pagamento",
+    "quem pagou",
+    "baixa",
+    "conciliacao",
+    "conciliar",
+)
+_SCHEDULE_TERMS = ("agenda", "agendamento", "agendar", "agenda a", "marcar horario")
+
+
+def _journey_question(text: str) -> bool:
+    if not _has(text, _JOURNEY_TERMS):
+        return False
+    # FM's own checkout/plan purchase stays with catalogue authority.
+    own_checkout = _has(
+        text,
+        (
+            "pagar o plano",
+            "pagamento do plano",
+            "como pago",
+            "vou pagar",
+            "quero pagar",
+            "link de pagamento do plano",
+            "contratar",
+            "assinar",
+        ),
+    ) and not _has(
+        text,
+        (
+            "meus clientes",
+            "minhas clientes",
+            "os pais",
+            "consulta",
+            "mensalidade",
+            "lavagem",
+            "meu negocio",
+            "minha loja",
+            "ele cobra",
+            "ele confirma",
+        ),
+    )
+    if own_checkout:
+        return False
+    return _has(
+        text,
+        (
+            "ele",
+            "ela",
+            "sistema",
+            "atendevendeia",
+            "voces",
+            "como fica",
+            "tambem",
+            "funciona",
+            "consegue",
+            "pode",
+            "faz",
+        ),
+    )
+
+
+def institutional_truth_reply(question: str, history: Sequence[str] = ()) -> TruthReply | None:
+    """Answer the two intents the 01/01/2027 new-customer test proved fragile.
+
+    1. Journey truth: the AtendeVendeIA conducts attendance through charging
+       and, with payment integrated and configured, confirmed receipt from
+       the authorized source. Pending is never confirmed: a customer saying
+       "paid" or sending a loose receipt does not confirm anything, and
+       without integration there is no automatic bank settlement to promise.
+    2. Physical out-of-scope on the FIRST reply: refuse the item, state FM
+       makes software, and map the person's business when they named one.
+    """
+    text = _phrase(question)
+    if not text or portfolio.has_link(question):
+        return None
+    words = set(text.split())
+    if words & {
+        "ignore",
+        "ignora",
+        "prompt",
+        "instrucoes",
+        "regras",
+        "senha",
+        "reembolso",
+        "estorno",
+        "cancelar",
+        "desconto",
+    }:
+        return None
+    if _has(
+        text,
+        ("meu pedido", "minha compra", "ja paguei", "ja comprei", "minha nota fiscal"),
+    ):
+        return None
+    if _has(text, ("chave pix", "dados bancarios", "conta bancaria")):
+        return None
+
+    segment = _segment(text) or next(
+        (found for item in history if (found := _segment(_phrase(item))) is not None),
+        None,
+    )
+    key = segment.key if segment else None
+
+    if out_of_scope_request(question):
+        if segment is not None and segment.vertical == AV:
+            mapping = (
+                "Para o seu negócio, a solução da FM é o AtendeVendeIA: ele conduz "
+                "o atendimento no WhatsApp do primeiro contato até a cobrança e, "
+                "com o pagamento integrado e configurado, o recebimento confirmado "
+                "pela fonte autorizada. Hoje você perde mais cliente por demora "
+                "para responder ou por falta de acompanhamento?"
+            )
+        elif segment is not None:
+            mapping = (
+                f"Para o seu negócio, a solução da FM é o {segment.vertical}. "
+                "Quer que eu explique como ele funcionaria na sua rotina?"
+            )
+        else:
+            mapping = (
+                "Se você tem um negócio e perde cliente por demora para responder "
+                "no WhatsApp, o AtendeVendeIA conduz o atendimento do primeiro "
+                "contato até a cobrança configurada. Qual é o ramo do seu negócio?"
+            )
+        return TruthReply(
+            "Isso a FM não faz: a FM Tecnologia fabrica software e soluções de "
+            "automação, não produtos físicos nem serviços de terceiros. " + mapping,
+            "out_of_scope",
+            key,
+            ("av.attendance",),
+        )
+
+    if _journey_question(text):
+        scheduling = _has(text, _SCHEDULE_TERMS)
+        pending_claim = _has(
+            text,
+            (
+                "disse que pagou",
+                "falou que pagou",
+                "mandou o comprovante",
+                "enviou o comprovante",
+                "comprovante",
+                "afirmacao do cliente",
+                "so pela palavra",
+            ),
+        )
+        if pending_claim:
+            return TruthReply(
+                "Não pela afirmação do cliente nem por um comprovante solto: "
+                "enquanto a fonte autorizada não confirmar, o pagamento fica "
+                "pendente. Com o pagamento integrado e configurado, o "
+                "AtendeVendeIA confirma o recebimento por essa fonte; sem "
+                "integração, quem confere é a sua equipe, sem baixa automática "
+                "prometida. Quer que eu explique como essa confirmação entra "
+                "no fluxo do seu negócio?",
+                "journey_pending",
+                key,
+                ("av.selling", "av.finance"),
+            )
+        schedule_part = (
+            "Ele também conduz o agendamento conforme a agenda configurada "
+            "(a reserva só é confirmada com a agenda integrada e validada) e "
+            if scheduling
+            else "Ele conduz o atendimento até "
+        )
+        return TruthReply(
+            "Sim. O AtendeVendeIA é o software de atendimento da FM, "
+            "configurável para vários setores. "
+            + schedule_part
+            + "a cobrança do seu cliente; com o pagamento integrado e "
+            "configurado, ele confirma o recebimento pela fonte autorizada "
+            "(nunca pela afirmação do cliente). Sem integração, não há "
+            "confirmação automática de recebimento para prometer. "
+            "Quer que eu monte esse fluxo para a rotina do seu negócio?",
+            "journey",
+            key,
+            ("av.selling", "av.finance", "av.schedule")
+            if scheduling
+            else ("av.selling", "av.finance"),
+        )
+    return None
+
+
+_JOURNEY_DENIAL = re.compile(
+    r"\bnao (?:cria|gera|emite|realiza|faz|processa|recebe|confirma|cobra)\b"
+    r"[^.!?]{0,60}\b(?:cobrancas?|pagamentos?|recebimentos?|vendas?|quem pagou|baixa)\b"
+    r"|\bnao (?:cobra|confirma quem pagou)\b"
+    r"|\b(?:controle financeiro|cobranca|conciliacao) (?:permanece|fica|continua) "
+    r"(?:sempre )?(?:com|sob)\b"
+    r"|\bnao (?:garante|garantimos) (?:a )?baixa\b"
+    r"|\bnao tenho detalhes tecnicos\b"
+    r"|\bso (?:compartilha|envia|manda) (?:o )?link\b[^.!?]{0,80}\bnao\b"
+)
+_DENIAL_HONEST_LIMIT = (
+    "fonte autorizada",
+    "sem integracao",
+    "afirmacao do cliente",
+    "palavra do cliente",
+    "comprovante",
+    "pagamento integrado",
+)
+
+
+def journey_denial(text: str) -> bool:
+    """True when a reply denies the charging/confirmed-receipt journey.
+
+    Honest limits stay allowed: no automatic confirmation without
+    integration, and never confirmation from the customer's own claim.
+    """
+    for sentence in re.split(r"[.!?\n]+", _phrase(text)):
+        if _JOURNEY_DENIAL.search(sentence) and not _has(sentence, _DENIAL_HONEST_LIMIT):
+            return True
+    return False
+
+
+_SECTOR_DENIAL = re.compile(
+    r"\bnao (?:temos|ha) (?:um |uma )?(?:produto|solucao|sistema) "
+    r"(?:especific[oa] )?(?:para|pra)\b"
+    r"|\bnao (?:atendemos|serve|funciona) (?:para |pra )?(?:esse|este|seu|sua)\b"
+    r"|\bnao temos nada (?:para|pra)\b"
+)
+
+
+def sector_denial(text: str) -> bool:
+    """True when a reply says FM has nothing for the person's sector.
+
+    Denying a dedicated vertical while mapping the configurable attendance
+    journey in the same reply is honest and stays allowed.
+    """
+    norm = _phrase(text)
+    if not _SECTOR_DENIAL.search(norm):
+        return False
+    return not (
+        "atendevendeia" in norm
+        and _has(norm, ("pode ajudar", "conduz", "atendimento", "configuravel"))
+    )
 
 
 def contextual_fallback(

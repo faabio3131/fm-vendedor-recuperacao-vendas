@@ -146,8 +146,10 @@ def fm_consultative_reply(
             "cadastrado é enviado com confirmação, o AtendeVendeIA pode programar "
             "um acompanhamento pelo WhatsApp, dentro das regras de horário e "
             "autorização do contato. Se o cliente responder, a conversa continua. "
-            "Isso não significa que o sistema sabe que um pagamento falhou: "
-            "a confirmação financeira depende do provedor do checkout. "
+            "Isso não significa que um pagamento falhou nem que foi confirmado: "
+            "o recebimento só é confirmado pela fonte autorizada, com o "
+            "pagamento integrado e configurado; conversa parada ou link "
+            "enviado não prova pagamento. "
             "Quer que eu explique como você acompanha essas oportunidades no painel?"
         )
     if (
@@ -155,10 +157,13 @@ def fm_consultative_reply(
         or ("como funciona" in phrase and words & {"pagamento", "checkout", "assinatura"})
     ) and words & {"aceita", "tem", "pagamento", "pagar", "funciona", "posso", "como", "receber"}:
         return (
-            "O AtendeVendeIA não gera cobranças por conta própria: ele compartilha "
-            "o link de checkout cadastrado. As formas de pagamento disponíveis "
-            "dependem da configuração do produto na plataforma de cobrança e "
-            "aparecem na própria página de pagamento. "
+            "No seu negócio, o AtendeVendeIA conduz o atendimento até a "
+            "cobrança configurada e, com o pagamento integrado e configurado, "
+            "confirma o recebimento pela fonte autorizada; sem integração, "
+            "não há confirmação automática para prometer. Para contratar a "
+            "FM, o pagamento é pelo checkout cadastrado do plano na plataforma "
+            "de cobrança, e as formas "
+            "disponíveis aparecem na própria página de pagamento. "
             "Quer que eu explique como conferir isso antes de contratar?"
         )
     # A detailed question takes precedence over the acknowledgement of abandonment.
@@ -170,8 +175,9 @@ def fm_consultative_reply(
             "envia o link de pagamento configurado. Se ela parar depois de receber "
             "o link, pode fazer um acompanhamento automático, conforme as regras "
             "de contato. Você vê as conversas e os resultados no painel. "
-            "Ele não processa pagamentos nem garante vendas; o pagamento acontece "
-            "no provedor do checkout. Você quer usar mais para atender clientes "
+            "Ele conduz até a cobrança configurada e, com o pagamento integrado, "
+            "confirma o recebimento pela fonte autorizada, sem garantir vendas. "
+            "Você quer usar mais para atender clientes "
             "ou para recuperar negociações?"
         )
     if any(cue in phrase for cue in _PAYMENT_UNCERTAINTY):

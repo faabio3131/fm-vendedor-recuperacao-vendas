@@ -1048,6 +1048,39 @@ def validate_and_compose(
             "item em uma frase e apresente as soluções FM relevantes ao negócio "
             "do cliente, sem inventar oferta fora do portfólio.",
         )
+    # Fail-closed truth guards (01/01/2027 new-customer test): a proposal may
+    # not deny the charging/confirmed-receipt journey, deny a mappable
+    # sector, or answer a physical out-of-scope request without refusing it
+    # (a plan menu is not a refusal). Honest integration limits stay allowed.
+    if authority.journey_denial(text):
+        return _reject(
+            "journey_denial",
+            "Não negue a jornada: o AtendeVendeIA conduz até a cobrança e, com "
+            "pagamento integrado e configurado, confirma o recebimento pela "
+            "fonte autorizada; sem integração, declare esse limite.",
+        )
+    if authority.sector_denial(text):
+        return _reject(
+            "sector_denial",
+            "Não diga que a FM não tem solução para esse negócio: mapeie o "
+            "setor para o AtendeVendeIA configurável ou para a vertical FM "
+            "pertinente, com o limite honesto do controle especializado.",
+        )
+    if any(authority.out_of_scope_request(message) for message in inbound_texts) and not (
+        re.search(
+            r"\bnao (?:fabricamos|vendemos|consertamos|produzimos|entregamos|fazemos)\b"
+            r"|\bnao e (?:isso|o que) (?:que )?a fm\b"
+            r"|\bisso a fm nao faz\b",
+            _phrase(text),
+        )
+        and "software" in _phrase(text)
+    ):
+        return _reject(
+            "out_of_scope_refusal",
+            "Recuse o item físico ou serviço de terceiros na primeira resposta, "
+            "diga que a FM fabrica software e mapeie o negócio da pessoa, sem "
+            "menu de planos.",
+        )
     if any(
         authority.CAP_BY_KEY[k].product not in products
         and not (
