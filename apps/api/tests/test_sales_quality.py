@@ -35,7 +35,7 @@ TENANT = uuid.UUID("db09b1a0-49e7-408f-8bca-ef6727a9ba31")
         ("Para que serve o AtendeVendeIA?", "ofertas que você cadastrou"),
         ("Fiquei com dúvidas por isso não efetuei o pagamento", "sem fazer o pagamento agora"),
         ("O sistema recupera vendas?", "acompanhamento pelo WhatsApp"),
-        ("Como funciona o pagamento do plano?", "não gera cobranças"),
+        ("Como funciona o pagamento do plano?", "confirma o recebimento pela fonte autorizada"),
         ("Aceita Pix?", "plataforma de cobrança"),
         ("Vale a pena usar?", "não existe promessa de vendas garantidas"),
         ("Como funciona esse relatório e onde vejo?", "menu Relatórios"),
@@ -162,7 +162,9 @@ def test_real_fm_commercial_flow_uses_safe_explanation_without_model(
     s.say("O que ela faz de verdade?")
     assert run_ai_replies(db, model, pilot_settings=settings).replied == 1
     response = s.outbound()[-1][1]
-    assert "Na prática" in response and "não processa pagamentos" in response
+    assert "Na prática" in response
+    assert "confirma o recebimento pela fonte autorizada" in response
+    assert "não processa pagamentos" not in response
     assert "Pix, boleto" not in response
     assert model.calls == []
     assert s.conv_state() == ("bot", None)

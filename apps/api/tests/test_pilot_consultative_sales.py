@@ -36,11 +36,11 @@ PHONE = "5511944443333"
     [
         (
             "Esse software ele faz venda? Ele gera link de pagamento?",
-            "links de pagamento que a empresa configurou previamente",
+            "cobrança configurada",
         ),
         (
             "Se eu cadastrar meus produtos, ele vai vender e gerar link de pagamento?",
-            "Não cria links de cobrança",
+            "confirma o recebimento pela fonte autorizada",
         ),
         (
             "Oferece algum serviço de venda pelo WhatsApp, Facebook e Instagram?",
