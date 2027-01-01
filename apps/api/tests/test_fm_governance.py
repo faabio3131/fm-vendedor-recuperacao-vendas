@@ -171,6 +171,28 @@ def test_catalog_is_backend_only() -> None:
     assert portfolio.iron_catalog_text(OFFERS[:-1]) is None
 
 
+def test_av_catalog_allows_information_only_citation_not_checkout() -> None:
+    # First-round B2B offer: AV plans from the backend plus an informative
+    # NFCore citation in the same reply. The NFCore checkout guard and the
+    # fail-closed rule for other sellable products stay in force.
+    cited = replace(
+        DEFAULT,
+        products_in_focus=("AtendeVendeIA", "NFCore"),
+        commercial_action="list_av_plans",
+        reply_text=(
+            "O AtendeVendeIA atende no WhatsApp. Para a parte fiscal, a FM "
+            "tem o NFCore. Quer que eu monte esse fluxo para sua rotina?"
+        ),
+    )
+    result = govern(cited, ("Tenho uma fábrica. O que você tem para minha empresa?",))
+    assert result.ok and "R$" in result.final_text and "NFCore" in result.final_text
+    invited = replace(cited, reply_text="Quer assinar o NFCore agora?")
+    blocked = govern(invited, ("Tenho uma fábrica. O que você tem para minha empresa?",))
+    assert not blocked.ok and blocked.violation_code == "information_only_checkout"
+    mixed = replace(cited, products_in_focus=("AtendeVendeIA", "Iron Fit Core"))
+    assert not govern(mixed).ok
+
+
 def test_information_only_price_and_checkout_block() -> None:
     output = replace(
         DEFAULT,

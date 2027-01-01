@@ -1035,10 +1035,15 @@ def test_resumed_after_days_uses_customer_name(s: Setup) -> None:
     s.incoming("Oi, quero conhecer")
     assert s.process(first.model()) == "replied"
     row = s.replies()[-1]
+    # Backdate the whole prior exchange; only the outbound reply gets a
+    # provider id (messages_provider_uq is unique per tenant).
     s.env.sql(
-        "UPDATE messages SET status='delivered',provider_message_id=%s,"
-        "created_at=now()-interval '5 days' WHERE conversation_id=%s",
-        (uuid.uuid4().hex, s.conv),
+        "UPDATE messages SET created_at=now()-interval '5 days' WHERE conversation_id=%s",
+        (s.conv,),
+    )
+    s.env.sql(
+        "UPDATE messages SET status='delivered',provider_message_id=%s WHERE id=%s",
+        (uuid.uuid4().hex, row[0]),
     )
     assert row[2] == "queued"
     second = Server(
