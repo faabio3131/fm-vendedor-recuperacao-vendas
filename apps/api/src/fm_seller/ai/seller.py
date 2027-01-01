@@ -990,8 +990,8 @@ def demo_verified_commercial_reply(question: str) -> str | None:
     if payment_question:
         return (
             "Sim. O AtendeVendeIA atende seus clientes, apresenta as ofertas "
-            "cadastradas e conduz a conversa até a cobrança das ofertas configuradas, "
-            "com links de pagamento cadastrados. Com o pagamento integrado "
+            "cadastradas e conduz a conversa até a cobrança configurada, "
+            "com links de pagamento cadastrados das ofertas configuradas. Com o pagamento integrado "
             "e configurado, ele confirma o recebimento pela fonte "
             "autorizada; sem integração, o pagamento fica pendente de "
             "conferência, sem confirmação automática prometida. O "
