@@ -995,3 +995,62 @@ def test_automatic_turns_preserve_handoff_and_opt_out(s: Setup) -> None:
 )
 def test_whatsapp_keeps_real_requests(text: str) -> None:
     assert not _silent_whatsapp_turn(text)
+
+
+def test_first_round_immediate_offer_with_plans_for_business_question(s: Setup) -> None:
+    # Real production case, generalized: the customer describes the business
+    # and asks what FM has for it. The governed reply must already carry the
+    # active AV plans (backend-composed), delimit uncovered scope honestly and
+    # cite NFCore only informatively, never inviting its checkout.
+    answer = {
+        **GOOD,
+        "reply_text": (
+            "Para sua fábrica, o AtendeVendeIA atende clientes no WhatsApp, "
+            "qualifica orçamentos e acompanha as vendas. Controle de produção "
+            "precisa de avaliação. Para a parte fiscal, a FM tem o NFCore. "
+            "Quer que eu monte esse fluxo para sua rotina?"
+        ),
+        "products_in_focus": ["AtendeVendeIA", "NFCore"],
+        "commercial_action": "list_av_plans",
+    }
+    server = Server(ok(answer))
+    s.incoming("eu tenho uma fábrica de papel. O que você tem para me ajudar na minha empresa?")
+    assert s.process(server.model()) == "replied"
+    body = s.replies()[-1][1]
+    assert "AtendeVendeIA" in body and "NFCore" in body
+    assert "R$" in body  # active plans listed by the backend in round one
+    assert "produção" in body and "avaliação" in body
+    assert "checkout" not in body.lower() and "assinar" not in body.lower()
+    system = server.system()
+    assert "não segure a oferta para turnos futuros" in system
+    assert "list_av_plans" in system
+    assert "nunca convide a fechar, assinar ou enviar" in system
+
+
+def test_resumed_after_days_uses_customer_name(s: Setup) -> None:
+    # Prior delivered reply days ago + known name: the turn must flag the
+    # resumption so the cognition greets cordially and uses the name.
+    s.env.sql("UPDATE contacts SET name='Sophia' WHERE id=%s", (s.contact,))
+    first = Server(ok({**GOOD, "reply_text": "Posso te explicar os planos."}))
+    s.incoming("Oi, quero conhecer")
+    assert s.process(first.model()) == "replied"
+    row = s.replies()[-1]
+    s.env.sql(
+        "UPDATE messages SET status='delivered',provider_message_id=%s,"
+        "created_at=now()-interval '5 days' WHERE conversation_id=%s",
+        (uuid.uuid4().hex, s.conv),
+    )
+    assert row[2] == "queued"
+    second = Server(
+        ok({**GOOD, "reply_text": "Boa tarde, Sophia! Que bom falar com você de novo."})
+    )
+    s.incoming("oii boa tarde")
+    assert s.process(second.model()) == "replied"
+    projected = second.projected()
+    assert projected["customer_name"] == "Sophia"
+    assert projected["first_contact"] is False
+    assert projected["resumed_after_days"] is True
+    assert "Sophia" in s.replies()[-1][1]
+    system = second.system()
+    assert "chame o cliente pelo nome" in system
+    assert "resumed_after_days" in system
