@@ -161,7 +161,8 @@ def fm_consultative_reply(
             "cobrança configurada e, com o pagamento integrado e configurado, "
             "confirma o recebimento pela fonte autorizada; sem integração, "
             "não há confirmação automática para prometer. Para contratar a "
-            "FM, o pagamento é pelo checkout cadastrado do plano, e as formas "
+            "FM, o pagamento é pelo checkout cadastrado do plano na plataforma "
+            "de cobrança, e as formas "
             "disponíveis aparecem na própria página de pagamento. "
             "Quer que eu explique como conferir isso antes de contratar?"
         )
