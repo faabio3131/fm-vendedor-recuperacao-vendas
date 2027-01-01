@@ -1793,19 +1793,23 @@ def out_of_scope_request(question: str) -> bool:
     match = _OUT_OF_SCOPE_VERB.search(text)
     if match:
         verb, obj = match.group(1), match.group(2).strip(" ?!.,")
+        # Only the immediate object decides: a later business mention
+        # ("consertam carro? tenho uma oficina e perco cliente no WhatsApp")
+        # is the sector to map, not evidence FM sells the item.
+        head = " ".join(obj.split()[:5])
         if (
             obj
             and not obj.startswith(("o que", "que ", "algum", "alguma"))
-            and not _has(obj, _SOLUTION_VOCAB)
+            and not _has(head, _SOLUTION_VOCAB)
             and not re.search(
                 r"\bpara (?:meu|minha) (?:negocio|empresa|loja|escritorio|clinica|"
                 r"oficina|salao|escola|restaurante|academia)\b",
-                obj,
+                head,
             )
         ):
             return True
         if verb in ("consertam", "reparam", "arrumam") and obj:
-            return not _has(obj, _SOLUTION_VOCAB)
+            return not _has(head, _SOLUTION_VOCAB)
     buy = _BUY_PHYSICAL.search(text)
     if buy:
         obj = buy.group(1).strip(" ?!.,")
