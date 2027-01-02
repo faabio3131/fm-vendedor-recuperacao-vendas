@@ -41,6 +41,7 @@ class AiContext:
     fm_portfolio: bool = False
     assisted_sale: bool = False
     fm_managed_web: bool = False  # server-authorized FM site, not general subscribers
+    conversational: bool = False  # cliente do SaaS sem respostas prontas por palavra
 
 
 @dataclass(frozen=True)
