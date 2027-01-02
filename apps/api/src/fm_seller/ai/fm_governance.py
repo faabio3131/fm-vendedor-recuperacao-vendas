@@ -578,17 +578,20 @@ def _verified_fm_av_plans(
 
 
 def _dev_question(text: str) -> bool:
+    """A última pergunta pede permissão para a equipe olhar o que não está coberto, com as
+    palavras que a conversa pedir (não há frase obrigatória)."""
     _, text = _terminal_question(text)
+    phrase = _phrase(text or "")
     return bool(
-        text
-        and re.search(
-            r"\b(?:quer|deseja|gostaria|posso|autoriza) (?:(?:que eu |de |uma |um |me )){0,2}"
-            r"(?:encaminh\w*|consulta|avaliacao|falar|conversar|solicitar)\b",
-            _phrase(text),
+        re.search(
+            r"\b(?:quer|queres|deseja|gostaria|posso|autoriza|topa|prefere|pode ser|que tal)\b",
+            phrase,
         )
+        and re.search(r"\b(?:equipe|time|desenvolvimento)\b", phrase)
         and re.search(
-            r"\b(?:equipe de desenvolvimento|equipe da fm|desenvolvimento)\b",
-            _phrase(text),
+            r"\b(?:encaminh\w*|avali\w*|analis\w*|consult\w*|fal[ae]\w*|convers\w*|solicit\w*|"
+            r"olh\w*|vej[ae]|ver|pe[cd]\w*|pass\w*|cham\w*|acion\w*|lev\w*)\b",
+            phrase,
         )
     )
 

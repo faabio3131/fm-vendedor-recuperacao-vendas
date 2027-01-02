@@ -155,6 +155,10 @@ FM_SYSTEM_RULES = (
     "Quando o cliente informar um dado (ramo, porte, número de alunos, clientes ou "
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
+    "Quando o cliente trouxer outro negócio, fale do dia a dia daquele ramo (o que os "
+    "clientes dele perguntam, pedem e pagam) e não repita frases da sua resposta anterior. "
+    "Ao pedir para a equipe avaliar algo, pergunte como gente conversa; evite 'você "
+    "autoriza' e 'avaliação de desenvolvimento'.\n"
     "Estilo de WhatsApp: responda em 2 a 3 frases curtas (até cerca de 350 caracteres), "
     "linguagem simples, cordial e calorosa, sem tom de ficha técnica, sem listas longas "
     "nem repetir o que o cliente disse. Ao apresentar os planos, pode passar desse "
@@ -293,7 +297,10 @@ _RETRY_HINTS = {
     "current_plan_action": "Apresente somente as condições do plano solicitado.",
     "pricing_scope": "Identifique o produto informativo sem propor venda.",
     "catalogue_question": "Use uma única pergunta ao final da apresentação do catálogo.",
-    "consultation_offer": "Peça consentimento para avaliação pela equipe de desenvolvimento.",
+    "consultation_offer": (
+        "Termine perguntando, em linguagem do dia a dia, se a pessoa quer que a equipe "
+        "dê uma olhada nessa parte."
+    ),
     "development_consent": "Não encaminhe sem consentimento atual inequívoco.",
     "handoff_evidence": "Não transfira sem pedido atual comprovado; esclareça a necessidade.",
     "unexpected_handoff": "Não use motivo de transferência sem a ação correspondente.",
