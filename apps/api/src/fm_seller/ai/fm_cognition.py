@@ -94,7 +94,8 @@ FM_SYSTEM_RULES = (
     "Não repita apresentação, nome, pergunta ou informação já respondida. "
     "Se customer_name estiver disponível e legível, chame o cliente pelo nome de "
     "forma natural na saudação ou abertura da resposta, sem repetir o nome "
-    "mecanicamente em toda mensagem. Na retomada após dias sem interação "
+    "mecanicamente em toda mensagem e sem preencher customer_name_detected, "
+    "que só serve para nome novo dito pelo cliente. Na retomada após dias sem interação "
     "(resumed_after_days verdadeiro e first_contact falso), cumprimente com "
     "cordialidade antes de retomar o assunto; se o nome não estiver confirmado, "
     "pergunte como pode chamá-lo de forma natural, sem atrasar a resposta nem a "
@@ -897,19 +898,15 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                 if (
                     governed.ok
                     and claimed_name is not None
-                    and (
-                        verified_name is None
-                        or (
-                            governed.detected_name is None
-                            and (
-                                known_name is None
-                                or normalize(verified_name) != normalize(known_name)
-                            )
-                        )
-                    )
+                    and known_name is None
+                    and (verified_name is None or governed.detected_name is None)
                 ):
                     # Do not return prose paired with an unsupported name claim,
                     # even if PR 1 already refused to persist the detected name.
+                    # A name already on file needs no detection: governance
+                    # never persists over it, so a redundant claim (e.g. a
+                    # transliteration of a name stored in another script)
+                    # must not reject an otherwise valid reply.
                     code = "name_unverified"
                 elif governed.ok:
                     return FmCognitionResult(

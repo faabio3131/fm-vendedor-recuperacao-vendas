@@ -748,6 +748,30 @@ def test_consultative_name_detection_uses_actual_evidence() -> None:
     assert "Camila" not in invented.governed.final_text
 
 
+def test_known_name_claim_never_rejects_the_reply() -> None:
+    # 01/01/2027: contact name stored in another script; the model echoed a
+    # transliteration in customer_name_detected and every attempt was
+    # rejected as name_unverified, ending in the generic fallback. A name
+    # already on file needs no detection: the redundant claim is ignored,
+    # never persisted over the known name, and the reply stands.
+    proposal = {
+        **GOOD,
+        "customer_name_detected": "Sophia",
+        "reply_text": "Sophia, posso explicar como funciona o atendimento.",
+    }
+    server = Server(ok(proposal))
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "eu tenho uma fabrica de papel. Oque vc tem para me ajudar na minha empresa",
+            customer_name="صوفيا",
+        ),
+    )
+    assert result.governed.ok and not result.fallback and result.attempts == 1
+    assert result.violations == ()
+    assert result.governed.detected_name is None
+
+
 def test_r2_reserve_exception_preserves_reported_primary_usage() -> None:
     class Primary(SimulatedAiModel):
         def reply_fm(self, ctx: FmModelContext) -> FmProposal:
