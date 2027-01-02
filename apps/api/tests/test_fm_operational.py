@@ -1070,7 +1070,7 @@ def test_known_contact_name_offers_on_first_attempt_without_name_unverified(
         **GOOD,
         "customer_name_detected": contact_name,
         "reply_text": (
-            f"Olá, {contact_name}! Para sua fábrica de papel, o AtendeVendeIA atende "
+            f"{contact_name}, para sua fábrica de papel, o AtendeVendeIA atende "
             "clientes no WhatsApp, qualifica orçamentos e acompanha as vendas. "
             "Controle de produção precisa de avaliação. Para a parte fiscal, a FM "
             "tem o NFCore. Quer que eu monte esse fluxo para sua rotina?"
@@ -1103,7 +1103,7 @@ def test_invented_name_still_blocked_as_name_unverified_in_operational_turn(s: S
     }
     clean = {
         **GOOD,
-        "reply_text": "Olá, Maria! Posso te explicar como funciona o AtendeVendeIA.",
+        "reply_text": "Maria, posso te explicar como funciona o AtendeVendeIA.",
     }
     server = Server(ok(invented), ok(clean))
     s.incoming("Quero conhecer o sistema")
