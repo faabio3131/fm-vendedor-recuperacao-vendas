@@ -76,6 +76,7 @@ def answer(text: str, action: str = "none") -> FmModelOutput:
         commercial_action=action,
         products_in_focus=("AtendeVendeIA",),
         capability_ids=(),
+        topic_switched=True,
     )
 
 
@@ -116,6 +117,12 @@ def test_missing_name_is_retried_and_never_costs_the_reply() -> None:
     stubborn = run_fm_cognition(Model(plain), turn("Tenho um consultório", long_history()))
     assert not stubborn.fallback
     assert text_of(stubborn.governed) == plain.reply_text
+
+
+def test_same_subject_never_costs_a_second_call_for_the_name() -> None:
+    same = replace(answer("Posso ajudar com o seu atendimento."), topic_switched=False)
+    result = run_fm_cognition(Model(same), turn("as duas", long_history()))
+    assert result.attempts == 1 and not result.violations
 
 
 def test_recently_used_name_is_not_forced_again() -> None:

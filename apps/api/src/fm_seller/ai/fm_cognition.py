@@ -626,10 +626,18 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
     )
 
 
-def _name_missing(turn: FmTurn, reply: str) -> bool:
-    """An ongoing conversation where the known name has not been used lately."""
+def _name_missing(turn: FmTurn, output: FmModelOutput, reply: str) -> bool:
+    """A new subject in an ongoing conversation answered without the known name.
+
+    Only a new topic or a resumed conversation is worth a second model call, and
+    never a turn that executes something (a retry must not lose a link).
+    """
     name = greeting_name(turn.customer_name)
     if name is None or not turn.prior_bot_delivered:
+        return False
+    if not (output.topic_switched or turn.resumed_after_days):
+        return False
+    if output.commercial_action not in ("none", "list_av_plans"):
         return False
     recent = [body for who, body in turn.history if who == "assistant"][-2:]
     target = normalize(name)
@@ -951,7 +959,7 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                 elif (
                     governed.ok
                     and attempts < MAX_MODEL_ATTEMPTS
-                    and _name_missing(turn, governed.final_text)
+                    and _name_missing(turn, proposal.output, governed.final_text)
                 ):
                     # Keep the valid answer: a missing name never costs the reply.
                     unnamed = governed
