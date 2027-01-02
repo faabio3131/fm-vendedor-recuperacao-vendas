@@ -9,7 +9,8 @@ import pytest
 
 from fm_seller.ai.gemini import CONVERSATION_RULES, build_system_prompt
 from fm_seller.ai.model import AiContext, AiReply, SimulatedAiModel
-from fm_seller.ai.seller import HANDOFF_MESSAGE, merchant_cognition, run_ai_replies
+from fm_seller.ai.seller import merchant_cognition, run_ai_replies
+from fm_seller.channels.outbound import HANDOFF_MESSAGE
 from fm_seller.channels.whatsapp import upsert_conversation
 from fm_seller.config import Settings
 from fm_seller.db import Database
@@ -19,7 +20,7 @@ FM = "19d835d5-2d72-4e75-a3f3-0b1bc9330789"
 
 
 def settings(value: str, **extra: object) -> Settings:
-    return Settings(_env_file=None, merchant_cognition_tenants=value, **extra)  # type: ignore[arg-type]
+    return Settings(merchant_cognition_tenants=value, **extra)  # type: ignore[arg-type]
 
 
 class Shop:
