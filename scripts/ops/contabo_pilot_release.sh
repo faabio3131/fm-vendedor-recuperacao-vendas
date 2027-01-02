@@ -267,8 +267,19 @@ done
   echo "Application health failed. Use preserved images; NEVER auto-restore DB." >&2
   exit 1
 }
-curl --fail --silent --show-error --max-time 15 \
-  'https://app.atendevendeia.com.br/v1/ready' >/dev/null
+ready_body="$(mktemp)"
+read -r ready_code ready_ct < <(
+  curl --silent --show-error --max-time 15 --proto '=https' \
+    -o "$ready_body" -w '%{http_code} %{content_type}\n' \
+    'https://saas.atendevendeia.com.br/v1/ready'
+)
+ready_payload="$(cat "$ready_body")"
+rm -f -- "$ready_body"
+if [[ "$ready_code" != "200" || "${ready_ct,,}" != application/json* ]] || \
+   ! jq -e 'type == "object" and .status == "ready"' <<< "$ready_payload" >/dev/null 2>&1; then
+  echo "Institutional readiness probe failed (code=$ready_code content_type=$ready_ct)." >&2
+  exit 1
+fi
 
 # Update the operator source tree only after the new processes passed health gates.
 # Preserve previous code snapshot; .env and persistent DB volume remain OUTSIDE source.

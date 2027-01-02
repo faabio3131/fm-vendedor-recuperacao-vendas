@@ -255,3 +255,17 @@ esac
         count = log.read_text().count("pg_dump")
         assert run({"FM_DEPLOY_SHA": alternate}).returncode != 0
         assert log.read_text().count("pg_dump") == count
+
+
+def test_institutional_readiness_probe_rejects_spa_fallback_and_uses_saas_domain() -> None:
+    pull = ROOT / "scripts" / "ops" / "contabo_production_pull.sh"
+    pull_test = ROOT / "scripts" / "ops" / "test_contabo_production_pull.sh"
+    for path in (pull, pull_test):
+        syntax = subprocess.run(["/bin/bash", "-n", str(path)], check=False, capture_output=True)  # noqa: S603
+        assert syntax.returncode == 0, syntax.stderr
+    for path in (SCRIPT, pull):
+        text = path.read_text()
+        assert "app.atendevendeia.com.br/v1/ready" not in text
+        assert "https://saas.atendevendeia.com.br/v1/ready" in text
+        assert "application/json*" in text
+        assert '.status == "ready"' in text
