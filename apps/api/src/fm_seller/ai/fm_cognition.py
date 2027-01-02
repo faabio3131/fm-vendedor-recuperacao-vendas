@@ -29,6 +29,7 @@ from fm_seller.ai.fm_governance import (
     _fresh_pending,
     asks_customer_name,
     booking_claim_without_receipt,
+    name_claim_unverified,
     parse_fm_output,
     sanitize_detected_name,
     validate_and_compose,
@@ -94,12 +95,16 @@ FM_SYSTEM_RULES = (
     "Não repita apresentação, nome, pergunta ou informação já respondida. "
     "Se customer_name estiver disponível e legível, chame o cliente pelo nome de "
     "forma natural na saudação ou abertura da resposta, sem repetir o nome "
-    "mecanicamente em toda mensagem. Na retomada após dias sem interação "
+    "mecanicamente em toda mensagem e sem preencher customer_name_detected "
+    "(que só serve para nome novo confirmado pelo cliente na conversa). "
+    "Se customer_name estiver vazio ou nulo, não force uso de nome nem preencha "
+    "customer_name_detected; pergunte como pode chamá-lo de forma natural apenas "
+    "quando cabível, sem inventar nem atrasar a resposta nem a oferta. "
+    "Na retomada após dias sem interação "
     "(resumed_after_days verdadeiro e first_contact falso), cumprimente com "
     "cordialidade antes de retomar o assunto; se o nome não estiver confirmado, "
     "pergunte como pode chamá-lo de forma natural, sem atrasar a resposta nem a "
-    "oferta. Se o nome não estiver confirmado nos demais casos, pergunte quando "
-    "natural, sem inventar nem atrasar a resposta à dúvida. Responda primeiro ao "
+    "oferta. Responda primeiro ao "
     "que foi perguntado; faça no máximo uma pergunta útil, apenas se faltar um "
     "dado. Não pressione nem force venda.\n"
     "Escopo: você atende só sobre a FM e seus produtos. Para pedido fora desse escopo "
@@ -289,7 +294,10 @@ _RETRY_HINTS = {
         "O cliente já respondeu à sua pergunta. Explique as frentes escolhidas "
         "ou esclareça apenas a opção que ainda está ambígua."
     ),
-    "name_unverified": "Não atribua nome ao cliente sem evidência confirmada.",
+    "name_unverified": (
+        "Não atribua nome ao cliente sem evidência confirmada; se customer_name já "
+        "estiver disponível no contexto, deixe customer_name_detected nulo."
+    ),
     "journey_denial": (
         "Não negue cobrança nem confirmação: conduza até a cobrança e, com "
         "pagamento integrado e configurado, o recebimento confirmado pela "
@@ -891,22 +899,15 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                 code = "offer_not_projected"
             else:
                 governed = _govern(turn, memory, proposal.output)
-                claimed_name = proposal.output.customer_name_detected
-                known_name = sanitize_detected_name(turn.customer_name)
-                verified_name = sanitize_detected_name(claimed_name)
-                if (
-                    governed.ok
-                    and claimed_name is not None
-                    and (
-                        verified_name is None
-                        or (
-                            governed.detected_name is None
-                            and (
-                                known_name is None
-                                or normalize(verified_name) != normalize(known_name)
-                            )
-                        )
-                    )
+                recent_customer = tuple(
+                    body for who, body in turn.history[-MAX_HISTORY:] if who == "customer"
+                )
+                if governed.ok and name_claim_unverified(
+                    proposal.output.customer_name_detected,
+                    customer_name=turn.customer_name,
+                    detected_name=governed.detected_name,
+                    inbound_texts=turn.inbound_texts,
+                    recent_customer_texts=recent_customer,
                 ):
                     # Do not return prose paired with an unsupported name claim,
                     # even if PR 1 already refused to persist the detected name.

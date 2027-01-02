@@ -1098,3 +1098,44 @@ def test_registered_prices_can_be_quoted_and_added_but_not_invented() -> None:
     ):
         result = said(text)
         assert not result.ok and result.violation_code == "untrusted_price_or_quota"
+
+
+def test_name_verification_supports_known_names_and_non_latin_scripts() -> None:
+    from fm_seller.ai.fm_governance import name_claim_unverified, name_matches_known
+
+    assert name_matches_known("Sophia", "Sophia")
+    assert name_matches_known("Fabio", "Fábio Silva")
+    assert name_matches_known("صوفيا", "صوفيا")
+    assert not name_matches_known("أحمد", "صوفيا")
+    assert not name_matches_known("Carlos", "صوفيا")
+
+    # Known contact name echoed as customer_name_detected is allowed (both Latin and Arabic).
+    assert not name_claim_unverified("Sophia", customer_name="Sophia", detected_name=None)
+    assert not name_claim_unverified("صوفيا", customer_name="صوفيا", detected_name=None)
+    # Invented names outside customer_name and conversation remain blocked.
+    assert name_claim_unverified("Carlos", customer_name="Sophia", detected_name=None)
+    assert name_claim_unverified("Carlos", customer_name="صوفيا", detected_name=None)
+    assert name_claim_unverified("أحمد", customer_name="صوفيا", detected_name=None)
+    assert name_claim_unverified("Carlos", customer_name="", detected_name=None)
+
+    # Non-Latin name stated by customer is evidenced without ASCII-stripping false positives.
+    arabic_out = replace(DEFAULT, customer_name_detected="صوفيا")
+    assert govern(arabic_out, ("Meu nome é صوفيا",)).detected_name == "صوفيا"
+    assert (
+        govern(
+            arabic_out,
+            ("صوفيا",),
+            previous_bot="Como posso te chamar?",
+            prior_bot_delivered=True,
+        ).detected_name
+        == "صوفيا"
+    )
+    assert (
+        govern(
+            arabic_out,
+            ("أحمد",),
+            previous_bot="Como posso te chamar?",
+            prior_bot_delivered=True,
+        ).detected_name
+        is None
+    )

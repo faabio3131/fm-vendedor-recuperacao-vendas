@@ -965,3 +965,74 @@ def test_refusal_is_respected_even_if_the_ai_proposes_the_link(message: str) -> 
     result = run_fm_cognition(server.model(), turn(message, offers=offers))
     assert result.governed.ok and "pay.cakto" not in result.governed.final_text
     assert result.violations == ("checkout_refused",)
+
+
+@pytest.mark.parametrize("contact_name", ["Sophia", "صوفيا"])
+def test_known_contact_name_latin_and_non_latin_succeeds_first_attempt(
+    contact_name: str,
+) -> None:
+    # Regression for production audit_log id 237 (commit 98c2ca53):
+    # contact name supplied by backend in FmTurn (Latin or non-Latin) must not
+    # trigger name_unverified retries; offer and active plans land on attempt 1.
+    proposal = {
+        **GOOD,
+        "customer_name_detected": contact_name,
+        "reply_text": (
+            f"Olá, {contact_name}! Para sua fábrica de papel, o AtendeVendeIA atende "
+            "clientes no WhatsApp e qualifica orçamentos; controle de produção "
+            "precisa de avaliação. Para a parte fiscal, temos o NFCore. "
+            "Qual plano faz mais sentido para sua rotina?"
+        ),
+        "products_in_focus": ["AtendeVendeIA", "NFCore"],
+        "commercial_action": "list_av_plans",
+    }
+    server = Server(ok(proposal))
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "eu tenho uma fábrica de papel. O que você tem para me ajudar na minha empresa?",
+            customer_name=contact_name,
+        ),
+    )
+    assert result.governed.ok
+    assert result.attempts == 1
+    assert result.fallback is False
+    assert result.violations == ()
+    assert contact_name in result.governed.final_text
+    assert "AtendeVendeIA" in result.governed.final_text
+    assert "R$" in result.governed.final_text
+    assert result.governed.detected_name is None
+
+
+@pytest.mark.parametrize("contact_name", ["", "Fábio", "صوفيا"])
+def test_invented_name_outside_contact_and_history_remains_blocked(
+    contact_name: str,
+) -> None:
+    invented = {
+        **GOOD,
+        "customer_name_detected": "Carlos",
+        "reply_text": "Olá, Carlos! Posso te explicar como funciona o AtendeVendeIA.",
+    }
+    clean = {
+        **GOOD,
+        "reply_text": "Posso te explicar como funciona o AtendeVendeIA.",
+    }
+    server = Server(ok(invented), ok(clean))
+    result = run_fm_cognition(
+        server.model(),
+        turn(
+            "eu tenho uma fábrica de papel. O que você tem para me ajudar na minha empresa?",
+            customer_name=contact_name,
+        ),
+    )
+    assert result.governed.ok and not result.fallback
+    assert result.violations == ("name_unverified",)
+    assert "Carlos" not in result.governed.final_text
+
+
+def test_empty_customer_name_prompt_does_not_force_name_usage() -> None:
+    server = Server(ok())
+    result = run_fm_cognition(server.model(), turn("Como funciona?", customer_name=""))
+    assert result.governed.ok and result.attempts == 1
+    assert server.projected()["customer_name"] is None
+    assert "não force uso de nome" in server.system()
