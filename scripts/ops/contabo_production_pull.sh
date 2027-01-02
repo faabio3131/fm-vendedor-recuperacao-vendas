@@ -10,6 +10,7 @@ owner=faabio3131
 state=/var/lib/fm-atendevendeia-pull-release
 enable=/etc/fm-atendevendeia-pull-release/enabled
 guard=/usr/local/sbin/fm-contabo-deploy
+ready_url=https://saas.atendevendeia.com.br/v1/ready
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 valid_sha() { [[ "$1" =~ ^[0-9a-f]{40}$ ]]; }
 enabled() {
@@ -90,6 +91,26 @@ inspect_live() {
   live_sha="$(awk '/^Contabo pilot \/ current commit:$/ {getline; print; exit}' <<< "$out")"
   valid_sha "$live_sha"
 }
+ready_ok() {
+  local body="$1" content_type="$2"
+  [[ "${content_type,,}" == application/json* ]] || return 1
+  jq -e 'type == "object" and .status == "ready"' <<< "$body" >/dev/null 2>&1
+}
+verify_ready() {
+  local tmp_body http_code content_type body
+  tmp_body="$(mktemp)"
+  if ! read -r http_code content_type < <(
+    curl --silent --show-error --max-time 15 --proto '=https' \
+      -o "$tmp_body" -w '%{http_code} %{content_type}\n' "$ready_url"
+  ); then
+    rm -f -- "$tmp_body"
+    return 1
+  fi
+  body="$(cat "$tmp_body")"
+  rm -f -- "$tmp_body"
+  [[ "$http_code" == "200" ]] || return 1
+  ready_ok "$body" "$content_type"
+}
 run_pull() {
   if ! enabled; then log "DISABLED"; return 0; fi
   [[ "$(id -un)" == fm_deploy ]] || { log "DENIED identity"; return 2; }
@@ -135,7 +156,7 @@ run_pull() {
   gates_ok "$target" "$payload" || { log "CI_CHANGED_AFTER_STAGE"; return 2; }
   sudo -n "$guard" deploy "$target" "$digest" || { log "DEPLOY_FAILED_RECONCILE:$target"; return 2; }
   inspect_live && [[ "$live_sha" == "$target" ]] || { log "DEPLOY_SHA_UNVERIFIED:$target"; return 2; }
-  curl --fail --silent --show-error --max-time 15 https://app.atendevendeia.com.br/v1/ready >/dev/null
+  verify_ready || { log "READY_PROBE_FAILED:$target"; return 2; }
   printf 'verified %s %s\n' "$target" "$digest" >> "$state/attempt-$target"
   rm -- "$state/recovery-required"
   log "PRODUCTION_PULL_OK:$target"

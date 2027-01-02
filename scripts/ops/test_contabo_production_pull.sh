@@ -44,6 +44,15 @@ echo 'ALTER TABLE a ADD COLUMN c int;' >> "$tmp/$m/0001_base.sql"
 git -C "$tmp" add .
 git -C "$tmp" commit -qm modified
 reject scan_migrations "$tmp" "$add" HEAD
+# Readiness probe contract (Issue #166): require institutional JSON ready, reject SPA HTML.
+[[ "$ready_url" == "https://saas.atendevendeia.com.br/v1/ready" ]]
+ready_ok '{"status":"ready"}' 'application/json'
+ready_ok '{"status":"ready"}' 'application/json; charset=utf-8'
+reject ready_ok '<!doctype html><title>AI Sales SaaS</title>' 'text/html; charset=utf-8'
+reject ready_ok '{"status":"ready"}' 'text/html; charset=utf-8'
+reject ready_ok '{"status":"degraded"}' 'application/json'
+reject ready_ok '{}' 'application/json'
+reject ready_ok 'not-json' 'application/json'
 echo 'PULL_RELEASE_CONTRACT_OK'
 
 # Full poller sequence with a local Git origin and synthetic guard/API.
@@ -111,7 +120,36 @@ sudo() {
     *) return 2 ;;
   esac
 }
-curl() { return 0; }
+curl() {
+  local out="" url=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -o) out="$2"; shift 2 ;;
+      -w|--max-time|--proto) shift 2 ;;
+      --silent|--show-error|--fail) shift ;;
+      *) url="$1"; shift ;;
+    esac
+  done
+  [[ "$url" == "https://saas.atendevendeia.com.br/v1/ready" ]] || return 22
+  case "${TEST_READY_MODE:-ready}" in
+    html)
+      printf '<!doctype html><title>AI Sales SaaS</title>' > "$out"
+      printf '200 text/html; charset=utf-8\n'
+      ;;
+    degraded)
+      printf '{"status":"degraded"}' > "$out"
+      printf '200 application/json\n'
+      ;;
+    http503)
+      printf '{"status":"ready"}' > "$out"
+      printf '503 application/json\n'
+      ;;
+    *)
+      printf '{"status":"ready"}' > "$out"
+      printf '200 application/json\n'
+      ;;
+  esac
+}
 payload_fixture="$payload"
 promotion_fixture="$promotion"
 # Every run is a subprocess, as in the installed oneshot service.
@@ -150,4 +188,15 @@ mkdir "$state"
 grep -q "^verified $add " "$state/attempt-$add"
 (run_pull)
 [[ "$(cat "$call_log")" == $'stage\ndeploy' ]]
+# Verify HTML SPA fallback on readiness probe fails closed and keeps recovery-required.
+state="$tmp/html-probe-state"
+mkdir "$state"
+printf '%s\n' "$old" > "$live_file"
+: > "$call_log"
+set +e
+(set -e; TEST_READY_MODE=html; run_pull)
+rc=$?
+set -e
+[[ "$rc" -ne 0 && -f "$state/recovery-required" ]]
+! grep -q "^verified $add " "$state/attempt-$add"
 echo 'PULL_RELEASE_SEQUENCE_OK'
