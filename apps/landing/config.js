@@ -7,7 +7,7 @@
  */
 window.LANDING = {
   liberado: true,
-  painel: "https://app.atendevendeia.com.br", // painel de PRODUÇÃO, confirmado no ar (tela de login) em 07/11/2026
+  painel: "https://saas.atendevendeia.com.br", // painel de PRODUÇÃO (FM_PUBLIC_BASE_URL); app.* serve outro sistema
   empresa: "FM Tecnologia LTDA",
   cnpj: "07.109.248/0001-57", // por exemplo "00.000.000/0001-00" (aparece no rodapé quando preenchido)
   sede: "Cajamar, SP", // por exemplo "Pouso Alegre, MG"
