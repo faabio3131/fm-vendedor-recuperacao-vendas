@@ -146,6 +146,11 @@ class Settings(BaseSettings):
     # FM_INSTITUTIONAL_COGNITION_V2_WHATSAPP=false is the server-side kill switch.
     institutional_cognition_v2_whatsapp: bool = True
 
+    # Atendimento dos clientes do SaaS sem respostas prontas por palavra: a IA responde tudo com os
+    # dados da própria conta. "" = desligado (motor atual); "*" = todas as contas de cliente;
+    # ou IDs separados por vírgula. Voltar: remover o ID (ou esvaziar) e reiniciar.
+    merchant_cognition_tenants: str = ""
+
     # Captura de eventos reais de checkout para conferir o formato (docs/OPERACAO.md). Desligada por
     # padrão; guarda o corpo cifrado, sem segredos, e apaga sozinha depois do prazo.
     capture_events: bool = False

@@ -1277,6 +1277,19 @@ def _silent_whatsapp_turn(text: str) -> bool:
     )
 
 
+def merchant_cognition(cfg: Settings | None, tenant_id: uuid.UUID) -> bool:
+    """Conta de cliente ligada no atendimento conversacional. A conta canônica da FM nunca entra, e
+    "*" também deixa de fora as contas dos sites institucionais (Ana Clara fica como está)."""
+    if cfg is None:
+        return False
+    raw = cfg.merchant_cognition_tenants.strip().lower()
+    if not raw or str(tenant_id) == cfg.pilot_greeting_tenant_id:
+        return False
+    if raw == "*":
+        return str(tenant_id) not in cfg.web_chat_tenant_map.values()
+    return str(tenant_id) in {part.strip() for part in raw.split(",")}
+
+
 def _handle_conversation(
     conn: Conn,
     model: AiModel,
@@ -1355,6 +1368,15 @@ def _handle_conversation(
             )
             or fm_web_site
         )
+    )
+    # Cliente do SaaS em modo conversacional: pula os atalhos por palavra abaixo. Opt-out, pedido
+    # de atendente, limites, cadastro como única fonte de preço/link e isolamento seguem iguais.
+    conversational = bool(
+        not pilot
+        and not demo
+        and not fm_identity
+        and not v2_scope
+        and merchant_cognition(pilot_settings, tenant_id)
     )
     # The rows are already claimed under the conversation lock. Filter per message
     # so an automatic reply never hides another request or pauses the contact.
@@ -1534,7 +1556,7 @@ def _handle_conversation(
         return "handoffs"
     # A multi-plan price table cannot be safely expressed using the model's
     # single-offer placeholder. Keep the renderer and all preceding guards.
-    if not pilot and not demo:
+    if not pilot and not demo and not conversational:
         listing = portfolio.atendevendeia_catalog_reply(inbound[-1]["body"], offer_rows)
         if listing is not None:
             enqueue_text(conn, tenant_id, conv_id, "bot", listing)
@@ -2032,7 +2054,11 @@ def _handle_conversation(
     # A definite price/link intent and a unique name can be served from registered
     # commercial data at zero model tokens. Preserve the regular plan/tenant guards,
     # opt-out, human handoff and hourly rate limit above this branch.
-    if (len(inbound) == 1 or demo) and (not fm_portfolio or product == "AtendeVendeIA"):
+    if (
+        not conversational
+        and (len(inbound) == 1 or demo)
+        and (not fm_portfolio or product == "AtendeVendeIA")
+    ):
         cached = catalog_offer_reply(
             pilot_question if pilot_question is not None else inbound[0]["body"],
             offer_rows,
@@ -2045,7 +2071,12 @@ def _handle_conversation(
             )
             return "replied"
 
-    if not demo and not pilot and (not fm_portfolio or product in portfolio.SELLABLE):
+    if (
+        not conversational
+        and not demo
+        and not pilot
+        and (not fm_portfolio or product in portfolio.SELLABLE)
+    ):
         prior_customer = [
             h["body"]
             for h in conn.execute(
@@ -2103,7 +2134,7 @@ def _handle_conversation(
         knowledge = commercial.knowledge_for(product) + portfolio.select_knowledge(
             portfolio_items, product
         )
-    if knowledge and not needs_contextual_answer(inbound[-1]["body"]):
+    if knowledge and not conversational and not needs_contextual_answer(inbound[-1]["body"]):
         known = knowledge_reply(inbound[-1]["body"], knowledge)
         if known is not None and not fm_portfolio:
             enqueue_text(conn, tenant_id, conv_id, "bot", known)
@@ -2172,6 +2203,7 @@ def _handle_conversation(
         fm_portfolio=fm_portfolio,
         assisted_sale=fm_portfolio and (product not in portfolio.SELLABLE or not offer_rows),
         fm_managed_web=fm_managed_web,
+        conversational=conversational,
     )
     proposal = propose(model, ctx, registry)
     if proposal.failed:

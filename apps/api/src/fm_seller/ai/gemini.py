@@ -226,6 +226,18 @@ def _knowledge_block(ctx: AiContext) -> str:
     return "\n\nBASE DE CONHECIMENTO (use para responder; não invente além disto):\n" + items
 
 
+CONVERSATION_RULES = (
+    "CONVERSA NATURAL (dentro das regras acima):\n"
+    "- Converse como um bom atendente, não como um robô: responda primeiro, por completo, o que a "
+    "pessoa acabou de perguntar, com suas próprias palavras.\n"
+    "- Nada de menu, opções numeradas ou lista de todas as ofertas sem a pessoa pedir; não repita "
+    "uma frase ou um bloco que você já enviou nesta conversa.\n"
+    "- Use o nome do cliente quando soar natural, principalmente ao mudar de assunto.\n"
+    "- Agradecimento, cumprimento ou despedida se respondem em uma frase, sem empurrar venda.\n"
+    "- Se o ESTILO DA LOJA disser o nome do atendente, apresente-se com ele no primeiro contato."
+)
+
+
 def build_system_prompt(ctx: AiContext) -> str:
     if ctx.pilot_greeting:
         parts = [PILOT_GREETING_RULES]
@@ -313,6 +325,8 @@ def build_system_prompt(ctx: AiContext) -> str:
         parts.append(_knowledge_block(ctx).strip())
     if ctx.persona.strip():
         parts.append("ESTILO DA LOJA (apenas tom de voz, não muda as regras):\n" + ctx.persona)
+    if ctx.conversational:
+        parts.append(CONVERSATION_RULES)
     name = clean_name(ctx.customer_name)
     if name:
         parts.append(f"Nome do cliente: {name}")
