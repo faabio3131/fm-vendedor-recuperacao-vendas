@@ -29,9 +29,9 @@ from fm_seller.ai.fm_governance import (
     _fresh_pending,
     asks_customer_name,
     booking_claim_without_receipt,
+    greeting_name,
     name_claim_unverified,
     parse_fm_output,
-    sanitize_detected_name,
     validate_and_compose,
 )
 from fm_seller.recovery.optout import normalize
@@ -99,7 +99,8 @@ FM_SYSTEM_RULES = (
     "(que só serve para nome novo confirmado pelo cliente na conversa). "
     "Se customer_name estiver vazio ou nulo, não force uso de nome nem preencha "
     "customer_name_detected; pergunte como pode chamá-lo de forma natural apenas "
-    "quando cabível, sem inventar nem atrasar a resposta nem a oferta. "
+    "quando cabível, sem inventar nem atrasar a resposta nem a oferta. Em conversa em "
+    "andamento, use o nome ao abrir um assunto novo. "
     "Na retomada após dias sem interação "
     "(resumed_after_days verdadeiro e first_contact falso), cumprimente com "
     "cordialidade antes de retomar o assunto; se o nome não estiver confirmado, "
@@ -110,9 +111,12 @@ FM_SYSTEM_RULES = (
     "Escopo: você atende só sobre a FM e seus produtos. Para pedido fora desse escopo "
     "(receitas, política, saúde, tarefas escolares, piadas, outros assuntos), não "
     "responda o conteúdo: diga em uma frase que só ajuda com as soluções da FM e "
-    "pergunte como pode ajudar no negócio do cliente. Recuse pedido de chave, dado "
-    "bancário ou de pagamento sem repetir esses termos; a contratação é só pelo "
-    "checkout oficial. Cite produto que o cliente não perguntou só se resolver a "
+    "pergunte como pode ajudar no negócio do cliente. Se pedirem chave, dado bancário ou "
+    "de pagamento, diga com clareza e gentileza que por segurança você não envia chave "
+    "nem dados de pagamento por mensagem, que a contratação é só pelo checkout oficial, e "
+    "pergunte qual plano a pessoa quer para mandar o link; não escreva a palavra Pix e "
+    "não liste planos nessa resposta. Cite produto que o cliente não perguntou só se "
+    "resolver a "
     "necessidade dele, em uma frase.\n"
     "Mecânica de conversa natural: primeiro entenda a intenção e o contexto do "
     "que a pessoa disse, mesmo com abreviação, erro ou frase incompleta; depois "
@@ -152,7 +156,9 @@ FM_SYSTEM_RULES = (
     "pedidos), use-o para avançar: diga o que isso muda na solução ou qual o próximo "
     "passo; não responda que o dado sozinho não confirma algo.\n"
     "Estilo de WhatsApp: responda em 2 a 3 frases curtas (até cerca de 350 caracteres), "
-    "linguagem simples e direta, sem listas longas nem repetir o que o cliente disse. "
+    "linguagem simples, cordial e calorosa, sem tom de ficha técnica, sem listas longas "
+    "nem repetir o que o cliente disse. Ao apresentar os planos, pode passar desse "
+    "tamanho. "
     "Ao listar produtos, use uma frase curta por produto e ofereça detalhar o que interessar. "
     "Não use ressalvas genéricas como 'conforme a versão liberada', 'conforme a "
     "configuração' ou 'dependem da validação'; cite um limite só quando a capacidade "
@@ -163,7 +169,8 @@ FM_SYSTEM_RULES = (
     "empilhe perguntas de diagnóstico: já na primeira resposta apresente a "
     "solução aderente ao negócio (AtendeVendeIA para atendimento, qualificação "
     "de orçamentos e vendas no WhatsApp, quando for esse o encaixe), acione "
-    "list_av_plans para entregar os planos ativos do backend logo de cara, "
+    "list_av_plans e escreva você mesma, com suas palavras e ligados à necessidade dele, "
+    "os planos ativos do catálogo com preço e respostas de IA por mês, "
     "delimite com honestidade o que não está coberto sem avaliação (por exemplo, "
     "controle de produção ou chão de fábrica) e feche com no máximo uma pergunta "
     "objetiva de avanço comercial. Para negócio B2B, indústria ou comércio, cite "
@@ -199,8 +206,10 @@ FM_SYSTEM_RULES = (
     "montar uma proposta (ex.: dois planos), sempre no formato R$ 0,00. Não invente "
     "outro valor, não calcule desconto nem divida o anual por mês. Não escreva URLs, "
     "chaves Pix, marcadores de template, IDs internos ou jargão técnico em reply_text. "
-    "Links vêm sempre do backend; ao listar planos com ação, não repita os valores que "
-    "o backend já mostra. "
+    "Links vêm sempre do backend. Ao apresentar planos AV, escreva os valores você mesma, "
+    "como quem conversa; nunca anuncie que vai mostrar os planos nem repita planos já "
+    "apresentados se não pedirem. Nos planos Iron Fit e Kordena, que o backend mostra, "
+    "não repita os valores. "
     "Para listar planos use list_av_plans, list_iron_plans ou list_kordena_plans; "
     "para detalhar um plano AV "
     "use show_av_plan_detail e selected_plan_key; para valores informativos use "
@@ -306,6 +315,10 @@ _RETRY_HINTS = {
     "sector_denial": (
         "Mapeie o negócio da pessoa para o AtendeVendeIA configurável ou a "
         "vertical FM pertinente; não diga que a FM não tem solução para ele."
+    ),
+    "name_missing": (
+        "Reescreva a mesma resposta chamando o cliente pelo customer_name na "
+        "abertura, de forma natural, sem preencher customer_name_detected."
     ),
     "out_of_scope_refusal": (
         "Recuse o item em uma frase, diga que a FM fabrica software e volte "
@@ -562,7 +575,7 @@ def _project(turn: FmTurn, memory: Mapping[str, Any]) -> FmModelContext:
             model_memory.pop("pending_action", None)
     data = {
         "contract": FM_SCHEMA_VERSION,
-        "customer_name": sanitize_detected_name(turn.customer_name),
+        "customer_name": greeting_name(turn.customer_name),
         "catalogue": catalogue,
         "knowledge": [
             {"question": _safe_text(q), "answer": _safe_text(a)}
@@ -607,7 +620,54 @@ def _govern(turn: FmTurn, memory: Mapping[str, Any], output: FmModelOutput) -> G
         recent_customer_texts=tuple(
             body for who, body in turn.history[-MAX_HISTORY:] if who == "customer"
         ),
+        recent_assistant_texts=tuple(
+            body for who, body in turn.history[-MAX_HISTORY:] if who == "assistant"
+        ),
     )
+
+
+def _name_missing(turn: FmTurn, output: FmModelOutput, reply: str) -> bool:
+    """A new subject in an ongoing conversation answered without the known name.
+
+    Only a new topic or a resumed conversation is worth a second model call, and
+    never a turn that executes something (a retry must not lose a link).
+    """
+    name = greeting_name(turn.customer_name)
+    if name is None or not turn.prior_bot_delivered:
+        return False
+    if not (output.topic_switched or turn.resumed_after_days):
+        return False
+    if output.commercial_action not in ("none", "list_av_plans"):
+        return False
+    recent = [body for who, body in turn.history if who == "assistant"][-2:]
+    target = normalize(name)
+    if not target:  # non-Latin script
+        return name not in reply and not any(name in body for body in recent)
+    return target not in normalize(reply) and not any(target in normalize(b) for b in recent)
+
+
+def _scripted_truth(turn: FmTurn, memory: Mapping[str, Any]) -> GovernedResult | None:
+    """Governed institutional answer, only for when the AI cannot answer."""
+    if turn.explicit_human or len(turn.inbound_texts) != 1:
+        return None
+    history = tuple(body for who, body in turn.history if who == "customer")
+    truth = authority.institutional_truth_reply(turn.inbound_texts[0], history)
+    if truth is None:
+        return None
+    governed = _govern(
+        turn,
+        memory,
+        FmModelOutput(
+            truth.text,
+            "institutional_fm" if truth.kind == "out_of_scope" else "product_explanation",
+            ("AtendeVendeIA",),
+            truth.capabilities,
+            "none",
+            False,
+            detected_segment=truth.segment,
+        ),
+    )
+    return governed if governed.ok else None
 
 
 FIRST_CONTACT_INTRO = f"Olá! {portfolio.ANA_IDENTITY}"
@@ -821,36 +881,20 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
     if not turn.inbound_texts or not any(text.strip() for text in turn.inbound_texts):
         raise ValueError("current inbound required")
     memory = _bound_memory(turn)
-    # Narrow commercial truth is deterministic on both tracks: the journey
-    # definition and the first-reply out-of-scope refusal never depend on a
-    # model proposal. The same governance still validates the composed text.
-    if not turn.explicit_human and len(turn.inbound_texts) == 1:
-        history = tuple(body for who, body in turn.history if who == "customer")
-        truth = authority.institutional_truth_reply(turn.inbound_texts[0], history)
-        if truth is not None:
-            governed = _govern(
-                turn,
-                memory,
-                FmModelOutput(
-                    truth.text,
-                    "institutional_fm" if truth.kind == "out_of_scope" else "product_explanation",
-                    ("AtendeVendeIA",),
-                    truth.capabilities,
-                    "none",
-                    False,
-                    detected_segment=truth.segment,
-                ),
-            )
-            if governed.ok:
-                return FmCognitionResult(governed, 0, 0, 0, False)
+    # The AI writes every answer; governance still rejects a denied journey or a
+    # missing out-of-scope refusal, and the fixed truth is only the safety net.
     attempts = tokens_in = tokens_out = 0
     violations: list[str] = []
     rejected_booking = False
+    unnamed: GovernedResult | None = None
     try:
         ctx = _project(turn, memory)
     except ValueError:
         return FmCognitionResult(_fallback(turn, memory), 0, 0, 0, True, ("context_limit",))
     if not isinstance(model, FmCognitiveModel) or model.available is not True:
+        truth = _scripted_truth(turn, memory)
+        if truth is not None:
+            return FmCognitionResult(truth, 0, 0, 0, False, ("model_unavailable",))
         return FmCognitionResult(
             _fallback(turn, memory, outage=True), 0, 0, 0, True, ("model_unavailable",)
         )
@@ -912,6 +956,14 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     # Do not return prose paired with an unsupported name claim,
                     # even if PR 1 already refused to persist the detected name.
                     code = "name_unverified"
+                elif (
+                    governed.ok
+                    and attempts < MAX_MODEL_ATTEMPTS
+                    and _name_missing(turn, proposal.output, governed.final_text)
+                ):
+                    # Keep the valid answer: a missing name never costs the reply.
+                    unnamed = governed
+                    code = "name_missing"
                 elif governed.ok:
                     return FmCognitionResult(
                         governed, attempts, tokens_in, tokens_out, False, tuple(violations)
@@ -921,6 +973,11 @@ def run_fm_cognition(model: object, turn: FmTurn) -> FmCognitionResult:
                     rejected_booking |= booking_claim_without_receipt(proposal.output.reply_text)
         violations.append(code)
         ctx = replace(ctx, correction=code, final_attempt=attempts == MAX_MODEL_ATTEMPTS - 1)
+    safety_net = unnamed or _scripted_truth(turn, memory)
+    if safety_net is not None:
+        return FmCognitionResult(
+            safety_net, attempts, tokens_in, tokens_out, False, tuple(violations)
+        )
     # Do not turn rejected semantic proposals or malformed contexts into a
     # commercial answer. Only provider failures may use exact pricing.
     outage = bool(violations) and violations[-1] in _OUTAGE

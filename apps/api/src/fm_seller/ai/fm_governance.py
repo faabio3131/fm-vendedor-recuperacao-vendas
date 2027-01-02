@@ -320,6 +320,104 @@ def _normalize_name(text: str) -> str:
     return " ".join(cleaned.casefold().split())
 
 
+_NOT_A_NAME = frozenset(
+    (
+        "cliente",
+        "contato",
+        "usuario",
+        "teste",
+        "empresa",
+        "fm",
+        "tecnologia",
+        "ia",
+        "atendevendeia",
+        "iron",
+        "nfcore",
+        "kordena",
+        "essencial",
+        "profissional",
+        "escala",
+        "start",
+        "growth",
+        "scale",
+        "enterprise",
+        "nome",
+        "anonimo",
+        "oi",
+        "ola",
+        "bom",
+        "boa",
+        "dia",
+        "tarde",
+        "noite",
+        "sim",
+        "nao",
+        "ok",
+        "tudo",
+        "bem",
+        "obrigado",
+        "obrigada",
+        "dono",
+        "dona",
+        "gerente",
+        "diretor",
+        "diretora",
+        "socio",
+        "socia",
+        "proprietario",
+        "proprietaria",
+        "atendente",
+        "vendedor",
+        "vendedora",
+        "clinica",
+        "academia",
+        "restaurante",
+        "pizzaria",
+        "loja",
+        "escritorio",
+        "plano",
+        "planos",
+        "preco",
+        "valor",
+        "quanto",
+        "custa",
+        "quero",
+        "preciso",
+        "beleza",
+        "valeu",
+        "anaclara",
+        "empresario",
+        "advogado",
+        "advogada",
+        "medico",
+        "medica",
+        "dentista",
+        "contador",
+        "contadora",
+    )
+)
+
+
+def greeting_name(raw_name: str | None) -> str | None:
+    """First name to address the contact by, from the channel profile name.
+
+    Profile names often carry initials or particles ("Fábio A Silva"), which
+    the strict detected-name rule rejects as a whole. Business or placeholder
+    words anywhere in the profile still mean there is no name to use.
+    """
+    name = " ".join(unicodedata.normalize("NFC", clean_name(raw_name)).split())
+    parts = name.split()
+    if not parts or len(parts) > 6 or len(name) > 80:
+        return None
+    if any(set(normalize(part).split()) & _NOT_A_NAME for part in parts):
+        return None
+    for part in parts[1:]:
+        letters = part.removesuffix(".")
+        if not letters or not all(c.isalpha() or unicodedata.combining(c) for c in letters):
+            return None
+    return sanitize_detected_name(parts[0])
+
+
 def name_matches_known(candidate: str | None, known: str | None) -> bool:
     """True when candidate matches a sanitized known contact name (full or first token)."""
     cand = _normalize_name(candidate or "")
@@ -340,81 +438,7 @@ def sanitize_detected_name(raw_name: str | None) -> str | None:
             and sum(1 for c in p if c.isalpha()) >= 2
             for p in parts
         )
-        or set(normalize(name).split())
-        & {
-            "cliente",
-            "contato",
-            "usuario",
-            "teste",
-            "empresa",
-            "fm",
-            "tecnologia",
-            "ia",
-            "atendevendeia",
-            "iron",
-            "nfcore",
-            "kordena",
-            "essencial",
-            "profissional",
-            "escala",
-            "start",
-            "growth",
-            "scale",
-            "enterprise",
-            "nome",
-            "anonimo",
-            "oi",
-            "ola",
-            "bom",
-            "boa",
-            "dia",
-            "tarde",
-            "noite",
-            "sim",
-            "nao",
-            "ok",
-            "tudo",
-            "bem",
-            "obrigado",
-            "obrigada",
-            "dono",
-            "dona",
-            "gerente",
-            "diretor",
-            "diretora",
-            "socio",
-            "socia",
-            "proprietario",
-            "proprietaria",
-            "atendente",
-            "vendedor",
-            "vendedora",
-            "clinica",
-            "academia",
-            "restaurante",
-            "pizzaria",
-            "loja",
-            "escritorio",
-            "plano",
-            "planos",
-            "preco",
-            "valor",
-            "quanto",
-            "custa",
-            "quero",
-            "preciso",
-            "beleza",
-            "valeu",
-            "anaclara",
-            "empresario",
-            "advogado",
-            "advogada",
-            "medico",
-            "medica",
-            "dentista",
-            "contador",
-            "contadora",
-        }
+        or set(normalize(name).split()) & _NOT_A_NAME
     ):
         return None
     return name
@@ -479,6 +503,31 @@ def _current_consent(text: str, *, development: bool = False) -> bool:
         return True
     pattern = _DEV_CONSENT if development else _CHECKOUT_CONSENT
     return bool(pattern.fullmatch(text) or (development and text == "sim encaminhe"))
+
+
+_PAYMENT_REQUEST = re.compile(r"\bpix\b|dados? bancari|conta bancaria")
+_PRICE_WORDS = frozenset(("plano", "planos", "preco", "precos", "valor", "valores", "quanto"))
+
+
+def _needs_plan_block(
+    text: str,
+    prices: Sequence[str],
+    inbound_texts: Sequence[str],
+    recent_assistant_texts: Sequence[str],
+) -> bool:
+    """Attach the catalogue block only when it adds something to the reply."""
+
+    def compact(value: str) -> str:
+        return "".join(value.split())
+
+    def shows_all(value: str) -> bool:
+        return all(compact(price) in compact(value) for price in prices)
+
+    inbound = " ".join(_phrase(message) for message in inbound_texts)
+    if shows_all(text) or _PAYMENT_REQUEST.search(inbound):
+        return False
+    shown_before = any(shows_all(body) for body in recent_assistant_texts[-3:])
+    return not shown_before or bool(_PRICE_WORDS & set(inbound.split()))
 
 
 def _terminal_question(text: str) -> tuple[str, str]:
@@ -967,7 +1016,7 @@ def name_claim_unverified(
         return True
     if detected_name is not None:
         return False
-    known = sanitize_detected_name(customer_name)
+    known = sanitize_detected_name(customer_name) or greeting_name(customer_name)
     if name_matches_known(verified, known):
         return False
     return not any(
@@ -1074,6 +1123,7 @@ def validate_and_compose(
     last_inbound_id: str = "",
     explicit_human: bool = False,
     recent_customer_texts: Sequence[str] = (),
+    recent_assistant_texts: Sequence[str] = (),
 ) -> GovernedResult:
     """Return only a proposal. Caller persists atomically with outbox/audit.
 
@@ -1127,7 +1177,8 @@ def validate_and_compose(
         re.search(
             r"\bnao (?:fabricamos|vendemos|consertamos|produzimos|entregamos|fazemos)\b"
             r"|\bnao e (?:isso|o que) (?:que )?a fm\b"
-            r"|\bisso a fm nao faz\b",
+            r"|\bisso a fm nao faz\b"
+            r"|\bfm(?: tecnologia)? nao (?:fabrica|vende|conserta|produz|entrega|faz)\b",
             _phrase(text),
         )
         and "software" in _phrase(text)
@@ -1215,12 +1266,18 @@ def validate_and_compose(
         ):
             return _reject("av_catalog_unverified", "Não informe condições não reconciliadas.")
         if action == "list_av_plans":
-            append = "\n".join(
-                f"{name}: {format_brl(cents)}/mês — {quota:,} respostas de IA/mês.".replace(
-                    f"{quota:,} respostas", f"{quota:,}".replace(",", ".") + " respostas"
+            if _needs_plan_block(
+                text,
+                [format_brl(cents) for _, cents, _ in verified],
+                inbound_texts,
+                recent_assistant_texts,
+            ):
+                append = "\n".join(
+                    f"{name}: {format_brl(cents)}/mês — {quota:,} respostas de IA/mês.".replace(
+                        f"{quota:,} respostas", f"{quota:,}".replace(",", ".") + " respostas"
+                    )
+                    for name, cents, quota in verified
                 )
-                for name, cents, quota in verified
-            )
             pending_action = "awaiting_plan_choice"
         else:
             if output.selected_plan_key not in AV_KEYS:
@@ -1390,7 +1447,12 @@ def validate_and_compose(
             pending_action = "awaiting_checkout_confirmation"
             pending_offer_id = output.selected_offer_id
 
-    if action in ("show_av_plan_detail", "list_av_plans", "list_iron_plans", "list_kordena_plans"):
+    if append and action in (
+        "show_av_plan_detail",
+        "list_av_plans",
+        "list_iron_plans",
+        "list_kordena_plans",
+    ):
         intro, question = _terminal_question(text)
         if "?" in intro:
             return _reject("catalogue_question", "Use no máximo uma pergunta no final.")
