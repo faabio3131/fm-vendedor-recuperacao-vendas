@@ -312,13 +312,34 @@ def parse_fm_output(payload: Mapping[str, Any]) -> FmModelOutput | None:
     )
 
 
+def _normalize_name(text: str) -> str:
+    """Unicode-safe case- and accent-folded name comparison across all scripts."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    without_marks = "".join(c for c in decomposed if not unicodedata.combining(c))
+    cleaned = "".join(c if c.isalnum() or c.isspace() else " " for c in without_marks)
+    return " ".join(cleaned.casefold().split())
+
+
+def name_matches_known(candidate: str | None, known: str | None) -> bool:
+    """True when candidate matches a sanitized known contact name (full or first token)."""
+    cand = _normalize_name(candidate or "")
+    ref = _normalize_name(known or "")
+    if not cand or not ref:
+        return False
+    return cand == ref or cand == ref.split()[0]
+
+
 def sanitize_detected_name(raw_name: str | None) -> str | None:
-    name = " ".join(clean_name(raw_name).split())
+    name = " ".join(unicodedata.normalize("NFC", clean_name(raw_name)).split())
     parts = name.split()
     if (
         not 1 <= len(parts) <= 3
         or len(name) > 60
-        or not all(p.isalpha() and len(p) >= 2 for p in parts)
+        or not all(
+            all(c.isalpha() or unicodedata.combining(c) for c in p)
+            and sum(1 for c in p if c.isalpha()) >= 2
+            for p in parts
+        )
         or set(normalize(name).split())
         & {
             "cliente",
@@ -906,16 +927,52 @@ def _name_evidenced(
     previous_bot: str,
     delivered: bool,
 ) -> bool:
-    escaped = re.escape(_phrase(name))
+    target = _normalize_name(name)
+    if not target:
+        return False
+    escaped = re.escape(target)
     return any(
-        (delivered and _phrase(message) == _phrase(name) and asks_customer_name(previous_bot))
+        (delivered and _normalize_name(message) == target and asks_customer_name(previous_bot))
         or bool(
             re.search(
-                r"\b(?:meu nome e |me chamo |pode me chamar de |sou (?:o |a )?)" + escaped + r"\b",
-                _phrase(message),
+                r"(?<!\w)(?:meu nome e |me chamo |pode me chamar de |sou (?:o |a )?)"
+                + escaped
+                + r"(?!\w)",
+                _normalize_name(message),
             )
         )
         for message in messages
+    )
+
+
+def name_claim_unverified(
+    claimed_name: str | None,
+    *,
+    customer_name: str,
+    detected_name: str | None,
+    inbound_texts: Sequence[str] = (),
+    recent_customer_texts: Sequence[str] = (),
+) -> bool:
+    """Return True when customer_name_detected is unverified/invented.
+
+    A claim matching turn.customer_name (sanitized via clean_name, including
+    non-Latin scripts such as Arabic) or confirmed by the customer in
+    conversation messages is allowed; invented names outside both remain
+    blocked as name_unverified.
+    """
+    if claimed_name is None:
+        return False
+    verified = sanitize_detected_name(claimed_name)
+    if verified is None:
+        return True
+    if detected_name is not None:
+        return False
+    known = sanitize_detected_name(customer_name)
+    if name_matches_known(verified, known):
+        return False
+    return not any(
+        _name_evidenced(verified, (msg,), "", False)
+        for msg in (*inbound_texts, *recent_customer_texts)
     )
 
 

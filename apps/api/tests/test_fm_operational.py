@@ -1059,3 +1059,62 @@ def test_resumed_after_days_uses_customer_name(s: Setup) -> None:
     system = second.system()
     assert "chame o cliente pelo nome" in system
     assert "resumed_after_days" in system
+
+
+@pytest.mark.parametrize("contact_name", ["Sophia", "صوفيا"])
+def test_known_contact_name_offers_on_first_attempt_without_name_unverified(
+    s: Setup, contact_name: str
+) -> None:
+    s.env.sql("UPDATE contacts SET name=%s WHERE id=%s", (contact_name, s.contact))
+    answer = {
+        **GOOD,
+        "customer_name_detected": contact_name,
+        "reply_text": (
+            f"{contact_name}, para sua fábrica de papel, o AtendeVendeIA atende "
+            "clientes no WhatsApp, qualifica orçamentos e acompanha as vendas. "
+            "Controle de produção precisa de avaliação. Para a parte fiscal, a FM "
+            "tem o NFCore. Quer que eu monte esse fluxo para sua rotina?"
+        ),
+        "products_in_focus": ["AtendeVendeIA", "NFCore"],
+        "commercial_action": "list_av_plans",
+    }
+    server = Server(ok(answer))
+    s.incoming("eu tenho uma fábrica de papel. O que você tem para me ajudar na minha empresa?")
+    assert s.process(server.model()) == "replied"
+    body = s.replies()[-1][1]
+    assert contact_name in body
+    assert "AtendeVendeIA" in body and "R$" in body
+    detail = s.env.sql(
+        "SELECT detail FROM audit_log "
+        "WHERE tenant_id=%s AND action='fm.cognition.turn' ORDER BY id DESC LIMIT 1",
+        (s.tenant,),
+    )[0][0]
+    assert detail["attempts"] == 1
+    assert detail["fallback"] is False
+    assert detail["violations"] == []
+
+
+def test_invented_name_still_blocked_as_name_unverified_in_operational_turn(s: Setup) -> None:
+    s.env.sql("UPDATE contacts SET name='Maria' WHERE id=%s", (s.contact,))
+    invented = {
+        **GOOD,
+        "customer_name_detected": "Carlos",
+        "reply_text": "Olá, Carlos! Posso te explicar como funciona o AtendeVendeIA.",
+    }
+    clean = {
+        **GOOD,
+        "reply_text": "Maria, posso te explicar como funciona o AtendeVendeIA.",
+    }
+    server = Server(ok(invented), ok(clean))
+    s.incoming("Quero conhecer o sistema")
+    assert s.process(server.model()) == "replied"
+    body = s.replies()[-1][1]
+    assert "Carlos" not in body and "Maria" in body
+    detail = s.env.sql(
+        "SELECT detail FROM audit_log "
+        "WHERE tenant_id=%s AND action='fm.cognition.turn' ORDER BY id DESC LIMIT 1",
+        (s.tenant,),
+    )[0][0]
+    assert detail["attempts"] == 2
+    assert detail["fallback"] is False
+    assert detail["violations"] == ["name_unverified"]
